@@ -1,9 +1,9 @@
-# 🟠 Atyro Panel Daemon
+# 🟠 AegisPanel Daemon
 
-**Atyro Panel Daemon** is the remote node agent for **Atyro Panel**, a Minecraft server management panel. It runs on each Minecraft node, receives server-management commands from the panel, executes them locally, and reports node health and command results.
+**AegisPanel Daemon** is the remote node agent for **AegisPanel**, a Minecraft server management panel. It runs on each Minecraft node, receives server-management commands from the panel, executes them locally, and reports node health and command results.
 
 > **Version:** `1.0.1`  
-> **Author:** Atyro Labs  
+> **Author:** AegisPanel  
 > **Component:** Remote Minecraft Node Daemon
 
 ---
@@ -34,7 +34,7 @@ Feature availability depends on the command and server software supported by the
 
 - Node.js installed on the node host.
 - npm.
-- Network access from the daemon to the Atyro Panel API.
+- Network access from the daemon to the AegisPanel API.
 - Java installed for Java Edition servers.
 - Required operating-system tools for node monitoring and process detection. On Linux, the daemon uses tools such as `df` and `ss`; Windows uses Windows-specific commands.
 - A valid node ID and node authentication token issued/configured for your panel.
@@ -66,7 +66,7 @@ The daemon supports environment variables and a `config.json` file in the daemon
 
 | Variable | Default | Description |
 |---|---|---|
-| `PANEL_URL` | `http://localhost:3000` | Base URL of the Atyro Panel API. Set this to the reachable panel URL. |
+| `PANEL_URL` | `http://localhost:3000` | Base URL of the AegisPanel API. Set this to the reachable panel URL. |
 | `NODE_ID` | `1` | Numeric node ID registered in the panel. |
 | `NODE_TOKEN` | Empty | Authentication token for the node. Required; the daemon exits if no token is configured. |
 | `DAEMON_PORT` | `8787` | Port used by the daemon's HTTP service. |
@@ -209,5 +209,5 @@ No license information was provided in the supplied daemon source. Add a `LICENS
 
 ---
 
-**Atyro Panel Daemon v1.0.0**  
-Made by **Atyro Labs** 🟠
+**AegisPanel Daemon v1.0.0**  
+Made by **AegisPanel** 🟠

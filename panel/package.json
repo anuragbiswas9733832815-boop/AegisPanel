@@ -1,7 +1,7 @@
 {
-  "name": "atyro-panel",
+  "name": "aegispanel",
   "version": "1.0.0",
-  "description": "Minecraft Server Panel - Atyro Panel v1.0.0",
+  "description": "Minecraft Server Panel - AegisPanel v1.0.0",
   "main": "app.js",
   "scripts": {
     "start": "node app.js",

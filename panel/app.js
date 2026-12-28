@@ -537,7 +537,7 @@ async function fetchMinecraftVersions(serverType = 'vanilla', limit = null) {
             case 'waterfall':
             case 'velocity':
                 try {
-                    const userAgent = 'MinecraftPanel/1.0.0 (https://github.com/your-repo)';
+                    const userAgent = 'MinecraftPanel/1.0.0 (https://github.com/anuragbiswas9733832815-boop/AegisPanel)';
                     const paperResponse = (await axios.get(`https://fill.papermc.io/v3/projects/${serverType}`, { 
                         timeout: 10000,
                         headers: { 'User-Agent': userAgent }
@@ -644,7 +644,7 @@ async function fetchVersionBuilds(serverType = 'paper', version = 'latest') {
         }
         
         let builds = [];
-        const userAgent = 'MinecraftPanel/1.0.0 (https://github.com/your-repo)';
+        const userAgent = 'MinecraftPanel/1.0.0 (https://github.com/anuragbiswas9733832815-boop/AegisPanel)';
         
         switch (serverType) {
             case 'paper':
@@ -898,11 +898,11 @@ function deleteServerStartTime(serverId) {
 const serverLogPositions = {};
 let globalSettings = {
     registrationEnabled: true,
-    panelName: 'Atyro Panel',
+    panelName: 'AegisPanel',
     panelDescription: 'Powerful Minecraft Server Management',
     siteIcon: '/logo.png',
     headerIcon: '/logo.png',
-    footerText: '© 2026 Atyro Panel',
+    footerText: '© 2026 AegisPanel',
     theme: 'default'
 };
 // Legacy keys removed from the panel; stripped again after the DB load below
@@ -5051,10 +5051,10 @@ app.get('/api/admin/version-check', requireAdmin, async (req, res) => {
 
         try {
             const response = await axios.get(
-                'https://raw.githubusercontent.com/atyrolabs/panel/main/version',
+                'https://raw.githubusercontent.com/anuragbiswas9733832815-boop/AegisPanel/main/version',
                 {
                     timeout: 10000,
-                    headers: { 'User-Agent': `AtyroPanel/${currentVersion}` },
+                    headers: { 'User-Agent': `AegisPanel/${currentVersion}` },
                     responseType: 'text'
                 }
             );
@@ -13246,7 +13246,7 @@ setInterval(async()=>{try{await dbRun("UPDATE nodes SET status='offline' WHERE s
 // START SERVER
 // ================================================
 server.listen(port, async () => {
-    logger.success(`Atyro Panel running on http://localhost:${port}`);
+    logger.success(`AegisPanel running on http://localhost:${port}`);
     logger.info(`Admin login: admin / admin123`);
     
     // Reconnect to any servers that are still running

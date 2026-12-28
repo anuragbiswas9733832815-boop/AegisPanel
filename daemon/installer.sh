@@ -1,11 +1,11 @@
 
 #!/usr/bin/env bash
 #
-# Atyro Daemon Installer v3.0
-# Author: Atyro Labs
-# Repository: https://github.com/atyrolabs/daemon
+# AegisPanel Daemon Installer v3.0
+# Author: AegisPanel
+# Repository: https://github.com/anuragbiswas9733832815-boop/AegisPanel
 # Process Manager: PM2
-# Default Directory: /etc/atyro
+# Default Directory: /etc/daemon
 #
 
 set -Eeuo pipefail
@@ -47,10 +47,10 @@ fi
 # DEFAULT SETTINGS
 # ==========================================
 
-DEFAULT_DIR="/etc/atyro"
-DEFAULT_REPO="https://github.com/atyrolabs/daemon"
+DEFAULT_DIR="/etc/daemon"
+DEFAULT_REPO="https://github.com/anuragbiswas9733832815-boop/AegisPanel"
 DEFAULT_BRANCH="main"
-DEFAULT_PROCESS="atyro-daemon"
+DEFAULT_PROCESS="aegispanel-wings"
 DEFAULT_PANEL="http://localhost:3000"
 DEFAULT_NODE="1"
 DEFAULT_PORT="8787"
@@ -110,14 +110,14 @@ cat <<'EOF'
   / ___ \| |    | |  |  _  || |_| |
  /_/   \_\_|    |_|  |_| |_| \___/
 
-          ATYRO DAEMON
+          AEGISPANEL DAEMON
           PM2 INSTALLER v3.0
 
 EOF
 
 echo -e "${NC}"
 
-info "Welcome to Atyro Daemon Installer!"
+info "Welcome to AegisPanel Daemon Installer!"
 
 # ==========================================
 # CONFIGURATION
@@ -334,11 +334,11 @@ install_nodejs() {
             apt)
                 curl -fsSL \
                     https://deb.nodesource.com/setup_22.x \
-                    -o /tmp/atyro-node-setup.sh
+                    -o /tmp/aegispanel-node-setup.sh
 
-                bash /tmp/atyro-node-setup.sh
+                bash /tmp/aegispanel-node-setup.sh
 
-                rm -f /tmp/atyro-node-setup.sh
+                rm -f /tmp/aegispanel-node-setup.sh
 
                 apt-get install -y nodejs
                 ;;
@@ -346,11 +346,11 @@ install_nodejs() {
             dnf|yum)
                 curl -fsSL \
                     https://rpm.nodesource.com/setup_22.x \
-                    -o /tmp/atyro-node-setup.sh
+                    -o /tmp/aegispanel-node-setup.sh
 
-                bash /tmp/atyro-node-setup.sh
+                bash /tmp/aegispanel-node-setup.sh
 
-                rm -f /tmp/atyro-node-setup.sh
+                rm -f /tmp/aegispanel-node-setup.sh
 
                 if [[ "$PKG_MANAGER" == "dnf" ]]; then
                     dnf install -y nodejs
@@ -423,7 +423,7 @@ mkdir -p "$INSTALL_DIR"
 # CLONE / UPDATE GIT REPOSITORY
 # ==========================================
 
-title "Cloning Atyro Daemon Repository"
+title "Cloning AegisPanel Daemon Repository"
 
 if [[ -d "$INSTALL_DIR/.git" ]]; then
 
@@ -451,16 +451,25 @@ fi
 
 log "Repository cloned successfully."
 
+# If the repository is a monorepo with both panel/ and daemon/, use daemon/.
+DAEMON_DIR="$INSTALL_DIR"
+
+if [[ -d "$INSTALL_DIR/daemon" ]] &&
+   [[ ! -f "$INSTALL_DIR/agent.js" ]]; then
+    DAEMON_DIR="$INSTALL_DIR/daemon"
+    info "Monorepo layout detected; daemon source is in $DAEMON_DIR"
+fi
+
 # ==========================================
 # VERIFY REPOSITORY
 # ==========================================
 
 title "Checking Daemon Files"
 
-[[ -f "$INSTALL_DIR/agent.js" ]] ||
+[[ -f "$DAEMON_DIR/agent.js" ]] ||
     die "agent.js not found in repository."
 
-[[ -f "$INSTALL_DIR/package.json" ]] ||
+[[ -f "$DAEMON_DIR/package.json" ]] ||
     die "package.json not found in repository."
 
 log "agent.js found."
@@ -472,7 +481,7 @@ log "package.json found."
 
 title "Installing Daemon Dependencies"
 
-cd "$INSTALL_DIR"
+cd "$DAEMON_DIR"
 
 npm install \
     --omit=dev \
@@ -502,8 +511,8 @@ log "npm dependencies installed successfully."
 
 title "Creating Runtime Directories"
 
-mkdir -p "$INSTALL_DIR/servers"
-mkdir -p "$INSTALL_DIR/logs"
+mkdir -p "$DAEMON_DIR/servers"
+mkdir -p "$DAEMON_DIR/logs"
 
 # ==========================================
 # GENERATE CONFIG.JSON
@@ -511,7 +520,7 @@ mkdir -p "$INSTALL_DIR/logs"
 
 title "Generating Daemon Configuration"
 
-CONFIG_PATH="$INSTALL_DIR/config.json"
+CONFIG_PATH="$DAEMON_DIR/config.json"
 
 CONFIG_PANEL="$PANEL_URL" \
 CONFIG_NODE="$NODE_ID" \
@@ -546,7 +555,7 @@ log "Configuration generated successfully."
 
 title "Checking Daemon Syntax"
 
-node --check "$INSTALL_DIR/agent.js"
+node --check "$DAEMON_DIR/agent.js"
 
 log "agent.js syntax check passed."
 
@@ -573,9 +582,9 @@ log "PM2 version: $(pm2 --version)"
 # START DAEMON USING PM2
 # ==========================================
 
-title "Starting Atyro Daemon"
+title "Starting AegisPanel Daemon"
 
-cd "$INSTALL_DIR"
+cd "$DAEMON_DIR"
 
 # Remove previous process with the same name.
 pm2 delete "$PROCESS_NAME" >/dev/null 2>&1 || true
@@ -652,15 +661,15 @@ pm2 save
 # INSTALLATION SUMMARY
 # ==========================================
 
-title "ATYRO DAEMON INSTALLATION COMPLETE"
+title "AEGISPANEL DAEMON INSTALLATION COMPLETE"
 
 cat <<EOF
 
-       ATYRO DAEMON v3.0
+       AEGISPANEL DAEMON v3.0
 
 --------------------------------------------
 
-Installation Directory : $INSTALL_DIR
+Installation Directory : $DAEMON_DIR
 Configuration          : $CONFIG_PATH
 Repository             : $REPO_URL
 Branch                 : $BRANCH
@@ -714,4 +723,4 @@ nano $CONFIG_PATH
 
 EOF
 
-log "Atyro Daemon successfully installed with PM2!"
+log "AegisPanel Daemon successfully installed with PM2!"
