@@ -1,0 +1,1711 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   USER PROFILE — matches Black & White theme
+   ================================================ */
+
+.profile-page { padding: 20px; max-width: 1280px; margin: 0 auto; }
+
+/* ---------- Profile hero ---------- */
+.profile-hero {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 24px;
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    position: relative;
+    overflow: hidden;
+    flex-wrap: wrap;
+}
+.profile-hero::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--text-white), transparent 60%);
+    opacity: 0.4;
+}
+
+.profile-avatar-lg {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    border: 2px solid var(--border);
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    font-weight: 700;
+    flex-shrink: 0;
+    overflow: hidden;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.profile-avatar-lg img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.profile-avatar-lg.is-admin {
+    background: var(--warning-bg);
+    border-color: var(--warning-border);
+    color: var(--warning);
+}
+
+.profile-hero-info { flex: 1; min-width: 0; }
+.profile-hero-name {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-white);
+    margin-bottom: 4px;
+    line-height: 1.2;
+    word-break: break-word;
+}
+.profile-hero-email {
+    font-size: 13px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    word-break: break-all;
+}
+.profile-hero-meta {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+.profile-hero-meta .meta-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.profile-hero-meta .meta-item i {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+/* ---------- Role badge ---------- */
+.role-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+.role-badge.is-admin {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.role-badge.is-user {
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+}
+.role-badge i { font-size: 9px; }
+
+/* ---------- Page header (for Account Settings) ---------- */
+.profile-section-title {
+    margin: 0 0 16px 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.profile-section-title > i {
+    color: var(--text-white);
+    opacity: 0.7;
+    font-size: 14px;
+}
+
+/* ---------- Tabs ---------- */
+.profile-tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 20px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.profile-tabs::-webkit-scrollbar { display: none; }
+
+.profile-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-family: inherit;
+}
+.profile-tab:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.profile-tab.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.profile-tab i { font-size: 12px; }
+
+/* ---------- Tab content ---------- */
+.profile-tab-content { display: none; animation: fadeIn 0.2s ease; }
+.profile-tab-content.is-active { display: block; }
+
+/* ---------- Section card ---------- */
+.profile-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.profile-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.profile-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Field rows ---------- */
+.field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.field-row.cols-2 { grid-template-columns: 1fr 1fr; }
+.field-row:last-child { margin-bottom: 0; }
+.profile-tab-grid { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 20px; align-items: start; }
+@media (max-width: 640px) {
+    .field-row.cols-2 { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+    .profile-tab-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Input with icon ---------- */
+.input-with-icon { position: relative; }
+.input-with-icon .field-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+    transition: color var(--transition-fast);
+}
+.input-with-icon .admin-form-control { padding-left: 34px; }
+.input-with-icon .admin-form-control:focus ~ .field-icon { color: var(--text-white); }
+
+/* ---------- Password toggle ---------- */
+.pw-toggle {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    transition: all var(--transition-fast);
+}
+.pw-toggle:hover {
+    color: var(--text-white);
+    background: rgba(255,255,255,0.06);
+}
+.input-with-icon .admin-form-control.pw-input { padding-right: 42px; }
+
+/* ---------- Avatar section ---------- */
+.avatar-section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 20px;
+}
+.avatar-preview {
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    border: 2px solid var(--border);
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    font-weight: 700;
+    margin-bottom: 16px;
+    overflow: hidden;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.avatar-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.avatar-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+/* ---------- Checkbox field ---------- */
+.checkbox-field {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: border-color var(--transition-fast);
+    margin-bottom: 10px;
+}
+.checkbox-field:last-of-type { margin-bottom: 0; }
+.checkbox-field:hover { border-color: var(--border-hover); }
+.checkbox-field input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    cursor: pointer;
+    accent-color: var(--text-white);
+    flex-shrink: 0;
+}
+.checkbox-field .cb-text { flex: 1; min-width: 0; }
+.checkbox-field .cb-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 2px;
+}
+.checkbox-field .cb-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+/* ---------- Actions ---------- */
+.profile-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+}
+@media (max-width: 640px) {
+    .profile-actions { flex-direction: column; }
+    .profile-actions > * { width: 100%; justify-content: center; }
+}
+
+/* ---------- Read-only field ---------- */
+.readonly-field {
+    padding: 10px 12px;
+    background: var(--bg-dark);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ---------- Button loading ---------- */
+.btn-loading { opacity: 0.6; pointer-events: none; }
+
+/* ---------- Divider ---------- */
+.pref-section-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 20px 0;
+}
+
+/* ---------- Searchable Select Component ---------- */
+.searchable-select-wrapper {
+    position: relative;
+    width: 100%;
+}
+.searchable-select-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-white);
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: all var(--transition-fast);
+}
+.searchable-select-trigger:hover {
+    border-color: var(--border-hover);
+    background: rgba(255, 255, 255, 0.04);
+}
+.searchable-select-trigger:focus,
+.searchable-select-wrapper.is-open .searchable-select-trigger {
+    border-color: var(--text-white);
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+}
+.searchable-select-trigger .trigger-content {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.searchable-select-trigger .trigger-icon {
+    color: var(--text-muted);
+    font-size: 12px;
+    flex-shrink: 0;
+}
+.searchable-select-trigger .trigger-label {
+    font-weight: 500;
+    color: var(--text-white);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.searchable-select-trigger .trigger-badge {
+    font-size: 10.5px;
+    font-family: 'JetBrains Mono', monospace;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-muted);
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-left: 4px;
+}
+.searchable-select-trigger .trigger-chevron {
+    color: var(--text-muted);
+    font-size: 10px;
+    transition: transform 0.2s ease;
+    flex-shrink: 0;
+}
+.searchable-select-wrapper.is-open .trigger-chevron {
+    transform: rotate(180deg);
+    color: var(--text-white);
+}
+.searchable-select-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    background: #141414;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+    padding: 8px;
+    display: none;
+}
+.searchable-select-wrapper.is-open .searchable-select-dropdown {
+    display: block;
+}
+.searchable-search-box {
+    position: relative;
+    margin-bottom: 6px;
+}
+.searchable-search-box i {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 11px;
+    pointer-events: none;
+}
+.searchable-search-input {
+    width: 100%;
+    padding: 7px 28px 7px 30px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-white);
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color var(--transition-fast);
+}
+.searchable-search-input:focus {
+    border-color: var(--text-white);
+}
+.searchable-search-clear {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 2px 4px;
+}
+.searchable-search-clear:hover {
+    color: var(--text-white);
+}
+.searchable-options-list {
+    max-height: 220px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+}
+.searchable-options-list::-webkit-scrollbar {
+    width: 6px;
+}
+.searchable-options-list::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 3px;
+}
+.searchable-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+.searchable-option:hover,
+.searchable-option.is-highlighted {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-white);
+}
+.searchable-option.is-selected {
+    background: rgba(255, 255, 255, 0.14);
+    color: var(--text-white);
+    font-weight: 600;
+}
+.searchable-option .option-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.searchable-option .option-meta {
+    font-size: 10.5px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+.searchable-option .option-check {
+    color: var(--text-white);
+    font-size: 11px;
+    margin-left: 6px;
+}
+.searchable-empty {
+    padding: 16px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+/* ---------- Notification Switches ---------- */
+.notif-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 11px 14px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+.notif-toggle-row:hover {
+    border-color: var(--border-hover);
+    background: rgba(255, 255, 255, 0.03);
+}
+.notif-toggle-info {
+    flex: 1;
+    min-width: 0;
+}
+.notif-toggle-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-white);
+    margin-bottom: 2px;
+}
+.notif-toggle-desc {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+.switch-toggle {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 22px;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+.switch-toggle input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+.switch-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: rgba(255, 255, 255, 0.15);
+    border: 1px solid var(--border);
+    transition: .25s ease;
+    border-radius: 22px;
+}
+.switch-slider:before {
+    position: absolute;
+    content: "";
+    height: 16px;
+    width: 16px;
+    left: 2px;
+    bottom: 2px;
+    background-color: var(--text-muted);
+    transition: .25s ease;
+    border-radius: 50%;
+}
+.switch-toggle input:checked + .switch-slider {
+    background-color: var(--text-white);
+    border-color: var(--text-white);
+}
+.switch-toggle input:checked + .switch-slider:before {
+    transform: translateX(18px);
+    background-color: var(--bg-black);
+}
+</style>
+
+<div class="profile-page">
+
+    <!-- ========== PROFILE HERO ========== -->
+    <div class="profile-hero">
+        <div class="profile-avatar-lg <%= user.role === 'admin' ? 'is-admin' : '' %>">
+            <% if (user.profile_picture) { %>
+                <img src="<%= user.profile_picture %>" alt="<%= user.username %>">
+            <% } else { %>
+                <%= (user.username || 'U').charAt(0).toUpperCase() %>
+            <% } %>
+        </div>
+        <div class="profile-hero-info">
+            <div class="profile-hero-name"><%= user.display_name || user.username %></div>
+            <div class="profile-hero-email">
+                <i class="fas fa-envelope"></i>
+                <%= user.email %>
+            </div>
+            <div class="profile-hero-meta">
+                <div class="meta-item">
+                    <i class="fas fa-server"></i>
+                    <span><%= stats.servers || 0 %> servers</span>
+                </div>
+                <div class="meta-item">
+                    <i class="fas fa-calendar"></i>
+                    <span>Member for <%= stats.accountAge || 0 %> days</span>
+                </div>
+                <% if (user.role === 'admin') { %>
+                    <span class="role-badge is-admin"><i class="fas fa-shield-halved"></i> Administrator</span>
+                <% } else { %>
+                    <span class="role-badge is-user">User</span>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== TABS ========== -->
+    <div class="profile-tabs" role="tablist">
+        <button type="button" class="profile-tab is-active" data-tab="profile">
+            <i class="fas fa-user"></i> Profile
+        </button>
+        <button type="button" class="profile-tab" data-tab="security">
+            <i class="fas fa-lock"></i> Security
+        </button>
+        <button type="button" class="profile-tab" data-tab="preferences">
+            <i class="fas fa-sliders-h"></i> Preferences
+        </button>
+    </div>
+
+    <!-- ========== PROFILE TAB ========== -->
+    <div class="profile-tab-content is-active" id="tab-profile">
+        <div class="profile-tab-grid">
+            <!-- Form -->
+            <div class="admin-card profile-section">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-user"></i> Profile Information</h6>
+                </div>
+                <div class="admin-card-body">
+
+                    <div class="admin-form-group" style="margin-bottom:16px;">
+                        <label>Display Name</label>
+                        <input type="text" id="displayName" class="admin-form-control"
+                               value="<%= user.display_name || '' %>" placeholder="Your display name">
+                        <div class="admin-form-hint">Shown instead of your username across the panel</div>
+                    </div>
+
+                    <div class="admin-form-group" style="margin-bottom:16px;">
+                        <label>Email <span class="required">*</span></label>
+                        <div class="input-with-icon">
+                            <input type="email" id="email" class="admin-form-control"
+                                   value="<%= user.email %>" required>
+                            <i class="fas fa-envelope field-icon"></i>
+                        </div>
+                        <div class="admin-form-hint">Used for login and notifications</div>
+                    </div>
+
+                    <div class="admin-form-group" style="margin-bottom:16px;">
+                        <label>Bio</label>
+                        <textarea id="bio" class="admin-form-control" rows="3"
+                                  placeholder="Tell us about yourself" style="resize:vertical;"><%= user.bio || '' %></textarea>
+                        <div class="admin-form-hint">Optional — up to 500 characters</div>
+                    </div>
+
+                    <div class="field-row cols-2">
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Location</label>
+                            <input type="text" id="location" class="admin-form-control"
+                                   value="<%= user.location || '' %>" placeholder="City, Country">
+                        </div>
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Website</label>
+                            <input type="url" id="website" class="admin-form-control"
+                                   value="<%= user.website || '' %>" placeholder="https://example.com">
+                        </div>
+                    </div>
+
+                    <div class="profile-actions" style="margin-top:20px;">
+                        <button type="button" class="admin-btn admin-btn-primary" id="saveProfileBtn" onclick="saveProfile()">
+                            <i class="fas fa-save"></i> Save Profile
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Avatar -->
+            <div class="admin-card profile-section">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-image"></i> Avatar</h6>
+                </div>
+                <div class="admin-card-body">
+                    <div class="avatar-section">
+                        <div class="avatar-preview" id="avatarPreview">
+                            <% if (user.profile_picture) { %>
+                                <img id="avatarImg" src="<%= user.profile_picture %>" alt="Avatar">
+                            <% } else { %>
+                                <span id="avatarInitial"><%= (user.username || 'U').charAt(0).toUpperCase() %></span>
+                            <% } %>
+                        </div>
+                        <div class="avatar-actions">
+                            <label class="admin-btn admin-btn-primary" style="cursor:pointer;">
+                                <i class="fas fa-upload"></i> Upload Photo
+                                <input type="file" accept="image/*" style="display:none;" onchange="uploadAvatar(this)">
+                            </label>
+                            <button type="button" class="admin-btn is-danger" id="removeAvatarBtn"
+                                    onclick="removeAvatar()"
+                                    <%= !user.profile_picture ? 'style="display:none;"' : '' %>>
+                                <i class="fas fa-trash"></i> Remove
+                            </button>
+                        </div>
+                        <div class="admin-form-hint" style="margin-top:14px;">
+                            JPG, PNG or GIF, max 10 MB
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== SECURITY TAB ========== -->
+    <div class="profile-tab-content" id="tab-security">
+        <div class="admin-card profile-section" style="max-width:640px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-lock"></i> Change Password</h6>
+            </div>
+            <div class="admin-card-body">
+
+                <div class="admin-form-group" style="margin-bottom:16px;">
+                    <label>Current Password <span class="required">*</span></label>
+                    <div class="input-with-icon">
+                        <input type="password" id="curPass" class="admin-form-control pw-input"
+                               placeholder="Enter your current password"
+                               autocomplete="current-password">
+                        <i class="fas fa-lock field-icon"></i>
+                        <button type="button" class="pw-toggle" data-pw-toggle="curPass" title="Show password">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="field-row cols-2">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>New Password <span class="required">*</span></label>
+                        <div class="input-with-icon">
+                            <input type="password" id="newPass" class="admin-form-control pw-input"
+                                   placeholder="At least 6 characters"
+                                   autocomplete="new-password">
+                            <i class="fas fa-key field-icon"></i>
+                            <button type="button" class="pw-toggle" data-pw-toggle="newPass" title="Show password">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Confirm New Password <span class="required">*</span></label>
+                        <div class="input-with-icon">
+                            <input type="password" id="newPass2" class="admin-form-control pw-input"
+                                   placeholder="Re-enter new password"
+                                   autocomplete="new-password">
+                            <i class="fas fa-check field-icon"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="admin-form-hint" id="pwMatchHint" style="margin-top:10px;color:var(--text-muted);">
+                    New password must be at least 6 characters
+                </div>
+
+                <div class="profile-actions" style="margin-top:20px;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="updatePasswordBtn" onclick="updatePassword()">
+                        <i class="fas fa-key"></i> Update Password
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== PREFERENCES TAB ========== -->
+    <div class="profile-tab-content" id="tab-preferences">
+        <div class="admin-card profile-section" style="max-width:760px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-sliders-h"></i> Appearance &amp; Preferences</h6>
+            </div>
+            <div class="admin-card-body">
+
+                <!-- Appearance & Regional Settings -->
+                <div class="field-row cols-2">
+                    <!-- Theme setting (left untouched as user requested) -->
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Theme</label>
+                        <select id="themePref" class="admin-form-control">
+                            <option value="dark" <%= (user.theme_preference || 'dark') === 'dark' ? 'selected' : '' %>>Dark</option>
+                            <option value="light" <%= (user.theme_preference || 'dark') === 'light' ? 'selected' : '' %>>Light</option>
+                        </select>
+                    </div>
+
+                    <!-- Searchable Language Selector -->
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Language</label>
+                        <div class="searchable-select-wrapper" id="langSelectWrapper">
+                            <input type="hidden" id="language" name="language" value="<%= user.language || 'en' %>">
+                            <button type="button" class="searchable-select-trigger" id="langTrigger" aria-haspopup="listbox">
+                                <span class="trigger-content">
+                                    <i class="fas fa-globe trigger-icon"></i>
+                                    <span class="trigger-label" id="langCurrentLabel">English</span>
+                                    <span class="trigger-badge" id="langCurrentBadge">en</span>
+                                </span>
+                                <i class="fas fa-chevron-down trigger-chevron"></i>
+                            </button>
+                            <div class="searchable-select-dropdown" id="langDropdown">
+                                <div class="searchable-search-box">
+                                    <i class="fas fa-search"></i>
+                                    <input type="text" class="searchable-search-input" id="langSearchInput" placeholder="Search language by name or code..." autocomplete="off">
+                                    <button type="button" class="searchable-search-clear" id="langSearchClear" style="display:none;"><i class="fas fa-times"></i></button>
+                                </div>
+                                <div class="searchable-options-list" id="langOptionsList" role="listbox">
+                                    <!-- Populated dynamically via JS with comprehensive world languages -->
+                                </div>
+                                <div class="searchable-empty" id="langSearchEmpty" style="display:none;">
+                                    <i class="fas fa-search" style="margin-right:6px;opacity:0.5;"></i>No matching language found
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Searchable Timezone Selector -->
+                <div class="admin-form-group" style="margin-top:16px;margin-bottom:24px;">
+                    <label>Timezone</label>
+                    <div class="searchable-select-wrapper" id="tzSelectWrapper" style="max-width:440px;">
+                        <input type="hidden" id="timezone" name="timezone" value="<%= user.timezone || 'UTC' %>">
+                        <button type="button" class="searchable-select-trigger" id="tzTrigger" aria-haspopup="listbox">
+                            <span class="trigger-content">
+                                <i class="fas fa-clock trigger-icon"></i>
+                                <span class="trigger-label" id="tzCurrentLabel">UTC</span>
+                                <span class="trigger-badge" id="tzCurrentBadge">GMT+0</span>
+                            </span>
+                            <i class="fas fa-chevron-down trigger-chevron"></i>
+                        </button>
+                        <div class="searchable-select-dropdown" id="tzDropdown">
+                            <div class="searchable-search-box">
+                                <i class="fas fa-search"></i>
+                                <input type="text" class="searchable-search-input" id="tzSearchInput" placeholder="Search timezone (e.g. Kolkata, New_York, London)..." autocomplete="off">
+                                <button type="button" class="searchable-search-clear" id="tzSearchClear" style="display:none;"><i class="fas fa-times"></i></button>
+                            </div>
+                            <div class="searchable-options-list" id="tzOptionsList" role="listbox">
+                                <!-- Populated dynamically via JS with 420+ A-Z IANA timezones -->
+                            </div>
+                            <div class="searchable-empty" id="tzSearchEmpty" style="display:none;">
+                                <i class="fas fa-search" style="margin-right:6px;opacity:0.5;"></i>No matching timezone found
+                            </div>
+                        </div>
+                    </div>
+                    <div class="admin-form-hint">Affects timestamps, logs, and schedule displays shown throughout the panel</div>
+                </div>
+
+                <div class="pref-section-divider"></div>
+
+                <!-- Notifications Subheading & Controls -->
+                <div class="admin-form-group" style="margin-bottom:0;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+                        <div>
+                            <label style="margin:0;font-size:14px;font-weight:700;color:var(--text-white);">Notification Channels &amp; Alerts</label>
+                            <div class="admin-form-hint" style="margin-top:2px;">Configure how and when you want to receive panel notifications</div>
+                        </div>
+                        <button type="button" class="admin-btn admin-btn-secondary" id="testNotifBtn" onclick="testNotification()" style="font-size:12px;padding:6px 12px;">
+                            <i class="fas fa-bell"></i> Send Test Notification
+                        </button>
+                    </div>
+
+                    <!-- Channel Toggles -->
+                    <div class="notif-toggle-row" onclick="toggleCheckbox('emailNotif')">
+                        <div class="notif-toggle-info">
+                            <div class="notif-toggle-title">
+                                <i class="fas fa-envelope" style="opacity:0.7;"></i> Email Notifications
+                            </div>
+                            <div class="notif-toggle-desc">Receive email digests, critical alerts, and important account notices</div>
+                        </div>
+                        <label class="switch-toggle" onclick="event.stopPropagation();">
+                            <input type="checkbox" id="emailNotif" <%= user.email_notifications ? 'checked' : '' %>>
+                            <span class="switch-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="notif-toggle-row" onclick="toggleCheckbox('pushNotif')">
+                        <div class="notif-toggle-info">
+                            <div class="notif-toggle-title">
+                                <i class="fas fa-desktop" style="opacity:0.7;"></i> Browser &amp; In-App Alerts
+                            </div>
+                            <div class="notif-toggle-desc">Show real-time toast popups and update bell badge inside the panel</div>
+                        </div>
+                        <label class="switch-toggle" onclick="event.stopPropagation();">
+                            <input type="checkbox" id="pushNotif" <%= user.push_notifications ? 'checked' : '' %>>
+                            <span class="switch-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="notif-toggle-row" onclick="toggleCheckbox('secNotif')">
+                        <div class="notif-toggle-info">
+                            <div class="notif-toggle-title">
+                                <i class="fas fa-shield-alt" style="opacity:0.7;"></i> Security &amp; Login Alerts
+                            </div>
+                            <div class="notif-toggle-desc">Alert on new IP logins, failed password attempts, and credential changes</div>
+                        </div>
+                        <label class="switch-toggle" onclick="event.stopPropagation();">
+                            <input type="checkbox" id="secNotif" <%= user.security_notifications ? 'checked' : '' %>>
+                            <span class="switch-slider"></span>
+                        </label>
+                    </div>
+
+                    <!-- Category Toggles -->
+                    <div style="margin-top:16px;margin-bottom:8px;">
+                        <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);">Event Categories</span>
+                    </div>
+
+                    <div class="field-row cols-2" style="margin-bottom:8px;">
+                        <div class="notif-toggle-row" onclick="toggleCheckbox('notifCatServer')" style="margin-bottom:0;">
+                            <div class="notif-toggle-info">
+                                <div class="notif-toggle-title">
+                                    <i class="fas fa-server" style="opacity:0.7;"></i> Server Status
+                                </div>
+                                <div class="notif-toggle-desc">Crashes &amp; state changes</div>
+                            </div>
+                            <label class="switch-toggle" onclick="event.stopPropagation();">
+                                <input type="checkbox" id="notifCatServer" <%= (typeof notifCategories !== 'undefined' && notifCategories.server_status !== false) ? 'checked' : '' %>>
+                                <span class="switch-slider"></span>
+                            </label>
+                        </div>
+
+                        <div class="notif-toggle-row" onclick="toggleCheckbox('notifCatBackup')" style="margin-bottom:0;">
+                            <div class="notif-toggle-info">
+                                <div class="notif-toggle-title">
+                                    <i class="fas fa-database" style="opacity:0.7;"></i> Backup Activity
+                                </div>
+                                <div class="notif-toggle-desc">Completed &amp; failed backups</div>
+                            </div>
+                            <label class="switch-toggle" onclick="event.stopPropagation();">
+                                <input type="checkbox" id="notifCatBackup" <%= (typeof notifCategories !== 'undefined' && notifCategories.backups !== false) ? 'checked' : '' %>>
+                                <span class="switch-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="field-row cols-2" style="margin-bottom:16px;">
+                        <div class="notif-toggle-row" onclick="toggleCheckbox('notifCatSubuser')" style="margin-bottom:0;">
+                            <div class="notif-toggle-info">
+                                <div class="notif-toggle-title">
+                                    <i class="fas fa-users" style="opacity:0.7;"></i> Team &amp; Subusers
+                                </div>
+                                <div class="notif-toggle-desc">Invites &amp; permissions</div>
+                            </div>
+                            <label class="switch-toggle" onclick="event.stopPropagation();">
+                                <input type="checkbox" id="notifCatSubuser" <%= (typeof notifCategories !== 'undefined' && notifCategories.subusers !== false) ? 'checked' : '' %>>
+                                <span class="switch-slider"></span>
+                            </label>
+                        </div>
+
+                        <div class="notif-toggle-row" onclick="toggleCheckbox('notifCatSystem')" style="margin-bottom:0;">
+                            <div class="notif-toggle-info">
+                                <div class="notif-toggle-title">
+                                    <i class="fas fa-bullhorn" style="opacity:0.7;"></i> Announcements
+                                </div>
+                                <div class="notif-toggle-desc">Maintenance &amp; updates</div>
+                            </div>
+                            <label class="switch-toggle" onclick="event.stopPropagation();">
+                                <input type="checkbox" id="notifCatSystem" <%= (typeof notifCategories !== 'undefined' && notifCategories.announcements !== false) ? 'checked' : '' %>>
+                                <span class="switch-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Notification Frequency -->
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Delivery Frequency</label>
+                        <select id="notifFrequency" class="admin-form-control" style="max-width:320px;">
+                            <option value="immediate" <%= (user.notification_frequency || 'immediate') === 'immediate' ? 'selected' : '' %>>Immediate (Real-time)</option>
+                            <option value="hourly" <%= (user.notification_frequency) === 'hourly' ? 'selected' : '' %>>Hourly Digest</option>
+                            <option value="daily" <%= (user.notification_frequency) === 'daily' ? 'selected' : '' %>>Daily Digest</option>
+                        </select>
+                        <div class="admin-form-hint">Controls how often notifications are grouped and delivered</div>
+                    </div>
+
+                </div>
+
+                <div class="profile-actions" style="margin-top:24px;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="savePrefsBtn" onclick="savePreferences()">
+                        <i class="fas fa-save"></i> Save Preferences
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+/* ============================================
+   Tab switching with hash support
+   ============================================ */
+const TAB_IDS = ['profile', 'security', 'preferences'];
+
+function activateTab(tabId) {
+    if (!TAB_IDS.includes(tabId)) tabId = 'profile';
+    document.querySelectorAll('.profile-tab').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.tab === tabId);
+    });
+    document.querySelectorAll('.profile-tab-content').forEach(panel => {
+        panel.classList.toggle('is-active', panel.id === 'tab-' + tabId);
+    });
+    if (history.replaceState) {
+        history.replaceState(null, '', '#' + tabId);
+    }
+}
+
+document.querySelectorAll('.profile-tab').forEach(btn => {
+    btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    const hash = (window.location.hash || '').replace('#', '');
+    if (hash) activateTab(hash);
+});
+
+/* ============================================
+   Toast helper (safe wrapper)
+   ============================================ */
+function toastSafe(msg, type) {
+    const allowed = ['success', 'error', 'warning', 'info'];
+    const t = allowed.includes(type) ? type : 'info';
+    showToast(msg, t);
+}
+
+/* ============================================
+   Password show/hide toggles
+   ============================================ */
+document.querySelectorAll('[data-pw-toggle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const input = document.getElementById(btn.dataset.pwToggle);
+        if (!input) return;
+        const isPassword = input.type === 'password';
+        input.type = isPassword ? 'text' : 'password';
+        const icon = btn.querySelector('i');
+        icon.className = isPassword ? 'fas fa-eye-slash' : 'fas fa-eye';
+        btn.title = isPassword ? 'Hide password' : 'Show password';
+    });
+});
+
+/* ============================================
+   Password match live check
+   ============================================ */
+const newPassEl = document.getElementById('newPass');
+const newPass2El = document.getElementById('newPass2');
+const pwMatchHint = document.getElementById('pwMatchHint');
+
+if (newPassEl && newPass2El && pwMatchHint) {
+    newPass2El.addEventListener('input', () => {
+        if (!newPass2El.value) {
+            pwMatchHint.style.color = 'var(--text-muted)';
+            pwMatchHint.textContent = 'New password must be at least 6 characters';
+            return;
+        }
+        if (newPass2El.value === newPassEl.value) {
+            pwMatchHint.style.color = 'var(--success)';
+            pwMatchHint.textContent = 'Passwords match';
+        } else {
+            pwMatchHint.style.color = 'var(--danger)';
+            pwMatchHint.textContent = 'Passwords do not match';
+        }
+    });
+}
+
+/* ============================================
+   Save Profile (only profile fields)
+   ============================================ */
+async function saveProfile() {
+    const btn = document.getElementById('saveProfileBtn');
+    const original = btn.innerHTML;
+
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+    try {
+        const res = await fetch('/profile/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                display_name: document.getElementById('displayName').value,
+                email: document.getElementById('email').value,
+                bio: document.getElementById('bio').value,
+                location: document.getElementById('location').value,
+                website: document.getElementById('website').value
+            })
+        });
+        const d = await res.json().catch(() => ({}));
+
+        if (d.success) {
+            toastSafe(d.message || 'Profile saved successfully', 'success');
+            setTimeout(() => window.location.reload(), 800);
+        } else {
+            toastSafe(d.error || 'Failed to save profile', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Update Password (only password fields)
+   ============================================ */
+async function updatePassword() {
+    const curPass = document.getElementById('curPass');
+    const newPass = document.getElementById('newPass');
+    const newPass2 = document.getElementById('newPass2');
+
+    if (!curPass.value) {
+        toastSafe('Please enter your current password', 'warning');
+        curPass.focus();
+        return;
+    }
+    if (!newPass.value || newPass.value.length < 6) {
+        toastSafe('New password must be at least 6 characters', 'warning');
+        newPass.focus();
+        return;
+    }
+    if (newPass.value !== newPass2.value) {
+        toastSafe('Passwords do not match', 'warning');
+        newPass2.focus();
+        return;
+    }
+
+    const btn = document.getElementById('updatePasswordBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating…';
+
+    try {
+        const res = await fetch('/profile/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                current_password: curPass.value,
+                new_password: newPass.value
+            })
+        });
+        const d = await res.json().catch(() => ({}));
+
+        if (d.success) {
+            toastSafe(d.message || 'Password updated successfully', 'success');
+            curPass.value = '';
+            newPass.value = '';
+            newPass2.value = '';
+            pwMatchHint.style.color = 'var(--text-muted)';
+            pwMatchHint.textContent = 'New password must be at least 6 characters';
+        } else {
+            toastSafe(d.error || 'Failed to update password', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Helper: Toggle Checkbox
+   ============================================ */
+function toggleCheckbox(id) {
+    const el = document.getElementById(id);
+    if (el) {
+        el.checked = !el.checked;
+        el.dispatchEvent(new Event('change'));
+    }
+}
+
+/* ============================================
+   Helper: Escape HTML
+   ============================================ */
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+/* ============================================
+   Searchable Select Component Initializer
+   ============================================ */
+function setupSearchableSelect(config) {
+    const wrapper = document.getElementById(config.wrapperId);
+    const hiddenInput = document.getElementById(config.inputId);
+    const trigger = document.getElementById(config.triggerId);
+    const currentLabel = document.getElementById(config.labelId);
+    const currentBadge = document.getElementById(config.badgeId);
+    const dropdown = document.getElementById(config.dropdownId);
+    const searchInput = document.getElementById(config.searchInputId);
+    const searchClear = document.getElementById(config.searchClearId);
+    const optionsList = document.getElementById(config.optionsListId);
+    const emptyMsg = document.getElementById(config.emptyId);
+
+    if (!wrapper || !hiddenInput || !trigger || !optionsList) return;
+
+    const items = config.getItems();
+    let selectedVal = hiddenInput.value || config.defaultValue;
+
+    function renderOptions(filterText) {
+        const query = (filterText || '').trim().toLowerCase();
+        optionsList.innerHTML = '';
+        let matchCount = 0;
+
+        items.forEach(item => {
+            const matches = !query || item.searchStr.includes(query);
+            if (!matches) return;
+            matchCount++;
+
+            const opt = document.createElement('div');
+            opt.className = 'searchable-option' + (item.value === selectedVal ? ' is-selected' : '');
+            opt.setAttribute('role', 'option');
+            opt.setAttribute('data-value', item.value);
+
+            const checkHtml = item.value === selectedVal ? '<i class="fas fa-check option-check"></i>' : '';
+            opt.innerHTML = `
+                <div class="option-text">
+                    <span>${escapeHtml(item.label)}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    ${item.meta ? `<span class="option-meta">${escapeHtml(item.meta)}</span>` : ''}
+                    ${checkHtml}
+                </div>
+            `;
+
+            opt.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectItem(item.value);
+                closeDropdown();
+            });
+
+            optionsList.appendChild(opt);
+        });
+
+        if (emptyMsg) {
+            emptyMsg.style.display = matchCount === 0 ? 'block' : 'none';
+        }
+    }
+
+    function selectItem(val) {
+        selectedVal = val;
+        hiddenInput.value = val;
+        const found = items.find(i => i.value === val);
+        if (found) {
+            if (currentLabel) currentLabel.textContent = found.label;
+            if (currentBadge) {
+                currentBadge.textContent = found.meta || found.value;
+                currentBadge.style.display = 'inline-block';
+            }
+        } else {
+            if (currentLabel) currentLabel.textContent = val;
+            if (currentBadge) currentBadge.textContent = val;
+        }
+        renderOptions(searchInput ? searchInput.value : '');
+    }
+
+    function openDropdown() {
+        document.querySelectorAll('.searchable-select-wrapper.is-open').forEach(el => {
+            if (el !== wrapper) el.classList.remove('is-open');
+        });
+        wrapper.classList.add('is-open');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+        const selectedEl = optionsList.querySelector('.searchable-option.is-selected');
+        if (selectedEl) {
+            selectedEl.scrollIntoView({ block: 'nearest' });
+        }
+    }
+
+    function closeDropdown() {
+        wrapper.classList.remove('is-open');
+        if (searchInput) {
+            searchInput.value = '';
+            if (searchClear) searchClear.style.display = 'none';
+            renderOptions('');
+        }
+    }
+
+    trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (wrapper.classList.contains('is-open')) {
+            closeDropdown();
+        } else {
+            openDropdown();
+        }
+    });
+
+    if (searchInput) {
+        searchInput.addEventListener('input', () => {
+            const val = searchInput.value;
+            if (searchClear) searchClear.style.display = val ? 'inline-block' : 'none';
+            renderOptions(val);
+        });
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeDropdown();
+                trigger.focus();
+            }
+        });
+    }
+
+    if (searchClear) {
+        searchClear.addEventListener('click', (e) => {
+            e.stopPropagation();
+            searchInput.value = '';
+            searchClear.style.display = 'none';
+            renderOptions('');
+            searchInput.focus();
+        });
+    }
+
+    // Set initial selection
+    selectItem(selectedVal);
+    renderOptions('');
+
+    // Close on click outside
+    document.addEventListener('click', (e) => {
+        if (!wrapper.contains(e.target)) {
+            closeDropdown();
+        }
+    });
+}
+
+/* ============================================
+   Language & Timezone Datasets
+   ============================================ */
+const WORLD_LANGUAGES = [
+    { code: 'en', name: 'English', native: 'English' },
+    { code: 'hi', name: 'Hindi', native: 'हिन्दी' },
+    { code: 'es', name: 'Spanish', native: 'Español' },
+    { code: 'fr', name: 'French', native: 'Français' },
+    { code: 'de', name: 'German', native: 'Deutsch' },
+    { code: 'ar', name: 'Arabic', native: 'العربية' },
+    { code: 'bn', name: 'Bengali', native: 'বাংলা' },
+    { code: 'pt', name: 'Portuguese', native: 'Português' },
+    { code: 'ru', name: 'Russian', native: 'Русский' },
+    { code: 'ja', name: 'Japanese', native: '日本語' },
+    { code: 'zh-CN', name: 'Chinese (Simplified)', native: '简体中文' },
+    { code: 'zh-TW', name: 'Chinese (Traditional)', native: '繁體中文' },
+    { code: 'ko', name: 'Korean', native: '한국어' },
+    { code: 'ur', name: 'Urdu', native: 'اردو' },
+    { code: 'id', name: 'Indonesian', native: 'Bahasa Indonesia' },
+    { code: 'it', name: 'Italian', native: 'Italiano' },
+    { code: 'tr', name: 'Turkish', native: 'Türkçe' },
+    { code: 'vi', name: 'Vietnamese', native: 'Tiếng Việt' },
+    { code: 'th', name: 'Thai', native: 'ไทย' },
+    { code: 'pl', name: 'Polish', native: 'Polski' },
+    { code: 'nl', name: 'Dutch', native: 'Nederlands' },
+    { code: 'pa', name: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
+    { code: 'gu', name: 'Gujarati', native: 'ગુજરાતી' },
+    { code: 'mr', name: 'Marathi', native: 'मराठी' },
+    { code: 'ta', name: 'Tamil', native: 'தமிழ்' },
+    { code: 'te', name: 'Telugu', native: 'తెలుగు' },
+    { code: 'uk', name: 'Ukrainian', native: 'Українська' },
+    { code: 'ro', name: 'Romanian', native: 'Română' },
+    { code: 'el', name: 'Greek', native: 'Ελληνικά' },
+    { code: 'cs', name: 'Czech', native: 'Čeština' },
+    { code: 'hu', name: 'Hungarian', native: 'Magyar' },
+    { code: 'sv', name: 'Swedish', native: 'Svenska' },
+    { code: 'da', name: 'Danish', native: 'Dansk' },
+    { code: 'fi', name: 'Finnish', native: 'Suomi' },
+    { code: 'no', name: 'Norwegian', native: 'Norsk' },
+    { code: 'he', name: 'Hebrew', native: 'עברית' },
+    { code: 'fa', name: 'Persian', native: 'فارسی' },
+    { code: 'ms', name: 'Malay', native: 'Bahasa Melayu' },
+    { code: 'tl', name: 'Filipino / Tagalog', native: 'Tagalog' },
+    { code: 'sw', name: 'Swahili', native: 'Kiswahili' }
+];
+
+function getSupportedTimezones() {
+    let list = [];
+    try {
+        if (typeof Intl !== 'undefined' && Intl.supportedValuesOf) {
+            list = Intl.supportedValuesOf('timeZone') || [];
+        }
+    } catch (e) {
+        list = [];
+    }
+    const extras = ['UTC', 'GMT', 'Asia/Kolkata'];
+    const merged = new Set([...extras, ...list]);
+    return Array.from(merged).sort((a, b) => a.localeCompare(b));
+}
+
+function getTimezoneOffsetLabel(tz) {
+    try {
+        const formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            timeZoneName: 'shortOffset'
+        });
+        const parts = formatter.formatToParts(new Date());
+        const tzPart = parts.find(p => p.type === 'timeZoneName');
+        return tzPart ? tzPart.value : '';
+    } catch (e) {
+        return '';
+    }
+}
+
+// Initialize Language and Timezone Selects on Page Load
+document.addEventListener('DOMContentLoaded', () => {
+    // 1. Language Select
+    setupSearchableSelect({
+        wrapperId: 'langSelectWrapper',
+        inputId: 'language',
+        triggerId: 'langTrigger',
+        labelId: 'langCurrentLabel',
+        badgeId: 'langCurrentBadge',
+        dropdownId: 'langDropdown',
+        searchInputId: 'langSearchInput',
+        searchClearId: 'langSearchClear',
+        optionsListId: 'langOptionsList',
+        emptyId: 'langSearchEmpty',
+        defaultValue: 'en',
+        getItems: () => {
+            return WORLD_LANGUAGES.map(l => ({
+                value: l.code,
+                label: `${l.name} (${l.native})`,
+                meta: l.code,
+                searchStr: `${l.name} ${l.native} ${l.code}`.toLowerCase()
+            }));
+        }
+    });
+
+    // 2. Timezone Select (A to Z)
+    const allTimezones = getSupportedTimezones();
+    setupSearchableSelect({
+        wrapperId: 'tzSelectWrapper',
+        inputId: 'timezone',
+        triggerId: 'tzTrigger',
+        labelId: 'tzCurrentLabel',
+        badgeId: 'tzCurrentBadge',
+        dropdownId: 'tzDropdown',
+        searchInputId: 'tzSearchInput',
+        searchClearId: 'tzSearchClear',
+        optionsListId: 'tzOptionsList',
+        emptyId: 'tzSearchEmpty',
+        defaultValue: 'UTC',
+        getItems: () => {
+            return allTimezones.map(tz => {
+                const offset = getTimezoneOffsetLabel(tz);
+                return {
+                    value: tz,
+                    label: tz.replace(/_/g, ' '),
+                    meta: offset,
+                    searchStr: `${tz} ${tz.replace(/_/g, ' ')} ${offset}`.toLowerCase()
+                };
+            });
+        }
+    });
+});
+
+/* ============================================
+   Test Notification Sender
+   ============================================ */
+async function testNotification() {
+    const btn = document.getElementById('testNotifBtn');
+    if (!btn) return;
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending…';
+
+    try {
+        const res = await fetch('/notifications/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                type: 'success',
+                title: 'Test Notification',
+                message: 'Your notification system is working perfectly!'
+            })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            toastSafe('Test notification received successfully!', 'success');
+        } else {
+            toastSafe(d.error || 'Failed to send test notification', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Save Preferences (all preference fields)
+   ============================================ */
+async function savePreferences() {
+    const btn = document.getElementById('savePrefsBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+    try {
+        const payload = {
+            theme_preference: document.getElementById('themePref').value,
+            language: document.getElementById('language').value,
+            timezone: document.getElementById('timezone').value,
+            email_notifications: document.getElementById('emailNotif').checked,
+            push_notifications: document.getElementById('pushNotif').checked,
+            security_notifications: document.getElementById('secNotif').checked,
+            notification_frequency: document.getElementById('notifFrequency').value,
+            categories: {
+                server_status: document.getElementById('notifCatServer').checked,
+                backups: document.getElementById('notifCatBackup').checked,
+                subusers: document.getElementById('notifCatSubuser').checked,
+                announcements: document.getElementById('notifCatSystem').checked
+            }
+        };
+
+        const res = await fetch('/profile/preferences', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const d = await res.json().catch(() => ({}));
+
+        if (d.success) {
+            toastSafe(d.message || 'Preferences saved successfully', 'success');
+        } else {
+            // Fallback to /profile/update if needed
+            const fbRes = await fetch('/profile/update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const fbData = await fbRes.json().catch(() => ({}));
+            if (fbData.success) {
+                toastSafe('Preferences saved successfully', 'success');
+            } else {
+                toastSafe(fbData.error || d.error || 'Failed to save preferences', 'error');
+            }
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Avatar upload
+   ============================================ */
+function uploadAvatar(input) {
+    if (!input.files[0]) {
+        toastSafe('Please select an image', 'warning');
+        return;
+    }
+
+    const file = input.files[0];
+    if (!file.type.startsWith('image/')) {
+        toastSafe('Please select an image file', 'warning');
+        input.value = '';
+        return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+        toastSafe('Image must be less than 10 MB', 'warning');
+        input.value = '';
+        return;
+    }
+
+    // Preview immediately
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        const preview = document.getElementById('avatarPreview');
+        if (!preview) return;
+        preview.innerHTML = `<img id="avatarImg" src="${e.target.result}" alt="Avatar">`;
+        document.getElementById('removeAvatarBtn').style.display = 'inline-flex';
+    };
+    reader.readAsDataURL(file);
+
+    // Upload
+    const fd = new FormData();
+    fd.append('profile_picture', file);
+
+    fetch('/profile/upload-picture', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+            if (d.success) {
+                toastSafe('Avatar updated successfully', 'success');
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                toastSafe(d.error || 'Failed to upload avatar', 'error');
+                setTimeout(() => window.location.reload(), 800);
+            }
+        })
+        .catch(err => {
+            toastSafe('Error uploading avatar: ' + err.message, 'error');
+            setTimeout(() => window.location.reload(), 800);
+        });
+}
+
+/* ============================================
+   Remove avatar
+   ============================================ */
+async function removeAvatar() {
+    const confirmed = await Modal.confirm(
+        'Remove your profile picture? You can always upload a new one later.',
+        {
+            title: 'Remove Avatar',
+            confirmText: 'Remove',
+            cancelText: 'Cancel',
+            isDangerous: true
+        }
+    );
+    if (!confirmed) return;
+
+    try {
+        const res = await fetch('/profile/delete-picture', { method: 'DELETE' });
+        const d = await res.json().catch(() => ({}));
+
+        if (d.success) {
+            toastSafe('Avatar removed', 'success');
+            setTimeout(() => window.location.reload(), 800);
+        } else {
+            toastSafe(d.error || 'Failed to remove avatar', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    }
+}
+</script>
+
+<%- include('../partials/footer') %>

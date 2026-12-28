@@ -1,0 +1,759 @@
+<%- include('../partials/header') %>
+
+<%
+  const _subusers = Array.isArray(subusers) ? subusers : [];
+
+  function escHtml(s) {
+    if (s == null) return '';
+    return String(s).replace(/[&<>"']/g, function(m) {
+      return {
+        '\u0026': '\u0026amp;',
+        '\u003C': '\u0026lt;',
+        '\u003E': '\u0026gt;',
+        '\u0022': '\u0026quot;',
+        '\u0027': '\u0026#39;'
+      }[m];
+    });
+  }
+  function escAttr(s) {
+    if (s == null) return '';
+    return String(s)
+      .replace(/\u0022/g, '\u0026quot;')
+      .replace(/\u0027/g, '\u0026#39;');
+  }
+  function initial(name) {
+    return String(name || '?').charAt(0).toUpperCase();
+  }
+  function formatPerms(permsJson) {
+    try {
+      let perms = permsJson;
+      if (typeof perms === 'string') perms = JSON.parse(perms || '[]');
+      if (!Array.isArray(perms)) perms = [];
+      if (!perms.length) return '<span style="color:var(--text-muted);font-size:11px;">No permissions</span>';
+      return perms.map(function(p) {
+        const def = permissions[p];
+        return def
+          ? '<span class="perm-badge" title="' + escHtml(def.desc) + '"><i class="' + def.icon + '"></i> ' + escHtml(def.label) + '</span>'
+          : '<span class="perm-badge unknown">' + escHtml(p) + '</span>';
+      }).join(' ');
+    } catch (e) {
+      return '<span style="color:var(--danger);font-size:11px;">Invalid permissions</span>';
+    }
+  }
+  // Safe JSON stringify for HTML attributes — escapes everything dangerous.
+  function jsonForAttr(v) {
+    try {
+      const str = JSON.stringify(v == null ? [] : v);
+      // Escape for use inside a double-quoted HTML attribute
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    } catch (e) {
+      return '[]';
+    }
+  }
+%>
+
+<div class="subusers-page">
+
+    <div class="subusers-header">
+        <div class="subusers-header-left">
+            <h1 class="subusers-title">
+                <i class="fas fa-user-friends"></i>
+                Subusers
+            </h1>
+            <p class="subusers-subtitle">
+                <span>Manage access to</span>
+                <span class="server-name"><%= escHtml(server.name) %></span>
+            </p>
+        </div>
+        <div class="subusers-header-right">
+            <button type="button" class="admin-btn admin-btn-primary" onclick="openAddSubuserModal()">
+                <i class="fas fa-plus"></i> Add Subuser
+            </button>
+        </div>
+    </div>
+
+    <% if (typeof success !== 'undefined' && success) { %>
+        <div class="subusers-alert is-success">
+            <i class="fas fa-check-circle"></i>
+            <span><%= escHtml(success) %></span>
+        </div>
+    <% } %>
+    <% if (typeof error !== 'undefined' && error) { %>
+        <div class="subusers-alert is-danger">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><%= escHtml(error) %></span>
+        </div>
+    <% } %>
+
+    <div class="subusers-stat-grid">
+        <div class="subusers-stat is-info">
+            <div class="subusers-stat-head">
+                <span class="subusers-stat-label"><i class="fas fa-user-friends"></i> Total Subusers</span>
+                <div class="subusers-stat-icon"><i class="fas fa-user-friends"></i></div>
+            </div>
+            <div class="subusers-stat-value"><%= _subusers.length %></div>
+            <div class="subusers-stat-sub">with access to this server</div>
+        </div>
+    </div>
+
+    <div class="subusers-card">
+        <div class="subusers-card-head">
+            <h6><i class="fas fa-users"></i> Subusers</h6>
+            <span class="count-badge"><%= _subusers.length %> total</span>
+        </div>
+
+        <% if (_subusers.length === 0) { %>
+            <div class="subusers-empty">
+                <div class="empty-icon"><i class="fas fa-user-friends"></i></div>
+                <div class="empty-title">No subusers yet</div>
+                <div class="empty-desc">
+                    Add subusers to give other users access to manage this server with specific permissions.
+                </div>
+            </div>
+        <% } else { %>
+            <div style="overflow-x:auto;">
+                <table class="subusers-table">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>Permissions</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% _subusers.forEach(function(su) {
+                            const uname = String(su.username || 'Unknown');
+                            const uid = String(su.id || '');
+                            const permsHtml = formatPerms(su.permissions);
+
+                            // Normalize permissions into an array for safe transport
+                            let permArr = su.permissions;
+                            if (typeof permArr === 'string') {
+                                try { permArr = JSON.parse(permArr || '[]'); } catch (e) { permArr = []; }
+                            }
+                            if (!Array.isArray(permArr)) permArr = [];
+                        %>
+                        <tr data-subuser-id="<%= escAttr(uid) %>"
+                            data-subuser-name="<%= escAttr(uname) %>"
+                            data-subuser-perms="<%= jsonForAttr(permArr) %>">
+                            <td class="cell-user" data-label="User">
+                                <div class="subuser-cell">
+                                    <div class="subuser-avatar"><%= initial(uname) %></div>
+                                    <div class="subuser-info">
+                                        <div class="subuser-name"><%= escHtml(uname) %></div>
+                                        <% if (uid) { %>
+                                            <div class="subuser-id">ID: <%= escHtml(uid) %></div>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            </td>
+                            <td data-label="Permissions">
+                                <div class="perm-badges-container"><%- permsHtml %></div>
+                            </td>
+                            <td class="cell-actions" style="text-align:right;">
+                                <div class="row-actions">
+                                    <button type="button"
+                                            class="admin-btn edit-subuser-btn"
+                                            data-subuser-id="<%= escAttr(uid) %>"
+                                            title="Edit Permissions">
+                                        <i class="fas fa-edit"></i>
+                                    </button>
+                                    <button type="button"
+                                            class="admin-btn is-danger"
+                                            onclick="removeSubuser('<%= escAttr(uid) %>')"
+                                            title="Remove subuser">
+                                        <i class="fas fa-user-minus"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+</div>
+
+<!-- ========== ADD/EDIT SUBUSER MODAL ========== -->
+<div class="modal-backdrop" id="subuserModal">
+    <div class="modal-container" id="subuserModalContainer">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-icon modal-icon-info">
+                    <i class="fas fa-user-friends"></i>
+                </div>
+                <div class="modal-title-group">
+                    <h2 class="modal-title" id="modalTitle">Add Subuser</h2>
+                    <p class="modal-subtitle">Grant specific permissions to a user for this server</p>
+                </div>
+            </div>
+            <div class="modal-body">
+                <form id="subuserForm" onsubmit="submitSubuser(event)">
+                    <input type="hidden" name="subuserId" id="modalSubuserId">
+
+                    <!-- Debug panel — remove later if you don't want it -->
+                    <div id="permDebugPanel" style="display:none;margin-bottom:14px;padding:10px 12px;background:rgba(250,204,21,0.1);border:1px solid rgba(250,204,21,0.35);border-radius:6px;font-family:monospace;font-size:11px;color:#facc15;white-space:pre-wrap;word-break:break-all;"></div>
+
+                    <div class="form-group">
+                        <label class="form-label">Username <span class="required" id="usernameRequired">*</span></label>
+                        <div class="input-group">
+                            <i class="fas fa-user input-icon"></i>
+                            <input type="text" name="username" id="modalUsername" class="form-control" placeholder="Enter username" required autocomplete="off" spellcheck="false" maxlength="32">
+                        </div>
+                        <div class="form-hint" id="usernameHint">Enter the exact username of the user to add as subuser</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Permissions</label>
+                        <p class="form-hint" style="margin-bottom: 12px;">Select the permissions this subuser should have. Permissions are grouped by category.</p>
+
+                        <div id="permissionCategories">
+                            <% Object.entries(permissionCategories).forEach(function(entry) {
+                                const catKey = entry[0];
+                                const cat = entry[1];
+                            %>
+                            <div class="perm-category" style="margin-bottom: 16px; padding: 12px; background: var(--bg-dark); border: 1px solid var(--border); border-radius: var(--radius-sm);">
+                                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
+                                    <i class="<%= cat.icon %>" style="color: <%= cat.color %>; font-size: 14px;"></i>
+                                    <span style="font-size: 12px; font-weight: 600; color: var(--text-white); text-transform: uppercase; letter-spacing: 0.5px;"><%= cat.label %></span>
+                                    <button type="button" class="perm-toggle-all" data-category="<%= catKey %>" style="margin-left: auto; padding: 4px 10px; font-size: 11px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: var(--text-secondary); cursor: pointer;">Select All</button>
+                                </div>
+                                <div class="perm-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px;">
+                                    <% Object.entries(permissions).filter(function(e) { return e[1].category === catKey; }).forEach(function(entry) {
+                                        const permKey = entry[0];
+                                        const perm = entry[1];
+                                    %>
+                                    <label class="perm-checkbox" style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--transition-fast);">
+                                        <input type="checkbox" name="permissions" value="<%= permKey %>" data-category="<%= catKey %>" style="width: 16px; height: 16px; accent-color: var(--primary);">
+                                        <div style="flex: 1; min-width: 0;">
+                                            <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-white);">
+                                                <i class="<%= perm.icon %>" style="color: var(--text-muted); font-size: 11px;"></i>
+                                                <span><%= perm.label %></span>
+                                            </div>
+                                            <div style="font-size: 10px; color: var(--text-muted); margin-top: 2px;"><%= perm.desc %></div>
+                                        </div>
+                                    </label>
+                                    <% }); %>
+                                </div>
+                            </div>
+                            <% }); %>
+                        </div>
+
+                        <div style="margin-top: 16px; padding: 12px; background: rgba(52, 168, 224, 0.1); border: 1px solid rgba(52, 168, 224, 0.25); border-radius: var(--radius-sm); display: flex; align-items: flex-start; gap: 10px;">
+                            <i class="fas fa-info-circle" style="color: var(--info); margin-top: 2px; flex-shrink: 0;"></i>
+                            <div style="font-size: 12px; color: var(--text-primary);">
+                                <strong>Tip:</strong> Use "Select All" per category for quick setup. Start with minimal permissions and add more as needed.
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeSubuserModal()"><i class="fas fa-times"></i> Cancel</button>
+                <button type="submit" form="subuserForm" class="btn btn-primary" id="modalSubmitBtn"><i class="fas fa-user-plus"></i> <span id="modalSubmitText">Add Subuser</span></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.subusers-page { padding: 20px; max-width: 1200px; margin: 0 auto; }
+.subusers-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; flex-wrap: wrap; gap: 16px; }
+.subusers-header-left { min-width: 0; }
+.subusers-title { margin: 0 0 8px 0; font-size: 24px; font-weight: 700; color: var(--text-white); display: flex; align-items: center; gap: 12px; line-height: 1.2; flex-wrap: wrap; }
+.subusers-title > i { color: var(--text-white); opacity: 0.85; font-size: 20px; }
+.subusers-subtitle { margin: 0; color: var(--text-muted); font-size: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.subusers-subtitle .server-name { color: var(--text-white); font-weight: 600; }
+.subusers-header-right { display: flex; gap: 8px; }
+
+.subusers-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.subusers-stat { position: relative; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 18px; transition: all var(--transition); overflow: hidden; }
+.subusers-stat::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--text-white); opacity: 0.12; }
+.subusers-stat.is-info::before { background: var(--info); opacity: 0.7; }
+.subusers-stat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.subusers-stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 600; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+.subusers-stat-label i { font-size: 11px; opacity: 0.8; }
+.subusers-stat-icon { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; background: var(--info-bg); color: var(--info); flex-shrink: 0; }
+.subusers-stat-value { font-size: 22px; font-weight: 700; color: var(--text-info, var(--info)); line-height: 1.1; font-family: 'JetBrains Mono', 'Fira Code', monospace; }
+.subusers-stat-sub { font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+
+.subusers-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.subusers-card-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--bg-dark); }
+.subusers-card-head h6 { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
+.subusers-card-head h6 i { color: var(--text-primary); opacity: 0.7; font-size: 12px; }
+.subusers-card-head .count-badge { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 11px; color: var(--text-secondary); font-weight: 600; }
+
+.subusers-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.subusers-table thead th { text-align: left; padding: 11px 14px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; color: var(--text-muted); border-bottom: 1px solid var(--border); background: var(--bg-dark); white-space: nowrap; }
+.subusers-table tbody td { padding: 12px 14px; border-bottom: 1px solid var(--border-light); color: var(--text-secondary); vertical-align: middle; }
+.subusers-table tbody tr { transition: background var(--transition-fast); }
+.subusers-table tbody tr:hover td { background: var(--bg-card-hover); }
+.subusers-table tbody tr:last-child td { border-bottom: none; }
+
+.subuser-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.subuser-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--bg-dark); border: 1px solid var(--border); color: var(--text-white); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex-shrink: 0; font-family: 'JetBrains Mono', 'Fira Code', monospace; }
+.subuser-info { min-width: 0; flex: 1; }
+.subuser-name { font-size: 13px; font-weight: 600; color: var(--text-white); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subuser-id { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+
+.perm-badges-container { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+.perm-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 16px; font-size: 10px; font-weight: 600; background: var(--info-bg); color: var(--info); border: 1px solid var(--info-border); white-space: nowrap; transition: all var(--transition-fast); }
+.perm-badge:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(59, 130, 246, 0.2); }
+.perm-badge i { font-size: 9px; }
+.perm-badge.unknown { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
+
+.row-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.row-actions .admin-btn { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+.row-actions .admin-btn.is-danger { border-color: var(--danger-border); color: var(--danger); background: transparent; }
+.row-actions .admin-btn.is-danger:hover { background: var(--danger-bg); border-color: var(--danger); }
+
+.subusers-empty { padding: 60px 20px; text-align: center; }
+.subusers-empty .empty-icon { width: 64px; height: 64px; margin: 0 auto 16px; border-radius: 50%; background: var(--bg-dark); display: flex; align-items: center; justify-content: center; font-size: 24px; opacity: 0.5; }
+.subusers-empty .empty-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+.subusers-empty .empty-desc { font-size: 12px; color: var(--text-muted); max-width: 400px; margin: 0 auto; line-height: 1.5; }
+
+.perm-category { animation: fadeIn 0.3s ease; }
+.perm-category:last-of-type { margin-bottom: 0 !important; }
+.perm-toggle-all { transition: all var(--transition-fast); }
+.perm-toggle-all:hover { background: var(--bg-card) !important; color: var(--text-white) !important; border-color: var(--primary) !important; }
+.perm-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.perm-checkbox { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--transition-fast); }
+.perm-checkbox:hover { background: var(--bg-card); border-color: var(--primary); transform: translateX(2px); }
+.perm-checkbox input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); flex-shrink: 0; }
+.perm-checkbox:has(input:checked) { background: var(--primary-bg, rgba(255,255,255,0.08)); border-color: var(--primary); }
+.perm-checkbox:has(input:checked) i { color: var(--primary) !important; }
+
+#subuserForm .form-group { margin-bottom: 20px; }
+#subuserForm .form-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; }
+#subuserForm .required { color: var(--danger); margin-left: 2px; }
+#subuserForm .input-group { position: relative; }
+#subuserForm .input-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 14px; pointer-events: none; }
+#subuserForm .form-control { width: 100%; padding: 12px 14px 12px 42px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 13px; transition: all var(--transition-fast); }
+#subuserForm .form-control:focus { border-color: var(--primary); background: var(--bg-input-focus); box-shadow: 0 0 0 3px rgba(255,255,255,0.06); outline: none; }
+#subuserForm .form-hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+
+#subuserModal.modal-backdrop.show, #subuserModal.modal-backdrop.active { opacity: 1; visibility: visible; pointer-events: auto; }
+#subuserModal .modal-container.show, #subuserModal .modal-container.active { opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto; }
+
+@media (max-width: 768px) {
+    .subusers-page { padding: 14px; }
+    .subusers-title { font-size: 20px; }
+    .subusers-header-right { width: 100%; }
+    .subusers-header-right .admin-btn { width: 100%; justify-content: center; }
+    .perm-list { grid-template-columns: 1fr; }
+    .modal-content { width: calc(100vw - 32px); max-height: 90vh; overflow-y: auto; }
+
+    .subusers-table thead { display: none; }
+    .subusers-table tbody tr { display: block; padding: 12px 4px; border-bottom: 1px solid var(--border); }
+    .subusers-table tbody tr:last-child { border-bottom: none; }
+    .subusers-table tbody td { display: block; width: 100%; padding: 6px 4px; border-bottom: none; text-align: left !important; }
+    .subusers-table tbody td::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        font-weight: 600;
+        color: var(--text-muted);
+        margin-bottom: 6px;
+    }
+    .row-actions { justify-content: flex-start; }
+}
+</style>
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+    const permissions = <%- JSON.stringify(permissions || {}) %>;
+    const permissionCategories = <%- JSON.stringify(permissionCategories || {}) %>;
+
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    const modal            = document.getElementById('subuserModal');
+    const modalBox         = document.getElementById('subuserModalContainer');
+    const modalForm        = document.getElementById('subuserForm');
+    const modalTitle       = document.getElementById('modalTitle');
+    const modalSubmitText  = document.getElementById('modalSubmitText');
+    const modalSubuserId   = document.getElementById('modalSubuserId');
+    const modalUsername    = document.getElementById('modalUsername');
+    const usernameRequired = document.getElementById('usernameRequired');
+    const usernameHint     = document.getElementById('usernameHint');
+    const debugPanel       = document.getElementById('permDebugPanel');
+    const categoryToggles  = document.querySelectorAll('.perm-toggle-all');
+    const allPermCheckboxes = Array.from(
+        document.querySelectorAll('#permissionCategories input[type="checkbox"]')
+    );
+
+    // ---- Tag checkboxes with category FIRST, before anything else ----
+    allPermCheckboxes.forEach(function(cb) {
+        if (!cb.dataset.category) {
+            const catBox = cb.closest('.perm-category');
+            const toggle = catBox ? catBox.querySelector('.perm-toggle-all') : null;
+            if (toggle && toggle.dataset.category) {
+                cb.dataset.category = toggle.dataset.category;
+            }
+        }
+    });
+
+    // Fast lookup: exact value -> checkbox
+    const permCheckboxByValue = {};
+    allPermCheckboxes.forEach(function(cb) {
+        permCheckboxByValue[String(cb.value)] = cb;
+    });
+
+    // Pre-compute a normalized key (no dots, dashes, underscores, spaces, lowercase)
+    // for fuzzy matching across naming conventions.
+    function normalizeKey(s) {
+        return String(s == null ? '' : s)
+            .toLowerCase()
+            .replace(/[\s._\-:/]+/g, '');
+    }
+
+    const permCheckboxByNormalizedKey = {};
+    allPermCheckboxes.forEach(function(cb) {
+        const k = normalizeKey(cb.value);
+        if (k) permCheckboxByNormalizedKey[k] = cb;
+    });
+
+    /* ================================================
+       Helpers
+       ================================================ */
+    function setAllCheckboxes(checked) {
+        allPermCheckboxes.forEach(function(cb) { cb.checked = checked; });
+        updateCategoryToggles();
+    }
+
+    function clearPermissionCheckboxes() {
+        setAllCheckboxes(false);
+    }
+
+    function updateCategoryToggles() {
+        categoryToggles.forEach(function(btn) {
+            const cat = btn.dataset.category;
+            if (!cat) return;
+            const boxes = allPermCheckboxes.filter(function(cb) {
+                return cb.dataset.category === cat;
+            });
+            const total = boxes.length;
+            const checked = boxes.filter(function(cb) { return cb.checked; }).length;
+            if (total > 0 && checked === total) {
+                btn.textContent = 'Deselect All';
+                btn.dataset.state = 'all';
+            } else {
+                btn.textContent = 'Select All';
+                btn.dataset.state = 'none';
+            }
+        });
+    }
+
+    // Parse whatever the DB gives us into a clean array of strings.
+    function normalizePermsInput(input) {
+        let perms = input;
+        if (typeof perms === 'string') {
+            const trimmed = perms.trim();
+            if (!trimmed) return [];
+            if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+                try { perms = JSON.parse(trimmed); }
+                catch (e) { perms = trimmed.split(',').map(function(s){ return s.trim(); }).filter(Boolean); }
+            } else {
+                perms = trimmed.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+            }
+        }
+        if (!Array.isArray(perms)) return [];
+        return perms
+            .map(function(p) { return String(p == null ? '' : p).trim(); })
+            .filter(function(p) { return p.length > 0; });
+    }
+
+    /* ================================================
+       Apply permissions -> checkboxes (with fuzzy fallback)
+       ================================================ */
+    function applyPermissionsToCheckboxes(permList) {
+        const wanted = normalizePermsInput(permList);
+        const matched = new Set();
+        const unmatched = [];
+
+        // Pass 1: exact match on value
+        wanted.forEach(function(p) {
+            const cb = permCheckboxByValue[p];
+            if (cb && !cb.checked) {
+                cb.checked = true;
+                matched.add(p);
+            } else if (cb) {
+                matched.add(p);
+            }
+        });
+
+        // Pass 2: normalized-key match (handles file_manager.read vs files.read, etc.)
+        wanted.forEach(function(p) {
+            if (matched.has(p)) return;
+            const key = normalizeKey(p);
+            const cb = permCheckboxByNormalizedKey[key];
+            if (cb) {
+                cb.checked = true;
+                matched.add(p);
+            }
+        });
+
+        // Pass 3: substring match — last resort
+        wanted.forEach(function(p) {
+            if (matched.has(p)) return;
+            const lower = String(p).toLowerCase();
+            const cb = allPermCheckboxes.find(function(c) {
+                const v = String(c.value).toLowerCase();
+                return v.indexOf(lower) !== -1 || lower.indexOf(v) !== -1;
+            });
+            if (cb) {
+                cb.checked = true;
+                matched.add(p);
+            } else {
+                unmatched.push(p);
+            }
+        });
+
+        updateCategoryToggles();
+
+        // Debug output — visible in the modal
+        const totalChecked = allPermCheckboxes.filter(function(cb){ return cb.checked; }).length;
+        const lines = [
+            'Loaded perms: ' + JSON.stringify(wanted),
+            'Checkboxes checked: ' + totalChecked,
+            'Matched: ' + matched.size + ' / ' + wanted.length
+        ];
+        if (unmatched.length) {
+            lines.push('UNMATCHED (not in form): ' + JSON.stringify(unmatched));
+            console.warn('[subusers] unmatched permissions:', unmatched);
+        }
+        if (debugPanel) {
+            debugPanel.style.display = 'block';
+            debugPanel.textContent = lines.join('\n');
+        }
+    }
+
+    /* ================================================
+       Modal open/reset/close
+       ================================================ */
+    window.openAddSubuserModal = function () {
+        resetModal();
+        modalTitle.textContent = 'Add Subuser';
+        modalSubmitText.textContent = 'Add Subuser';
+        usernameRequired.style.display = 'inline';
+        usernameHint.textContent = 'Enter the exact username of the user to add as subuser';
+        modalUsername.required = true;
+        modalUsername.readOnly = false;
+        modalUsername.value = '';
+        if (debugPanel) debugPanel.style.display = 'none';
+        showModal();
+    };
+
+    // Build a lookup from the row data attributes
+    const SUBUSER_DATA = {};
+    document.querySelectorAll('tr[data-subuser-id]').forEach(function(row) {
+        SUBUSER_DATA[row.dataset.subuserId] = {
+            id: row.dataset.subuserId,
+            username: row.dataset.subuserName,
+            perms: row.dataset.subuserPerms
+        };
+    });
+
+    window.openEditSubuserModal = function (subuserId) {
+        const record = SUBUSER_DATA[subuserId];
+        if (!record) {
+            safeToast('Subuser not found', 'error');
+            console.error('[subusers] missing record for', subuserId, 'have:', Object.keys(SUBUSER_DATA));
+            return;
+        }
+
+        resetModal();
+        modalTitle.textContent = 'Edit Permissions';
+        modalSubmitText.textContent = 'Save Permissions';
+        usernameRequired.style.display = 'none';
+        usernameHint.textContent = 'Username cannot be changed. Modify permissions below.';
+        modalSubuserId.value = record.id;
+        modalUsername.value = record.username;
+        modalUsername.readOnly = true;
+        modalUsername.required = false;
+
+        // Debug: log what we're receiving
+        console.log('[subusers] edit modal opened for', record.username, 'raw perms =', record.perms);
+
+        applyPermissionsToCheckboxes(record.perms);
+        showModal();
+    };
+
+    document.querySelectorAll('.edit-subuser-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            const id = this.dataset.subuserId;
+            if (id) window.openEditSubuserModal(id);
+        });
+    });
+
+    function resetModal() {
+        modalForm.reset();
+        modalSubuserId.value = '';
+        modalUsername.readOnly = false;
+        clearPermissionCheckboxes();
+        if (debugPanel) {
+            debugPanel.style.display = 'none';
+            debugPanel.textContent = '';
+        }
+    }
+
+    function showModal() {
+        modal.classList.add('show');
+        if (modalBox) modalBox.classList.add('show');
+        document.body.style.overflow = 'hidden';
+        setTimeout(function() { if (modalUsername) modalUsername.focus(); }, 120);
+    }
+
+    window.closeSubuserModal = function () {
+        modal.classList.remove('show');
+        if (modalBox) modalBox.classList.remove('show');
+        document.body.style.overflow = '';
+    };
+
+    modal.addEventListener('click', function(e) {
+        if (e.target === modal) window.closeSubuserModal();
+    });
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && modal.classList.contains('show')) {
+            window.closeSubuserModal();
+        }
+    });
+
+    /* ================================================
+       Category toggles
+       ================================================ */
+    categoryToggles.forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            const cat = this.dataset.category;
+            if (!cat) return;
+            const isAll = this.dataset.state === 'all';
+            allPermCheckboxes.forEach(function(cb) {
+                if (cb.dataset.category === cat) cb.checked = !isAll;
+            });
+            updateCategoryToggles();
+        });
+    });
+
+    allPermCheckboxes.forEach(function(cb) {
+        cb.addEventListener('change', updateCategoryToggles);
+    });
+
+    /* ================================================
+       Form submit
+       ================================================ */
+    window.submitSubuser = async function (event) {
+        event.preventDefault();
+
+        const subuserId = modalSubuserId.value;
+        const username = modalUsername.value.trim();
+        const isEdit = !!subuserId;
+
+        if (!isEdit && !username) {
+            safeToast('Please enter a username', 'warning');
+            return;
+        }
+
+        const selectedPermissions = allPermCheckboxes
+            .filter(function(cb) { return cb.checked; })
+            .map(function(cb) { return cb.value; });
+
+        const submitBtn = document.getElementById('modalSubmitBtn');
+        const originalBtnHtml = submitBtn.innerHTML;
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+
+        try {
+            const url = isEdit
+                ? '/servers/' + SERVER_ID + '/subusers/' + subuserId + '/permissions'
+                : '/servers/' + SERVER_ID + '/subusers/add';
+
+            const method = isEdit ? 'PUT' : 'POST';
+            const body = isEdit
+                ? JSON.stringify({ permissions: selectedPermissions })
+                : JSON.stringify({ username: username, permissions: selectedPermissions });
+
+            const res = await fetch(url, {
+                method: method,
+                headers: { 'Content-Type': 'application/json' },
+                body: body
+            });
+            const data = await res.json().catch(function() { return {}; });
+
+            if (data && data.success) {
+                safeToast(data.message || (isEdit ? 'Permissions updated' : 'Subuser added'), 'success');
+                window.closeSubuserModal();
+                setTimeout(function() { window.location.reload(); }, 500);
+            } else {
+                safeToast((data && data.error) || 'Failed to save', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalBtnHtml;
+        }
+    };
+
+    /* ================================================
+       Remove subuser
+       ================================================ */
+    window.removeSubuser = async function (subuserId) {
+        if (!subuserId) { safeToast('Invalid subuser ID', 'warning'); return; }
+
+        const confirmed = await Modal.confirm(
+            'Remove this subuser? They will lose access to this server immediately.',
+            { title: 'Remove Subuser', confirmText: 'Remove', cancelText: 'Cancel', isDangerous: true }
+        );
+        if (!confirmed) return;
+
+        const loading = Modal.showLoading('Removing subuser…', 'Please wait');
+
+        try {
+            const res = await fetch('/servers/' + SERVER_ID + '/subusers/remove', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ subuserId: subuserId })
+            });
+            const data = await res.json().catch(function() { return {}; });
+
+            if (data && data.success) {
+                safeToast(data.message || 'Subuser removed', 'success');
+                setTimeout(function() { window.location.reload(); }, 500);
+            } else {
+                safeToast((data && data.error) || 'Failed to remove subuser', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', updateCategoryToggles);
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

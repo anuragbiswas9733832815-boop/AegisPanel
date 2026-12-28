@@ -1,0 +1,966 @@
+<%- include('../partials/header') %>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/editor/editor.main.css">
+
+<style>
+/* ================================================
+   FILE EDITOR — VS Code Theme & Mobile Responsive
+   ================================================ */
+
+.editor-page {
+    padding: 20px;
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+/* ---------- Header ---------- */
+.editor-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+    gap: 14px;
+}
+.editor-header-left { min-width: 0; flex: 1; }
+.editor-title {
+    margin: 0 0 6px 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    line-height: 1.25;
+    flex-wrap: wrap;
+    word-break: break-all;
+}
+.editor-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 17px;
+    flex-shrink: 0;
+}
+.editor-title .file-basename {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 17px;
+}
+.editor-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.editor-subtitle code {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 1px 6px;
+    word-break: break-all;
+}
+
+.editor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Editor Card ---------- */
+.editor-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------- Toolbar ---------- */
+.editor-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 14px;
+    background: var(--bg-dark);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+}
+.editor-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.editor-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-white);
+    border: 1px solid var(--border);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+.editor-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.editor-stat i { font-size: 10px; opacity: 0.7; }
+.editor-stat.is-warning { color: var(--warning); }
+.editor-stat.is-success { color: var(--success); }
+
+.editor-toolbar-right {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+/* ---------- Editor Wrap ---------- */
+.editor-wrap {
+    display: flex;
+    background: #0f0f0f;
+    position: relative;
+    min-height: 440px;
+    height: clamp(440px, calc(100vh - 270px), 1100px);
+    overflow: hidden;
+}
+
+.editor-loading-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #0f0f0f;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-family: 'JetBrains Mono', monospace;
+    z-index: 10;
+}
+.editor-loading-state i {
+    font-size: 22px;
+    color: var(--text-white);
+}
+
+/* Monaco Editor Host */
+#monacoEditorContainer {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    inset: 0;
+}
+
+/* Fallback Textarea Editor (if Monaco fails) */
+#fallbackWrap {
+    display: none;
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    inset: 0;
+}
+.editor-line-numbers {
+    width: 48px;
+    flex-shrink: 0;
+    background: var(--bg-dark);
+    border-right: 1px solid var(--border);
+    padding: 12px 6px 12px 0;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-muted);
+    text-align: right;
+    overflow: hidden;
+    user-select: none;
+    white-space: pre;
+}
+.editor-textarea-wrap {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+}
+.editor-textarea {
+    width: 100%;
+    height: 100%;
+    min-height: 100%;
+    background: #0f0f0f;
+    color: #e8e8e8;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    padding: 12px;
+    border: none;
+    outline: none;
+    resize: none;
+    tab-size: 2;
+    -moz-tab-size: 2;
+    white-space: pre;
+    overflow: auto;
+    caret-color: var(--text-white);
+}
+
+/* Custom Clean Scrollbars (NEVER RED) */
+.editor-textarea::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+.editor-textarea::-webkit-scrollbar-track {
+    background: transparent;
+}
+.editor-textarea::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 4px;
+}
+.editor-textarea::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.25);
+}
+
+/* Remove Monaco Overview Ruler and Minimap to prevent any red sidebar bars */
+.monaco-editor .decorationsOverviewRuler,
+.monaco-editor .overview-ruler,
+.monaco-editor .minimap {
+    display: none !important;
+    width: 0 !important;
+}
+
+/* Ensure Monaco Scrollbars are Sleek & Neutral (Never Red!) */
+.monaco-editor .scrollbar,
+.monaco-editor .scrollbar.vertical,
+.monaco-editor .scrollbar.horizontal {
+    background: transparent !important;
+}
+.monaco-editor .scrollbar .slider {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-radius: 4px !important;
+}
+.monaco-editor .scrollbar .slider:hover {
+    background: rgba(255, 255, 255, 0.22) !important;
+}
+.monaco-editor .scrollbar .slider.active {
+    background: rgba(255, 255, 255, 0.32) !important;
+}
+
+/* ---------- Footer / Status Bar ---------- */
+.editor-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 14px;
+    background: var(--bg-dark);
+    border-top: 1px solid var(--border);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    flex-wrap: wrap;
+}
+.editor-footer .footer-hint {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.editor-footer .footer-hint kbd {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-family: inherit;
+    font-size: 9px;
+    color: var(--text-secondary);
+    min-width: 14px;
+    text-align: center;
+    display: inline-block;
+}
+
+/* ---------- Responsive Styles for Mobile & Tablets ---------- */
+@media (max-width: 768px) {
+    .editor-page {
+        padding: 12px;
+    }
+    .editor-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+    .editor-title {
+        font-size: 17px;
+        gap: 8px;
+    }
+    .editor-title .file-basename {
+        font-size: 15px;
+    }
+    .editor-actions {
+        width: 100%;
+        display: flex;
+        gap: 8px;
+    }
+    .editor-actions .admin-btn {
+        flex: 1;
+        justify-content: center;
+        padding: 9px 12px;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    .editor-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding: 8px 10px;
+    }
+    .editor-toolbar-left {
+        width: 100%;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .editor-stat#charCountStat,
+    .editor-stat#byteSizeStat {
+        display: none;
+    }
+    .editor-toolbar-right {
+        width: 100%;
+        display: flex;
+        gap: 6px;
+    }
+    .editor-toolbar-right .admin-btn {
+        flex: 1;
+        justify-content: center;
+        padding: 7px 8px;
+        font-size: 11.5px;
+    }
+    .editor-wrap {
+        min-height: 360px;
+        height: clamp(360px, calc(100dvh - 270px), 750px);
+    }
+    .editor-footer {
+        padding: 6px 10px;
+        font-size: 9.5px;
+    }
+    .editor-footer .desktop-only {
+        display: none !important;
+    }
+}
+
+@media (max-width: 480px) {
+    .editor-page {
+        padding: 8px;
+    }
+    .editor-title {
+        font-size: 15px;
+    }
+    .editor-title .file-basename {
+        font-size: 14px;
+    }
+    .editor-wrap {
+        min-height: 320px;
+        height: clamp(320px, calc(100dvh - 250px), 650px);
+    }
+}
+</style>
+
+<%
+  /* Safe defaults */
+  const _filePath   = typeof filePath === 'string' ? filePath : '';
+  const _content    = typeof content === 'string' ? content : '';
+  const _basename   = path.basename(_filePath);
+  const _dirname    = path.dirname(_filePath);
+  const _parentPath = _dirname === '.' ? '/' : _dirname;
+  const _ext        = path.extname(_filePath).toUpperCase().replace('.', '') || 'FILE';
+  const _lineCount  = _content.split('\n').length;
+  const _charCount  = _content.length;
+  const _byteSize   = Buffer.byteLength(_content, 'utf8');
+  const _isLarge    = _charCount > 500000;
+%>
+
+<!-- Hidden storage container for reliable raw content retrieval -->
+<script type="text/plain" id="rawContentStorage" style="display:none;"><%= _content %></script>
+
+<div class="editor-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="editor-header">
+        <div class="editor-header-left">
+            <h1 class="editor-title">
+                <i class="fas fa-file-code"></i>
+                <span class="file-basename"><%= _basename %></span>
+            </h1>
+            <p class="editor-subtitle">
+                <span>Path:</span>
+                <code><%= _filePath %></code>
+            </p>
+        </div>
+        <div class="editor-actions">
+            <a href="/servers/<%= server.id %>/files?path=<%= encodeURIComponent(_parentPath) %>" class="admin-btn" style="text-decoration:none;">
+                <i class="fas fa-arrow-left"></i> Back
+            </a>
+            <button type="button" class="admin-btn admin-btn-primary" id="saveBtn" onclick="saveFile()">
+                <i class="fas fa-save"></i> Save
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== EDITOR CARD ========== -->
+    <div class="editor-card">
+
+        <!-- Toolbar -->
+        <div class="editor-toolbar">
+            <div class="editor-toolbar-left">
+                <span class="editor-badge" id="langBadge"><i class="fas fa-code"></i> <%= _ext %></span>
+                <span class="editor-stat" id="lineCountStat">
+                    <i class="fas fa-list-ol"></i> <%= _lineCount.toLocaleString() %> lines
+                </span>
+                <span class="editor-stat" id="charCountStat">
+                    <i class="fas fa-font"></i> <%= _charCount.toLocaleString() %> chars
+                </span>
+                <span class="editor-stat" id="byteSizeStat">
+                    <i class="fas fa-hdd"></i> <%= _byteSize.toLocaleString() %> B
+                </span>
+                <span class="editor-stat is-success" id="savedIndicator" style="display:none;">
+                    <i class="fas fa-check-circle"></i> Saved
+                </span>
+                <span class="editor-stat is-warning" id="unsavedIndicator" style="display:none;">
+                    <i class="fas fa-circle" style="font-size:6px;"></i> Unsaved
+                </span>
+                <% if (_isLarge) { %>
+                    <span class="editor-stat is-warning">
+                        <i class="fas fa-exclamation-triangle"></i> Large file
+                    </span>
+                <% } %>
+            </div>
+            <div class="editor-toolbar-right">
+                <button type="button" class="admin-btn" id="toggleWrapBtn" onclick="toggleWordWrap()" title="Toggle Word Wrap">
+                    <i class="fas fa-align-left"></i> <span id="wrapBtnText">Wrap</span>
+                </button>
+                <button type="button" class="admin-btn" onclick="selectAllText()" title="Select all text">
+                    <i class="fas fa-copy"></i> Select All
+                </button>
+                <a href="/servers/<%= server.id %>/files/download?path=<%= encodeURIComponent(_filePath) %>"
+                   class="admin-btn" style="text-decoration:none;" title="Download file">
+                    <i class="fas fa-download"></i> Download
+                </a>
+            </div>
+        </div>
+
+        <!-- Editor wrap -->
+        <div class="editor-wrap" id="editorWrap">
+            <!-- Loading indicator -->
+            <div id="editorLoading" class="editor-loading-state">
+                <i class="fas fa-spinner fa-spin"></i>
+                <span>Loading Editor...</span>
+            </div>
+
+            <!-- Real Monaco VS Code Editor Host -->
+            <div id="monacoEditorContainer"></div>
+
+            <!-- Fallback Textarea (used if Monaco CDN is blocked) -->
+            <div id="fallbackWrap">
+                <div class="editor-line-numbers" id="lineNumbers"></div>
+                <div class="editor-textarea-wrap">
+                    <textarea
+                        id="editor"
+                        class="editor-textarea"
+                        spellcheck="false"
+                        autocomplete="off"
+                        autocorrect="off"
+                        autocapitalize="off"
+                        wrap="off"><%= _content %></textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer / VS Code Status Bar -->
+        <div class="editor-footer">
+            <div class="footer-hint">
+                <kbd>Ctrl</kbd><kbd>S</kbd> Save · <kbd>Ctrl</kbd><kbd>F</kbd> Find · <kbd>Ctrl</kbd><kbd>H</kbd> Replace
+            </div>
+            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+                <div class="footer-hint">
+                    <i class="fas fa-code" style="opacity:0.6;"></i>
+                    <span id="langModeDisplay"><%= _ext %></span>
+                </div>
+                <div class="footer-hint desktop-only">
+                    <i class="fas fa-keyboard" style="opacity:0.6;"></i>
+                    <span>Spaces: 2</span>
+                </div>
+                <div class="footer-hint desktop-only">
+                    <i class="fas fa-file-alt" style="opacity:0.6;"></i>
+                    <span>UTF-8</span>
+                </div>
+                <div class="footer-hint">
+                    <i class="fas fa-location-arrow" style="opacity:0.6;"></i>
+                    <span id="cursorPos">Ln 1, Col 1</span>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+</div>
+
+<!-- Monaco Loader -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+    const FILE_PATH = String('<%= _filePath %>');
+    const isMobileDevice = window.innerWidth <= 768;
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       DOM Elements
+       ================================================ */
+    const rawStorage    = document.getElementById('rawContentStorage');
+    const editor        = document.getElementById('editor');
+    const lineNumbers   = document.getElementById('lineNumbers');
+    const saveBtn       = document.getElementById('saveBtn');
+    const lineStat      = document.getElementById('lineCountStat');
+    const charStat      = document.getElementById('charCountStat');
+    const byteStat      = document.getElementById('byteSizeStat');
+    const savedInd      = document.getElementById('savedIndicator');
+    const unsavedInd    = document.getElementById('unsavedIndicator');
+    const cursorPos     = document.getElementById('cursorPos');
+    const langBadge     = document.getElementById('langBadge');
+    const langModeDisp  = document.getElementById('langModeDisplay');
+    const editorLoading = document.getElementById('editorLoading');
+    const monacoBox     = document.getElementById('monacoEditorContainer');
+    const fallbackBox   = document.getElementById('fallbackWrap');
+    const toggleWrapBtn = document.getElementById('toggleWrapBtn');
+
+    let initialContent = rawStorage ? rawStorage.textContent : (editor ? editor.value : '');
+    let isSaving = false;
+    let hasChanges = false;
+    let isWordWrap = isMobileDevice; // On mobile, wrap by default
+    window.monacoEditor = null;
+
+    if (toggleWrapBtn && isWordWrap) {
+        toggleWrapBtn.classList.add('admin-btn-primary');
+    }
+
+    /* ================================================
+       File Language Detection
+       ================================================ */
+    function detectLanguage(filePath) {
+        const clean = (filePath || '').toLowerCase();
+        const filename = clean.split('/').pop().split('\\').pop();
+        const ext = filename.includes('.') ? filename.split('.').pop() : '';
+
+        if (filename === 'server.properties' || ext === 'properties' || ext === 'cfg' || ext === 'conf') {
+            return { monacoLang: 'ini', displayName: 'PROPERTIES' };
+        }
+        if (ext === 'yml' || ext === 'yaml') {
+            return { monacoLang: 'yaml', displayName: 'YAML' };
+        }
+        if (ext === 'json') {
+            return { monacoLang: 'json', displayName: 'JSON' };
+        }
+        if (ext === 'toml') {
+            return { monacoLang: 'ini', displayName: 'TOML' };
+        }
+        if (ext === 'xml') {
+            return { monacoLang: 'xml', displayName: 'XML' };
+        }
+        if (ext === 'log' || ext === 'txt') {
+            return { monacoLang: 'mclog', displayName: 'LOG' };
+        }
+        if (ext === 'sh' || ext === 'bash' || ext === 'zsh') {
+            return { monacoLang: 'shell', displayName: 'SHELL' };
+        }
+        if (ext === 'bat' || ext === 'cmd') {
+            return { monacoLang: 'bat', displayName: 'BATCH' };
+        }
+        if (ext === 'md') {
+            return { monacoLang: 'markdown', displayName: 'MARKDOWN' };
+        }
+        if (ext === 'js' || ext === 'mjs') {
+            return { monacoLang: 'javascript', displayName: 'JAVASCRIPT' };
+        }
+        if (ext === 'ts') {
+            return { monacoLang: 'typescript', displayName: 'TYPESCRIPT' };
+        }
+        if (ext === 'java') {
+            return { monacoLang: 'java', displayName: 'JAVA' };
+        }
+        if (ext === 'py') {
+            return { monacoLang: 'python', displayName: 'PYTHON' };
+        }
+        if (ext === 'sql') {
+            return { monacoLang: 'sql', displayName: 'SQL' };
+        }
+        if (ext === 'html' || ext === 'htm') {
+            return { monacoLang: 'html', displayName: 'HTML' };
+        }
+        if (ext === 'css') {
+            return { monacoLang: 'css', displayName: 'CSS' };
+        }
+
+        return { monacoLang: 'plaintext', displayName: ext ? ext.toUpperCase() : 'TEXT' };
+    }
+
+    const langInfo = detectLanguage(FILE_PATH);
+    if (langBadge) langBadge.innerHTML = `<i class="fas fa-code"></i> ${langInfo.displayName}`;
+    if (langModeDisp) langModeDisp.textContent = langInfo.displayName;
+
+    /* ================================================
+       Word Wrap Toggle
+       ================================================ */
+    window.toggleWordWrap = function () {
+        isWordWrap = !isWordWrap;
+        if (window.monacoEditor) {
+            window.monacoEditor.updateOptions({ wordWrap: isWordWrap ? 'on' : 'off' });
+        } else if (editor) {
+            editor.wrap = isWordWrap ? 'soft' : 'off';
+        }
+        if (toggleWrapBtn) {
+            toggleWrapBtn.classList.toggle('admin-btn-primary', isWordWrap);
+        }
+        safeToast('Word wrap ' + (isWordWrap ? 'enabled' : 'disabled'), 'info');
+    };
+
+    /* ================================================
+       Stats and Dirty State
+       ================================================ */
+    function updateDirtyState() {
+        const current = window.monacoEditor ? window.monacoEditor.getValue() : (editor ? editor.value : '');
+        hasChanges = current !== initialContent;
+        if (savedInd)   savedInd.style.display   = (!hasChanges && initialContent.length > 0) ? 'inline-flex' : 'none';
+        if (unsavedInd) unsavedInd.style.display = hasChanges ? 'inline-flex' : 'none';
+    }
+
+    function updateStatsFromText(text) {
+        const lines = text.split('\n').length;
+        const chars = text.length;
+        let bytes = 0;
+        for (let i = 0; i < chars; i++) {
+            const code = text.charCodeAt(i);
+            if (code < 0x80) bytes += 1;
+            else if (code < 0x800) bytes += 2;
+            else bytes += 3;
+        }
+        if (lineStat) lineStat.innerHTML = `<i class="fas fa-list-ol"></i> ${lines.toLocaleString()} lines`;
+        if (charStat) charStat.innerHTML = `<i class="fas fa-font"></i> ${chars.toLocaleString()} chars`;
+        if (byteStat) byteStat.innerHTML = `<i class="fas fa-hdd"></i> ${bytes.toLocaleString()} B`;
+    }
+
+    /* ================================================
+       Fallback Textarea Initializer
+       ================================================ */
+    function initFallbackTextarea() {
+        if (editorLoading) editorLoading.style.display = 'none';
+        if (monacoBox) monacoBox.style.display = 'none';
+        if (fallbackBox) fallbackBox.style.display = 'flex';
+
+        function renderLines() {
+            if (!lineNumbers || !editor) return;
+            const totalLines = editor.value.split('\n').length;
+            let html = '';
+            for (let i = 1; i <= totalLines; i++) html += i + '\n';
+            lineNumbers.textContent = html;
+            lineNumbers.scrollTop = editor.scrollTop;
+        }
+
+        if (editor) {
+            editor.wrap = isWordWrap ? 'soft' : 'off';
+            editor.addEventListener('input', () => {
+                updateDirtyState();
+                updateStatsFromText(editor.value);
+                renderLines();
+            });
+            editor.addEventListener('scroll', () => {
+                if (lineNumbers) lineNumbers.scrollTop = editor.scrollTop;
+            });
+            editor.addEventListener('keydown', (e) => {
+                if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const start = editor.selectionStart;
+                    const end = editor.selectionEnd;
+                    editor.value = editor.value.substring(0, start) + '  ' + editor.value.substring(end);
+                    editor.selectionStart = editor.selectionEnd = start + 2;
+                    updateDirtyState();
+                    updateStatsFromText(editor.value);
+                    renderLines();
+                }
+            });
+            renderLines();
+        }
+    }
+
+    /* ================================================
+       Monaco Editor Configuration & Boot
+       ================================================ */
+    window.MonacoEnvironment = {
+        getWorkerUrl: function (workerId, label) {
+            return `data:text/javascript;charset=utf-8,${encodeURIComponent(`
+                self.MonacoEnvironment = {
+                    baseUrl: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/'
+                };
+                importScripts('https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/base/worker/workerMain.js');
+            `)}`;
+        }
+    };
+
+    if (typeof require !== 'undefined' && require.config) {
+        require.config({
+            paths: {
+                'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs'
+            }
+        });
+
+        let loaded = false;
+        const fallbackTimer = setTimeout(() => {
+            if (!loaded) initFallbackTextarea();
+        }, 3500);
+
+        require(['vs/editor/editor.main'], function () {
+            loaded = true;
+            clearTimeout(fallbackTimer);
+
+            try {
+                // Register custom Minecraft Log language
+                monaco.languages.register({ id: 'mclog' });
+                monaco.languages.setMonarchTokensProvider('mclog', {
+                    tokenizer: {
+                        root: [
+                            [/\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]/, 'log-date'],
+                            [/\[(?:[A-Za-z0-9_-]+\s+)?INFO\]/i, 'log-info'],
+                            [/\[(?:[A-Za-z0-9_-]+\s+)?WARN(?:ING)?\]/i, 'log-warn'],
+                            [/\[(?:[A-Za-z0-9_-]+\s+)?(?:ERROR|FATAL|SEVERE)\]/i, 'log-error'],
+                            [/\[(?:[A-Za-z0-9_-]+\s+)?DEBUG\]/i, 'log-debug'],
+                            [/§[0-9a-fk-or]/i, 'log-mc'],
+                            [/\x1b\[[0-9;]*m/, 'log-ansi'],
+                            [/(?:https?:\/\/|www\.)\S+/, 'log-link'],
+                            [/^\s+at\s+.*$/, 'log-stacktrace'],
+                            [/^\s*Caused by:.*$/, 'log-error']
+                        ]
+                    }
+                });
+
+                // Define VS Code Dark Panel Theme (with clean neutral scrollbar, NO RED)
+                monaco.editor.defineTheme('vscode-dark-panel', {
+                    base: 'vs-dark',
+                    inherit: true,
+                    rules: [
+                        { token: 'log-date', foreground: '7f848e' },
+                        { token: 'log-info', foreground: '4ec9b0', fontStyle: 'bold' },
+                        { token: 'log-warn', foreground: 'e5c07b', fontStyle: 'bold' },
+                        { token: 'log-error', foreground: 'f44747', fontStyle: 'bold' },
+                        { token: 'log-debug', foreground: '61afef' },
+                        { token: 'log-mc', foreground: '55ff55', fontStyle: 'bold' },
+                        { token: 'log-ansi', foreground: 'c678dd' },
+                        { token: 'log-stacktrace', foreground: 'e06c75' },
+                        { token: 'log-link', foreground: '4fc1ff', fontStyle: 'underline' }
+                    ],
+                    colors: {
+                        'editor.background': '#0f0f0f',
+                        'editor.foreground': '#d4d4d4',
+                        'editor.lineHighlightBackground': '#181818',
+                        'editor.lineHighlightBorder': '#222222',
+                        'editorLineNumber.foreground': '#555555',
+                        'editorLineNumber.activeForeground': '#ffffff',
+                        'editorCursor.foreground': '#ffffff',
+                        'editorGutter.background': '#0a0a0a',
+                        'editorIndentGuide.background': '#222222',
+                        'editorIndentGuide.activeBackground': '#3a3a3a',
+                        'editorBracketMatch.background': '#0d3a58',
+                        'editorBracketMatch.border': '#515c6a',
+                        'editorOverviewRuler.border': 'transparent',
+                        'editorOverviewRuler.errorForeground': 'transparent',
+                        'editorOverviewRuler.warningForeground': 'transparent',
+                        'editorOverviewRuler.infoForeground': 'transparent',
+                        'editorError.foreground': 'transparent',
+                        'editorError.border': 'transparent',
+                        'editorWarning.foreground': 'transparent',
+                        'editorWarning.border': 'transparent',
+                        'scrollbarSlider.background': 'rgba(255, 255, 255, 0.12)',
+                        'scrollbarSlider.hoverBackground': 'rgba(255, 255, 255, 0.22)',
+                        'scrollbarSlider.activeBackground': 'rgba(255, 255, 255, 0.32)',
+                        'scrollbar.shadow': 'transparent'
+                    }
+                });
+
+                // Create Monaco Editor
+                window.monacoEditor = monaco.editor.create(monacoBox, {
+                    value: initialContent,
+                    language: langInfo.monacoLang,
+                    theme: 'vscode-dark-panel',
+                    fontSize: isMobileDevice ? 12 : 13,
+                    fontFamily: "'JetBrains Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace",
+                    lineHeight: isMobileDevice ? 19 : 21,
+                    tabSize: 2,
+                    insertSpaces: true,
+                    automaticLayout: true,
+                    scrollBeyondLastLine: false,
+                    minimap: { enabled: false }, // Completely removed as requested
+                    overviewRulerLanes: 0, // No red overview ruler
+                    overviewRulerBorder: false,
+                    hideCursorInOverviewRuler: true,
+                    renderValidationDecorations: 'off',
+                    scrollbar: {
+                        vertical: 'auto',
+                        horizontal: 'auto',
+                        verticalScrollbarSize: 8,
+                        horizontalScrollbarSize: 8,
+                        arrowSize: 0,
+                        useShadows: false
+                    },
+                    renderWhitespace: 'none',
+                    renderLineHighlight: 'all',
+                    bracketPairColorization: { enabled: true },
+                    guides: { indentation: true, bracketPairs: true },
+                    smoothScrolling: true,
+                    cursorBlinking: 'smooth',
+                    cursorSmoothCaretAnimation: 'on',
+                    wordWrap: isWordWrap ? 'on' : 'off'
+                });
+
+                if (editorLoading) editorLoading.style.display = 'none';
+
+                window.monacoEditor.onDidChangeModelContent(() => {
+                    const val = window.monacoEditor.getValue();
+                    updateDirtyState();
+                    updateStatsFromText(val);
+                });
+
+                window.monacoEditor.onDidChangeCursorPosition((e) => {
+                    if (cursorPos) {
+                        cursorPos.textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
+                    }
+                });
+
+                window.monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, function () {
+                    saveFile();
+                });
+
+                window.monacoEditor.focus();
+
+            } catch (err) {
+                console.error('Monaco init error:', err);
+                initFallbackTextarea();
+            }
+        }, function (err) {
+            console.error('Monaco load error:', err);
+            initFallbackTextarea();
+        });
+    } else {
+        initFallbackTextarea();
+    }
+
+    /* ================================================
+       Select All Text
+       ================================================ */
+    window.selectAllText = function () {
+        if (window.monacoEditor) {
+            const range = window.monacoEditor.getModel().getFullModelRange();
+            window.monacoEditor.setSelection(range);
+            window.monacoEditor.focus();
+        } else if (editor) {
+            editor.focus();
+            editor.select();
+        }
+    };
+
+    /* ================================================
+       Save File
+       ================================================ */
+    window.saveFile = async function () {
+        if (isSaving) return;
+        isSaving = true;
+
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.classList.add('btn-loading');
+            saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+        }
+
+        const content = window.monacoEditor ? window.monacoEditor.getValue() : (editor ? editor.value : '');
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/files/save`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: FILE_PATH, content })
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data.success) {
+                initialContent = content;
+                hasChanges = false;
+                updateDirtyState();
+                safeToast(data.message || 'File saved successfully', 'success');
+                if (data.warning) safeToast(data.warning, 'warning');
+            } else {
+                safeToast(data.error || 'Save failed', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            isSaving = false;
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.classList.remove('btn-loading');
+                saveBtn.innerHTML = '<i class="fas fa-save"></i> Save';
+            }
+        }
+    };
+
+    /* ================================================
+       Global Shortcuts & Unload Protection
+       ================================================ */
+    document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+            e.preventDefault();
+            saveFile();
+        }
+    });
+
+    window.addEventListener('beforeunload', function (e) {
+        if (hasChanges) {
+            e.preventDefault();
+            e.returnValue = '';
+            return '';
+        }
+    });
+
+    // Initial stats
+    updateStatsFromText(initialContent);
+    updateDirtyState();
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

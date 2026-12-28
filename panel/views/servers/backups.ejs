@@ -1,0 +1,781 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   BACKUPS — matches Black & White theme
+   ================================================ */
+
+.backups-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.backups-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.backups-header-left { min-width: 0; }
+.backups-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.backups-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.backups-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.backups-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+.backups-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Flash alert ---------- */
+.backups-alert {
+    padding: 12px 16px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 12px;
+    border: 1px solid;
+    line-height: 1.55;
+}
+.backups-alert i { font-size: 14px; margin-top: 1px; flex-shrink: 0; }
+.backups-alert.is-warning {
+    background: var(--warning-bg);
+    border-color: var(--warning-border);
+    color: var(--text-primary);
+}
+.backups-alert.is-warning i { color: var(--warning); }
+.backups-alert strong { color: var(--text-white); }
+
+/* ---------- Stat cards ---------- */
+.backups-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.backups-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.backups-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+}
+.backups-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.backups-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.backups-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.backups-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.backups-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.backups-stat-label i { font-size: 11px; opacity: 0.8; }
+.backups-stat-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.backups-stat.is-success .backups-stat-icon { background: var(--success-bg); color: var(--success); }
+.backups-stat.is-danger  .backups-stat-icon { background: var(--danger-bg);  color: var(--danger); }
+.backups-stat.is-info    .backups-stat-icon { background: var(--info-bg);    color: var(--info); }
+
+.backups-stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.backups-stat-value .unit {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+    margin-left: 2px;
+}
+.backups-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.backups-stat.is-success .backups-stat-value { color: var(--success); }
+.backups-stat.is-danger  .backups-stat-value { color: var(--danger); }
+.backups-stat.is-info    .backups-stat-value { color: var(--info); }
+
+/* ---------- Backup limit bar ---------- */
+.backups-limit-bar {
+    height: 4px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 8px;
+}
+.backups-limit-fill {
+    height: 100%;
+    background: var(--success);
+    border-radius: 2px;
+    transition: width 0.4s ease;
+}
+.backups-limit-fill.is-warning { background: var(--warning); }
+.backups-limit-fill.is-danger  { background: var(--danger); }
+
+/* ---------- Backups card ---------- */
+.backups-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.backups-card-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.backups-card-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.backups-card-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.backups-card-head .count-badge {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+/* ---------- Backups table ---------- */
+.backups-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.backups-table thead th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    white-space: nowrap;
+}
+.backups-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+.backups-table tbody tr { transition: background var(--transition-fast); }
+.backups-table tbody tr:hover td { background: var(--bg-card-hover); }
+.backups-table tbody tr:last-child td { border-bottom: none; }
+
+/* ---------- Backup cell ---------- */
+.backup-cell {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.backup-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    background: var(--info-bg);
+    border: 1px solid var(--info-border);
+    color: var(--info);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+.backup-info { min-width: 0; flex: 1; }
+.backup-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-white);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.backup-filename {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.backup-meta {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+/* ---------- Row actions ---------- */
+.row-actions {
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+.row-actions .admin-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+}
+.row-actions .admin-btn.is-success {
+    border-color: var(--success-border);
+    color: var(--success);
+    background: transparent;
+}
+.row-actions .admin-btn.is-success:hover {
+    background: var(--success-bg);
+    border-color: var(--success);
+}
+.row-actions .admin-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.row-actions .admin-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+/* ---------- Empty state ---------- */
+.backups-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.backups-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    opacity: 0.5;
+}
+.backups-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.backups-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+
+/* ---------- Button loading ---------- */
+.btn-loading { opacity: 0.6; pointer-events: none; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .backups-page { padding: 14px; }
+    .backups-title { font-size: 20px; }
+    .backups-header { flex-direction: column; align-items: stretch; }
+    .backups-actions { width: 100%; }
+    .backups-actions .admin-btn { flex: 1; justify-content: center; }
+
+    .backups-table thead { display: none; }
+    .backups-table,
+    .backups-table tbody,
+    .backups-table tr,
+    .backups-table td { display: block; width: 100%; }
+    .backups-table tr {
+        padding: 12px;
+        border-bottom: 1px solid var(--border);
+    }
+    .backups-table td {
+        padding: 4px 0;
+        border: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+    .backups-table td::before {
+        content: attr(data-label);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .backups-table td.cell-backup { display: block; padding-bottom: 10px; }
+    .backups-table td.cell-backup::before { display: none; }
+    .backups-table td.cell-actions {
+        padding-top: 10px;
+        margin-top: 4px;
+        border-top: 1px solid var(--border-light);
+    }
+    .backups-table td.cell-actions::before { display: none; }
+    .row-actions { width: 100%; justify-content: flex-end; }
+    .row-actions .admin-btn { width: auto; min-width: 44px; padding: 0 10px; }
+}
+</style>
+
+<%
+  /* Safe defaults */
+  const _backups   = Array.isArray(backups) ? backups : [];
+  const _limit     = Number(backupLimit) || 0;
+  const _count     = Number(backupCount) || _backups.length;
+  const _limitReached = !!isBackupLimitReached || (_limit > 0 && _count >= _limit);
+  const _limitPct  = _limit > 0 ? Math.min(100, (_count / _limit) * 100) : 0;
+  const _limitState = _limitPct >= 90 ? 'danger' : _limitPct >= 70 ? 'warning' : '';
+
+  function escHtml(s) {
+    if (s == null) return '';
+    return String(s).replace(/[&<>"']/g, m => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[m]));
+  }
+  function escAttr(s) {
+    if (s == null) return '';
+    return String(s).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  }
+  function formatDate(d) {
+    if (!d) return '—';
+    const date = new Date(d);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleString(undefined, {
+      year: 'numeric', month: 'short', day: 'numeric',
+      hour: '2-digit', minute: '2-digit'
+    });
+  }
+%>
+
+<div class="backups-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="backups-header">
+        <div class="backups-header-left">
+            <h1 class="backups-title">
+                <i class="fas fa-archive"></i>
+                Backups
+            </h1>
+            <p class="backups-subtitle">
+                <span>Manage backups for</span>
+                <span class="server-name"><%= escHtml(server.name) %></span>
+            </p>
+        </div>
+        <div class="backups-actions">
+            <button type="button" class="admin-btn admin-btn-primary"
+                    onclick="createBackup(this)"
+                    <%= _limitReached ? 'disabled title="Backup limit reached — delete a backup first"' : 'title="Create a new backup"' %>>
+                <i class="fas fa-plus"></i> Create Backup
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== LIMIT WARNING ========== -->
+    <% if (_limitReached) { %>
+        <div class="backups-alert is-warning">
+            <i class="fas fa-exclamation-triangle"></i>
+            <div>
+                <strong>Backup limit reached.</strong>
+                You have <%= _count %> backup<%= _count === 1 ? '' : 's' %> but the limit is <%= _limit %>.
+                Delete old backups to create new ones.
+            </div>
+        </div>
+    <% } %>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="backups-stat-grid">
+        <div class="backups-stat <%= _limitReached ? 'is-danger' : 'is-info' %>">
+            <div class="backups-stat-head">
+                <span class="backups-stat-label"><i class="fas fa-archive"></i> Total Backups</span>
+                <div class="backups-stat-icon"><i class="fas fa-archive"></i></div>
+            </div>
+            <div class="backups-stat-value">
+                <%= _count %><% if (_limit > 0) { %><span class="unit">/ <%= _limit %></span><% } %>
+            </div>
+            <div class="backups-stat-sub">
+                <%= _limit > 0 ? `${Math.max(0, _limit - _count)} slot${_limit - _count === 1 ? '' : 's'} remaining` : 'no limit set' %>
+            </div>
+            <% if (_limit > 0) { %>
+                <div class="backups-limit-bar">
+                    <div class="backups-limit-fill <%= _limitState === 'danger' ? 'is-danger' : _limitState === 'warning' ? 'is-warning' : '' %>"
+                         style="width: <%= _limitPct %>%"></div>
+                </div>
+            <% } %>
+        </div>
+
+        <div class="backups-stat is-success">
+            <div class="backups-stat-head">
+                <span class="backups-stat-label"><i class="fas fa-check-circle"></i> Available</span>
+                <div class="backups-stat-icon"><i class="fas fa-check-circle"></i></div>
+            </div>
+            <div class="backups-stat-value">
+                <%= Math.max(0, (_limit > 0 ? _limit : 999) - _count) %>
+            </div>
+            <div class="backups-stat-sub">
+                <%= _limitReached ? 'delete a backup to free a slot' : 'you can create new backups' %>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== BACKUPS CARD ========== -->
+    <div class="backups-card">
+        <div class="backups-card-head">
+            <h6><i class="fas fa-history"></i> Backup History</h6>
+            <span class="count-badge"><%= _count %> total</span>
+        </div>
+
+        <% if (_backups.length === 0) { %>
+            <div class="backups-empty">
+                <div class="empty-icon"><i class="fas fa-archive"></i></div>
+                <div class="empty-title">No backups yet</div>
+                <div class="empty-desc">
+                    Create a backup to safeguard your server files before making changes or installing new plugins.
+                </div>
+                <% if (!_limitReached) { %>
+                    <button type="button" class="admin-btn admin-btn-primary" onclick="createBackup(this)">
+                        <i class="fas fa-plus"></i> Create First Backup
+                    </button>
+                <% } %>
+            </div>
+        <% } else { %>
+            <div style="overflow-x:auto;">
+                <table class="backups-table">
+                    <thead>
+                        <tr>
+                            <th>Backup</th>
+                            <th>Size</th>
+                            <th>Created</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% _backups.forEach(function(b) {
+                            const safeFileName = escAttr(b.file || '');
+                            const displayName = escHtml(b.name || b.file || 'Unnamed backup');
+                            const fileDisplay = escHtml(b.file || '');
+                            const sizeDisplay = b.size != null ? escHtml(b.size) : '—';
+                            const createdDisplay = formatDate(b.created_at);
+                        %>
+                            <tr>
+                                <td class="cell-backup" data-label="Backup">
+                                    <div class="backup-cell">
+                                        <div class="backup-icon"><i class="fas fa-file-archive"></i></div>
+                                        <div class="backup-info">
+                                            <div class="backup-name" title="<%= displayName %>"><%= displayName %></div>
+                                            <div class="backup-filename" title="<%= fileDisplay %>"><%= fileDisplay %></div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td data-label="Size">
+                                    <span class="backup-meta"><%= sizeDisplay %></span>
+                                </td>
+                                <td data-label="Created">
+                                    <span class="backup-meta"><%= createdDisplay %></span>
+                                </td>
+                                <td class="cell-actions" style="text-align:right;">
+                                    <div class="row-actions">
+                                        <a href="/servers/<%= server.id %>/backups/download/<%= encodeURIComponent(b.file || '') %>"
+                                           class="admin-btn"
+                                           title="Download backup">
+                                            <i class="fas fa-download"></i>
+                                        </a>
+                                        <button type="button"
+                                                class="admin-btn is-success"
+                                                onclick="restoreBackup('<%= safeFileName %>')"
+                                                title="Restore this backup">
+                                            <i class="fas fa-undo"></i>
+                                        </button>
+                                        <button type="button"
+                                                class="admin-btn is-danger"
+                                                onclick="deleteBackup('<%= safeFileName %>')"
+                                                title="Delete this backup">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+    const BACKUP_LIMIT = Number(<%= _limit %>);
+    const BACKUP_COUNT = Number(<%= _count %>);
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Create backup
+       ================================================ */
+    window.createBackup = async function (btnEl) {
+        // Double-check limit client-side
+        if (BACKUP_LIMIT > 0 && BACKUP_COUNT >= BACKUP_LIMIT) {
+            safeToast(`Backup limit reached (${BACKUP_COUNT}/${BACKUP_LIMIT}). Delete old backups to create new ones.`, 'warning');
+            return;
+        }
+
+        const defaultName = 'Backup ' + new Date().toLocaleString(undefined, {
+            year: 'numeric', month: 'short', day: 'numeric',
+            hour: '2-digit', minute: '2-digit'
+        });
+
+        const name = await Modal.prompt('Backup name:', defaultName, {
+            title: 'Create New Backup',
+            placeholder: 'e.g. Before Plugin Update'
+        });
+        if (name === null || name === undefined) return;
+
+        const loading = Modal.showLoading('Creating backup…', 'This may take a moment');
+        const original = btnEl ? btnEl.innerHTML : '';
+
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.classList.add('btn-loading');
+            btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating…';
+        }
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/backups/create`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: name || defaultName })
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data && data.success) {
+                safeToast(data.message || 'Backup created successfully', 'success');
+                setTimeout(() => window.location.reload(), 1500);
+            } else {
+                safeToast((data && data.error) || 'Failed to create backup', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.classList.remove('btn-loading');
+                btnEl.innerHTML = original;
+            }
+        }
+    };
+
+    /* ================================================
+       Restore backup
+       ================================================ */
+    window.restoreBackup = async function (filename) {
+        const confirmed = await Modal.confirm(
+            `Restore backup "${filename}"? Current server files will be replaced. The server will be stopped if it is currently running.`,
+            {
+                title: 'Restore Backup',
+                confirmText: 'Restore',
+                cancelText: 'Cancel'
+            }
+        );
+        if (!confirmed) return;
+
+        const loading = Modal.showLoading('Restoring backup…', 'This may take a moment');
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/backups/restore`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filename })
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data && data.success) {
+                safeToast(data.message || 'Backup restored successfully', 'success');
+                setTimeout(() => window.location.reload(), 1500);
+            } else {
+                safeToast((data && data.error) || 'Failed to restore backup', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+    /* ================================================
+       Delete backup
+       ================================================ */
+    window.deleteBackup = async function (filename) {
+        const confirmed = await Modal.confirm(
+            `Delete backup "${filename}"? This cannot be undone.`,
+            {
+                title: 'Delete Backup',
+                confirmText: 'Delete',
+                cancelText: 'Cancel',
+                isDangerous: true
+            }
+        );
+        if (!confirmed) return;
+
+        const loading = Modal.showLoading('Deleting backup…', 'Please wait');
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/backups/delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filename })
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data && data.success) {
+                safeToast('Backup deleted successfully', 'success');
+                setTimeout(() => window.location.reload(), 500);
+            } else {
+                safeToast((data && data.error) || 'Failed to delete backup', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

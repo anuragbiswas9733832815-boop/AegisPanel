@@ -1,0 +1,622 @@
+<%- include('../../partials/admin-header') %>
+
+<style>
+/* ================================================
+   CREATE NODE PAGE — matches Black & White theme
+   Uses ONLY your existing CSS variables & tokens
+   ================================================ */
+
+.create-node-page {
+    padding: 20px;
+    max-width: 1280px;
+    margin: 0 auto;
+}
+
+/* ---------- Header ---------- */
+.create-node-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+}
+.create-node-back {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+.create-node-back:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    color: var(--text-white);
+}
+.create-node-back:active { transform: scale(0.96); }
+
+.create-node-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.create-node-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.create-node-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* ---------- Two-column layout ---------- */
+.create-node-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 900px) {
+    .create-node-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section card header ---------- */
+.create-node-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.create-node-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.create-node-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Field grid rows ---------- */
+.field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.field-row.cols-2   { grid-template-columns: 1fr 1fr; }
+.field-row.cols-2-wide { grid-template-columns: 2fr 1fr; }
+.field-row:last-child { margin-bottom: 0; }
+
+@media (max-width: 640px) {
+    .field-row.cols-2,
+    .field-row.cols-2-wide { grid-template-columns: 1fr; }
+}
+
+/* ---------- Country field combo ---------- */
+.country-combo {
+    display: flex;
+    gap: 12px;
+    align-items: stretch;
+}
+.country-combo > .country-input-wrap { flex: 1; min-width: 0; }
+.country-combo > .country-flag-wrap {
+    width: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+    overflow: hidden;
+}
+.country-flag-wrap img {
+    width: 40px;
+    height: 26px;
+    object-fit: cover;
+    border-radius: 3px;
+    display: none;
+}
+.country-flag-wrap img.is-visible { display: block; }
+.country-flag-wrap .placeholder-icon {
+    color: var(--text-muted);
+    opacity: 0.4;
+    font-size: 16px;
+}
+
+/* ---------- Port ranges ---------- */
+.port-ranges-empty {
+    text-align: center;
+    padding: 28px 20px;
+    color: var(--text-muted);
+    font-size: 12px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-dark);
+}
+.port-ranges-empty i {
+    display: block;
+    font-size: 24px;
+    opacity: 0.3;
+    margin-bottom: 8px;
+}
+
+.port-range-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 12px;
+    padding: 12px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    margin-bottom: 10px;
+    align-items: end;
+    transition: border-color var(--transition-fast);
+}
+.port-range-row:hover { border-color: var(--border-hover); }
+
+.port-range-row > .field { display: flex; flex-direction: column; }
+.port-range-row label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+.port-range-row .remove-btn {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.port-range-row .remove-btn:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+@media (max-width: 640px) {
+    .port-range-row { grid-template-columns: 1fr; align-items: stretch; }
+    .port-range-row .remove-btn { width: 100%; }
+}
+
+/* ---------- Sidebar info cards ---------- */
+.info-card .admin-card-body {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.8;
+}
+.info-card ol {
+    margin: 0;
+    padding-left: 18px;
+}
+.info-card ol li { margin-bottom: 6px; }
+.info-card ol li:last-child { margin-bottom: 0; }
+.info-card ol strong { color: var(--text-primary); font-weight: 600; }
+.info-card .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+.info-card .check-item:last-child { margin-bottom: 0; }
+.info-card .check-item i {
+    color: var(--success);
+    font-size: 11px;
+    margin-top: 3px;
+    flex-shrink: 0;
+}
+
+/* ---------- Footer actions ---------- */
+.create-node-actions {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+    .create-node-actions { flex-direction: column-reverse; }
+    .create-node-actions > * { width: 100%; justify-content: center; }
+}
+
+/* ---------- Token modal code block ---------- */
+.token-config-block {
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 12px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--success);
+    overflow-x: auto;
+    margin: 0;
+    line-height: 1.6;
+    white-space: pre;
+}
+</style>
+
+<div class="create-node-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="create-node-header">
+        <a href="/admin/nodes" class="create-node-back" title="Back to nodes">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+        <div style="min-width:0;">
+            <h1 class="create-node-title">
+                <i class="fas fa-plus-circle"></i>
+                Create Node
+            </h1>
+            <p class="create-node-subtitle">
+                Register a new daemon node for distributed hosting
+            </p>
+        </div>
+    </div>
+
+    <div class="create-node-grid">
+
+        <!-- ========== FORM COLUMN ========== -->
+        <div>
+            <form id="createNodeForm">
+
+                <!-- Basic information -->
+                <div class="admin-card create-node-section" style="margin-bottom: 20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-info-circle"></i> Basic Information</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2-wide">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Node Name <span class="required">*</span></label>
+                                <input type="text" class="admin-form-control" name="name" id="name" required maxlength="80" placeholder="e.g. US-East-1">
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Country Code</label>
+                                <div class="country-combo">
+                                    <div class="country-input-wrap">
+                                        <input type="text" class="admin-form-control" name="countryCode" id="countryCode" maxlength="2" placeholder="US" style="text-transform:uppercase;">
+                                    </div>
+                                    <div class="country-flag-wrap" id="countryFlagWrap">
+                                        <i class="fas fa-flag placeholder-icon" id="countryFlagPlaceholder"></i>
+                                        <img id="countryFlagPreview" src="" alt="">
+                                    </div>
+                                </div>
+                                <div class="admin-form-hint">2-letter code (e.g. US, IN, DE)</div>
+                            </div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom: 16px;">
+                            <label>Description</label>
+                            <textarea class="admin-form-control" name="description" id="description" rows="2" maxlength="1000" placeholder="Optional description of this node" style="resize: vertical;"></textarea>
+                            <div class="admin-form-hint">Optional — max 1000 characters</div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Location</label>
+                            <input type="text" class="admin-form-control" name="location" id="location" maxlength="120" placeholder="e.g. New York, USA">
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Network configuration -->
+                <div class="admin-card create-node-section" style="margin-bottom: 20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-network-wired"></i> Network Configuration</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2-wide">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>IP Address / Hostname <span class="required">*</span></label>
+                                <input type="text" class="admin-form-control" name="ipAddress" id="ipAddress" required maxlength="253" placeholder="e.g. 192.168.1.100 or node1.example.com">
+                                <div class="admin-form-hint">IPv4, IPv6, or hostname</div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Daemon Port <span class="required">*</span></label>
+                                <input type="number" class="admin-form-control" name="daemonPort" id="daemonPort" required min="1" max="65535" value="8787">
+                            </div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>IP Alias <span style="color:var(--text-muted);font-weight:400;">(display only)</span></label>
+                            <input type="text" class="admin-form-control" name="ipAlias" id="ipAlias" maxlength="253" placeholder="e.g. play.example.com">
+                            <div class="admin-form-hint">Shown to users instead of the raw IP</div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Port ranges -->
+                <div class="admin-card create-node-section" style="margin-bottom: 24px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-ethernet"></i> Port Ranges</h6>
+                        <button type="button" class="admin-btn" onclick="addPortRange()">
+                            <i class="fas fa-plus"></i> Add Range
+                        </button>
+                    </div>
+                    <div class="admin-card-body">
+                        <p style="margin: 0 0 14px 0; font-size: 12px; color: var(--text-muted); line-height: 1.5;">
+                            Define which ports can be allocated to servers on this node.
+                        </p>
+                        <div id="portRangesContainer"></div>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="create-node-actions">
+                    <a href="/admin/nodes" class="admin-btn" style="text-decoration:none;">
+                        Cancel
+                    </a>
+                    <button type="submit" class="admin-btn admin-btn-primary" id="submitBtn">
+                        <i class="fas fa-save"></i> Create Node
+                    </button>
+                </div>
+
+            </form>
+        </div>
+
+        <!-- ========== SIDEBAR ========== -->
+        <div>
+
+            <!-- Setup guide -->
+            <div class="admin-card info-card" style="margin-bottom: 20px;">
+                <div class="admin-card-header" style="padding-bottom:14px;margin-bottom:14px;">
+                    <h6 style="display:flex;align-items:center;gap:8px;margin:0;font-size:0.72rem;font-weight:600;text-transform:uppercase;letter-spacing:0.6px;color:var(--text-muted);">
+                        <i class="fas fa-lightbulb" style="color:var(--text-primary);opacity:0.7;font-size:12px;"></i>
+                        Setup Guide
+                    </h6>
+                </div>
+                <div class="admin-card-body">
+                    <ol>
+                        <li>Fill in the node details</li>
+                        <li>Click <strong>Create Node</strong></li>
+                        <li>Copy the generated <strong>token</strong> (shown once)</li>
+                        <li>Install the daemon on the remote server</li>
+                        <li>Configure the daemon with the token and panel URL</li>
+                        <li>Start the daemon — it will begin sending heartbeats</li>
+                    </ol>
+                </div>
+            </div>
+
+            <!-- Security notes -->
+            <div class="admin-card info-card">
+                <div class="admin-card-header" style="padding-bottom:14px;margin-bottom:14px;">
+                    <h6 style="display:flex;align-items:center;gap:8px;margin:0;font-size:0.72rem;font-weight:600;text-transform:uppercase;letter-spacing:0.6px;color:var(--text-muted);">
+                        <i class="fas fa-shield-alt" style="color:var(--text-primary);opacity:0.7;font-size:12px;"></i>
+                        Security Notes
+                    </h6>
+                </div>
+                <div class="admin-card-body">
+                    <div class="check-item">
+                        <i class="fas fa-check"></i>
+                        <span>Only a SHA-256 hash of the token is stored.</span>
+                    </div>
+                    <div class="check-item">
+                        <i class="fas fa-check"></i>
+                        <span>Agents make outbound requests only — no inbound port needed.</span>
+                    </div>
+                    <div class="check-item">
+                        <i class="fas fa-check"></i>
+                        <span>Commands are queued and pulled by the agent.</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+</div>
+
+<script>
+let portRangeCount = 0;
+
+function addPortRange(start = '', end = '') {
+    const container = document.getElementById('portRangesContainer');
+    const emptyState = container.querySelector('.port-ranges-empty');
+    if (emptyState) emptyState.remove();
+
+    const id = 'range-' + (portRangeCount++);
+    const row = document.createElement('div');
+    row.className = 'port-range-row';
+    row.id = id;
+
+    const startField = document.createElement('div');
+    startField.className = 'field';
+    startField.innerHTML = '<label>Start Port</label><input type="number" class="admin-form-control port-range-start" min="1024" max="65535" value="' + start + '" required>';
+
+    const endField = document.createElement('div');
+    endField.className = 'field';
+    endField.innerHTML = '<label>End Port</label><input type="number" class="admin-form-control port-range-end" min="1024" max="65535" value="' + end + '" required>';
+
+    const btnWrap = document.createElement('div');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'admin-btn remove-btn';
+    btn.title = 'Remove range';
+    btn.innerHTML = '<i class="fas fa-trash"></i>';
+    btn.onclick = () => {
+        row.remove();
+        if (container.querySelectorAll('.port-range-row').length === 0) {
+            renderEmptyState();
+        }
+    };
+    btnWrap.appendChild(btn);
+
+    row.appendChild(startField);
+    row.appendChild(endField);
+    row.appendChild(btnWrap);
+    container.appendChild(row);
+}
+
+function renderEmptyState() {
+    const container = document.getElementById('portRangesContainer');
+    if (container.querySelectorAll('.port-range-row').length === 0) {
+        container.innerHTML = `
+            <div class="port-ranges-empty">
+                <i class="fas fa-ethernet"></i>
+                No port ranges yet — click <strong style="color:var(--text-primary);">Add Range</strong> to create one.
+            </div>`;
+    }
+}
+
+function collectPortRanges() {
+    const starts = document.querySelectorAll('.port-range-start');
+    const ends   = document.querySelectorAll('.port-range-end');
+    const ranges = [];
+    for (let i = 0; i < starts.length; i++) {
+        if (starts[i].value && ends[i].value) {
+            ranges.push({
+                start: parseInt(starts[i].value),
+                end:   parseInt(ends[i].value)
+            });
+        }
+    }
+    return ranges;
+}
+
+/* Country flag preview */
+function updateCountryFlagPreview() {
+    const code = document.getElementById('countryCode').value.trim().toUpperCase();
+    const flagImg = document.getElementById('countryFlagPreview');
+    const placeholder = document.getElementById('countryFlagPlaceholder');
+
+    if (code && code.length === 2) {
+        flagImg.src = 'https://flagcdn.com/w160/' + code.toLowerCase() + '.png';
+        flagImg.alt = code;
+        flagImg.title = code;
+        flagImg.classList.add('is-visible');
+        placeholder.style.display = 'none';
+    } else {
+        flagImg.classList.remove('is-visible');
+        flagImg.removeAttribute('src');
+        placeholder.style.display = 'inline-block';
+    }
+}
+document.getElementById('countryCode').addEventListener('input', updateCountryFlagPreview);
+
+/* Submit */
+document.getElementById('createNodeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating…';
+
+    const ranges = collectPortRanges();
+    if (ranges.length === 0) {
+        showToast('Please add at least one port range', 'warning');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-save"></i> Create Node';
+        return;
+    }
+
+    const payload = {
+        name:        document.getElementById('name').value.trim(),
+        description: document.getElementById('description').value.trim(),
+        location:    document.getElementById('location').value.trim(),
+        countryCode: document.getElementById('countryCode').value.trim().toUpperCase(),
+        ipAddress:   document.getElementById('ipAddress').value.trim(),
+        ipAlias:     document.getElementById('ipAlias').value.trim(),
+        daemonPort:  parseInt(document.getElementById('daemonPort').value),
+        portRanges:  ranges
+    };
+
+    try {
+        const res = await fetch('/api/nodes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Create failed');
+        showTokenModal(data.node, data.token);
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-save"></i> Create Node';
+    }
+});
+
+function showTokenModal(node, token) {
+    const daemonConfig = `PANEL_URL=https://your-panel-url\nNODE_TOKEN=${token}\nNODE_ID=${node.id}`;
+
+    Modal.custom({
+        title: 'Node Token Generated',
+        icon: 'fas fa-key',
+        iconColor: 'warning',
+        message: `Node <strong>${node.name}</strong> has been created successfully! Use this token to authenticate the daemon:`,
+        content: `
+            <div style="margin-bottom: 16px;">
+                <input type="text" value="${token}" readonly
+                    style="width:100%;padding:10px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary);font-family:'JetBrains Mono',monospace;font-size:12px;">
+            </div>
+            <div style="margin-bottom: 16px;">
+                <h6 style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">
+                    Daemon Configuration
+                </h6>
+                <pre class="token-config-block">${daemonConfig}</pre>
+            </div>
+            <div style="background:var(--warning-bg);border:1px solid var(--warning-border);border-radius:var(--radius-sm);padding:12px;font-size:12px;color:var(--text-primary);line-height:1.55;">
+                <i class="fas fa-exclamation-triangle" style="color:var(--warning);margin-right:8px;"></i>
+                <strong>Save this token now!</strong> It cannot be retrieved later.
+            </div>
+        `,
+        buttons: [
+            { text: 'Copy Token & Continue', color: 'primary', icon: 'fas fa-copy', callback: () => {
+                navigator.clipboard.writeText(token).then(() => {
+                    showToast('Token copied to clipboard', 'success');
+                    setTimeout(() => {
+                        window.location.href = '/admin/nodes';
+                    }, 800);
+                }).catch(() => {
+                    showToast('Failed to copy token', 'error');
+                });
+            }},
+            { text: 'Go to Nodes List', color: 'secondary', icon: 'fas fa-arrow-right', callback: () => {
+                window.location.href = '/admin/nodes';
+            }}
+        ]
+    });
+}
+
+/* Initial state */
+document.addEventListener('DOMContentLoaded', () => {
+    addPortRange(25565, 25665);
+});
+</script>
+
+<%- include('../../partials/admin-footer') %>

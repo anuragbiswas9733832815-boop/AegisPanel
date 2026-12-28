@@ -1,0 +1,379 @@
+<%
+  const isAuthPage = typeof user === 'undefined' || !user;
+%>
+
+<% if (!isAuthPage) { %>
+    </main>
+
+    <footer class="footer">
+      <div><%= settings.footerText || '© 2026 Minecraft Server Panel. All rights reserved.' %></div>
+      <div class="footer-links">
+        <a href="/dashboard">Dashboard</a>
+        <a href="/profile">Profile</a>
+        <a href="/notifications">Notifications</a>
+        <a href="/auth/logout">Logout</a>
+      </div>
+    </footer>
+  </div>
+</div>
+<% } %>
+
+<!-- Custom Modal System -->
+<script src="/js/modal.js"></script>
+
+<!-- Socket.IO -->
+<script src="/socket.io/socket.io.js"></script>
+<script>
+/* ================================================
+   SAFE TOAST — wraps showToast to prevent invalid types
+   ================================================ */
+(function () {
+  if (typeof window.showToast !== 'function') return;
+  const _orig = window.showToast;
+  const VALID = ['success', 'error', 'warning', 'info', 'danger'];
+  window.showToast = function (msg, type) {
+    let t = type || 'info';
+    if (t === 'danger') t = 'error'; // normalize
+    if (!VALID.includes(t)) t = 'info';
+    return _orig.call(this, msg, t);
+  };
+})();
+
+/* ================================================
+   SIDEBAR TOGGLE (mobile)
+   ================================================ */
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('sidebarOverlay');
+  if (!sidebar || !overlay) return;
+  sidebar.classList.toggle('open');
+  overlay.classList.toggle('active');
+}
+
+/* ================================================
+   FLASH MESSAGES — auto-dismiss
+   ================================================ */
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.alert').forEach(alert => {
+    setTimeout(() => {
+      alert.style.transition = 'opacity 0.4s';
+      alert.style.opacity = '0';
+      setTimeout(() => alert.remove(), 400);
+    }, 5000);
+  });
+});
+
+/* ================================================
+   SOCKET.IO — global real-time layer
+   ================================================ */
+const socket = (typeof io === 'function') ? io({
+  reconnection: true,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 5000,
+  reconnectionAttempts: Infinity,
+  transports: ['polling', 'websocket']
+}) : null;
+
+// Global real-time store
+window.liveStats = window.liveStats || {
+  servers: {},
+  players: {},
+  console: {},
+  notifications: []
+};
+
+/* ---------- Connection events ---------- */
+if (socket) {
+  socket.on('connect', () => {
+    console.debug('[socket] connected:', socket.id);
+
+    const serverId = (typeof currentServerId !== 'undefined') ? currentServerId : null;
+    if (serverId) {
+      socket.emit('join-server', serverId);
+      console.debug('[socket] joined server:', serverId);
+    }
+
+    // Only toast on console page — less noise on other pages
+    if (typeof currentServerId !== 'undefined'
+        && window.location.pathname.includes('/console')
+        && typeof showToast === 'function') {
+      showToast('Connected to live updates', 'success');
+    }
+  });
+
+  socket.on('disconnect', () => {
+    console.debug('[socket] disconnected (auto-reconnecting…)');
+  });
+
+  socket.on('connect_error', (err) => {
+    console.debug('[socket] connection error:', err.message);
+  });
+
+  // Keep-alive ping
+  setInterval(() => {
+    if (socket && socket.connected) {
+      socket.emit('ping', { timestamp: Date.now() });
+    }
+  }, 25000);
+
+  socket.on('pong', () => { /* silent — keep-alive response */ });
+}
+
+/* ================================================
+   FORMATTING HELPERS
+   ================================================ */
+function formatUptime(ms) {
+  const totalMs = Math.max(0, Math.floor(ms || 0));
+  const sec = Math.floor(totalMs / 1000);
+  const min = Math.floor(sec / 60);
+  const hr  = Math.floor(min / 60);
+  const days = Math.floor(hr / 24);
+
+  if (days > 0) return days + 'd ' + (hr % 24) + 'h';
+  if (hr > 0)   return hr + 'h ' + (min % 60) + 'm';
+  if (min > 0)  return min + 'm ' + (sec % 60) + 's';
+  return sec + 's';
+}
+
+function escapeHtmlClient(v) {
+  if (v === null || v === undefined) return '';
+  return String(v).replace(/[&<>"']/g, m => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[m]));
+}
+
+/* ================================================
+   SERVER UPDATES
+   ================================================ */
+if (socket) {
+  // Status changes
+  socket.on('server:status', (data) => {
+    if (!data || !data.serverId) return;
+    window.liveStats.servers[data.serverId] = {
+      ...window.liveStats.servers[data.serverId],
+      status: data.status,
+      online: data.online
+    };
+    updateServerStatusUI(data);
+  });
+
+  // Stats stream (backend pushes every 1s)
+  socket.on('server-stats', (data) => {
+    if (!data || !data.serverId) return;
+    window.liveStats.servers[data.serverId] = data;
+    lastFullStats[data.serverId] = { ...data, receivedTime: Date.now() };
+    updateServerStatsUI(data);
+  });
+}
+
+/* ---------- Status UI update ---------- */
+function updateServerStatusUI(data) {
+  const el = document.querySelector(`[data-server-status="${data.serverId}"]`);
+  if (!el) return;
+
+  const safeStatus = ['online', 'offline', 'running', 'stopped', 'starting', 'stopping', 'error'].includes(data.status)
+    ? data.status
+    : 'offline';
+
+  el.classList.remove('online', 'offline', 'running', 'stopped', 'starting', 'stopping', 'error');
+  el.classList.add('status-' + safeStatus);
+  el.textContent = safeStatus.toUpperCase();
+}
+
+/* ---------- Stats UI update ---------- */
+function updateServerStatsUI(data) {
+  const sid = data.serverId;
+
+  // CPU
+  const cpuEl = document.querySelector(`[data-server-cpu="${sid}"]`);
+  if (cpuEl) cpuEl.textContent = (Number(data.cpu) || 0).toFixed(1) + '%';
+
+  // RAM — backend sends GB
+  const ramEl = document.querySelector(`[data-server-ram="${sid}"]`);
+  if (ramEl) {
+    const ramMb = (Number(data.ram) || 0) * 1024;
+    ramEl.textContent = ramMb >= 1024
+      ? (ramMb / 1024).toFixed(1) + ' GB'
+      : Math.round(ramMb) + ' MB';
+  }
+
+  // Disk
+  const diskEl = document.querySelector(`[data-server-disk="${sid}"]`);
+  if (diskEl) diskEl.textContent = (Number(data.disk) || 0).toFixed(1) + '%';
+
+  // TPS — only show a real measured value, never invent one
+  const tpsEl = document.querySelector(`[data-server-tps="${sid}"]`);
+  if (tpsEl) {
+    const t = Number(data.tps);
+    tpsEl.textContent = (t && t > 0) ? t.toFixed(2) : '—';
+  }
+
+  // Players
+  const playersEl = document.querySelector(`[data-server-players="${sid}"]`);
+  if (playersEl) playersEl.textContent = (Number(data.players) || 0);
+
+  // Uptime — legacy global (single-server dashboard pages)
+  const uptimeEl = document.getElementById('uptimeValue');
+  if (uptimeEl && typeof data.uptime === 'number') {
+    uptimeEl.textContent = formatUptime(data.uptime);
+  }
+
+  // Bars
+  const cpuBar = document.getElementById('cpuBar');
+  if (cpuBar) cpuBar.style.width = Math.min(Number(data.cpu) || 0, 100) + '%';
+
+  const memBar = document.getElementById('memBar');
+  if (memBar) {
+    const maxMemory = 8192;
+    const ramMb = (Number(data.ram) || 0) * 1024;
+    memBar.style.width = Math.min((ramMb / maxMemory) * 100, 100) + '%';
+  }
+
+  const diskBar = document.getElementById('diskBar');
+  if (diskBar) diskBar.style.width = Math.min(Number(data.disk) || 0, 100) + '%';
+
+  const playerBar = document.getElementById('playerBar');
+  if (playerBar) {
+    const maxPlayers = Number(data.maxPlayers) || 20;
+    playerBar.style.width = Math.min(((Number(data.players) || 0) / maxPlayers) * 100, 100) + '%';
+  }
+}
+
+/* ================================================
+   PLAYERS
+   ================================================ */
+if (socket) {
+  socket.on('players:update', (data) => {
+    if (!data || !data.serverId) return;
+    window.liveStats.players[data.serverId] = data;
+
+    const el = document.querySelector(`[data-player-count="${data.serverId}"]`);
+    if (el) {
+      const max = data.maxPlayers != null ? data.maxPlayers : '—';
+      el.textContent = `${data.count || 0} / ${max}`;
+    }
+  });
+
+  socket.on('player:join', (data) => {
+    if (!data || !data.playerName) return;
+    // Only toast on players page to avoid spam elsewhere
+    if (window.location.pathname.includes('/players') && typeof showToast === 'function') {
+      showToast(`${escapeHtmlClient(data.playerName)} joined`, 'info');
+    }
+  });
+
+  socket.on('player:leave', (data) => {
+    if (!data || !data.playerName) return;
+    if (window.location.pathname.includes('/players') && typeof showToast === 'function') {
+      showToast(`${escapeHtmlClient(data.playerName)} left`, 'info');
+    }
+  });
+}
+
+/* ================================================
+   CONSOLE
+   ================================================ */
+if (socket) {
+  socket.on('console:output', (data) => {
+    if (!data || !data.serverId) return;
+
+    if (!window.liveStats.console[data.serverId]) {
+      window.liveStats.console[data.serverId] = [];
+    }
+    window.liveStats.console[data.serverId].push(data);
+    if (window.liveStats.console[data.serverId].length > 100) {
+      window.liveStats.console[data.serverId].shift();
+    }
+
+    updateConsoleOutputUI(data);
+  });
+}
+
+function updateConsoleOutputUI(data) {
+  const el = document.querySelector(`[data-console-output="${data.serverId}"]`);
+  if (!el) return;
+
+  const line = document.createElement('div');
+  line.className = 'console-line';
+
+  // Strip Minecraft color codes and non-printables
+  let clean = String(data.message || '')
+    .replace(/§[0-9a-fk-orx]/gi, '')
+    .replace(/[^\x20-\x7E\n]/g, '');
+
+  // Semantic classification (theme colors)
+  const level = String(data.level || 'info').toLowerCase();
+  if (level === 'error' || /\b(ERROR|SEVERE|FATAL)\b/i.test(clean)) {
+    line.classList.add('log-error');
+  } else if (level === 'warn' || /\b(WARN|WARNING)\b/i.test(clean)) {
+    line.classList.add('log-warn');
+  } else if (/\b(joined the game)\b/i.test(clean)) {
+    line.classList.add('log-success');
+  } else if (/\b(left the game|disconnected)\b/i.test(clean)) {
+    line.classList.add('log-warn');
+  } else {
+    line.classList.add('log-info');
+  }
+
+  const time = new Date().toLocaleTimeString();
+  line.textContent = `[${time}] ${clean}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ================================================
+   NOTIFICATIONS / BACKUP / UPDATE
+   ================================================ */
+if (socket) {
+  socket.on('notification:send', (data) => {
+    if (!data) return;
+    window.liveStats.notifications.push(data);
+    if (typeof showToast === 'function') {
+      showToast(data.message || 'New notification', data.type || 'info');
+    }
+  });
+
+  socket.on('backup:progress', (data) => {
+    if (!data) return;
+    if (typeof showToast === 'function') {
+      showToast('Backup: ' + (data.message || 'in progress'), 'info');
+    }
+  });
+
+  socket.on('update:available', (data) => {
+    if (!data) return;
+    if (typeof showToast === 'function') {
+      showToast('Update available: ' + (data.version || '—'), 'warning');
+    }
+  });
+}
+
+/* ================================================
+   STATS STORE + SMOOTH UPTIME INTERPOLATION
+   ================================================ */
+const lastFullStats = {};
+
+// Smooth uptime ticker — only runs if page actually has an uptime element
+setInterval(() => {
+  const uptimeEl = document.getElementById('uptimeValue');
+  if (!uptimeEl) return;
+
+  // Find the most recent stats entry (single-server pages typically)
+  let latest = null;
+  for (const sid in lastFullStats) {
+    if (!latest || lastFullStats[sid].receivedTime > latest.receivedTime) {
+      latest = lastFullStats[sid];
+    }
+  }
+  if (!latest || typeof latest.uptime !== 'number') return;
+
+  const elapsed = Date.now() - latest.receivedTime;
+  if (elapsed > 5000) return; // stale data, don't drift
+
+  uptimeEl.textContent = formatUptime(latest.uptime + elapsed);
+}, 1000);
+</script>
+
+<% if (typeof extraScripts !== 'undefined' && extraScripts) { %><%- extraScripts %><% } %>
+</body>
+</html>

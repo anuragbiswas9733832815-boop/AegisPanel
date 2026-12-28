@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= typeof title !== 'undefined' ? title : 'Admin Panel' %> - <%= settings.panelName || 'Atyro Panel' %></title>
+  <link rel="icon" href="<%= settings.siteIcon || '/logo.png' %>" type="image/png">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .sidebar-brand .brand-icon { background: linear-gradient(135deg,var(--primary),var(--primary-hover)) !important; box-shadow: 0 2px 8px rgba(255,255,255,0.3) !important; }
+    .sidebar-nav-item.admin-active { background: var(--text-white); color: var(--bg-black); box-shadow: 0 2px 10px rgba(255,255,255,0.25); }
+    .sidebar-nav-item.admin-active i,
+    .sidebar-nav-item.admin-active i.fa-solid,
+    .sidebar-nav-item.admin-active i.fas { color: var(--bg-black) !important; }
+    .sidebar-nav-item.admin-active::before { background: var(--bg-black) !important; }
+    .admin-badge { background: linear-gradient(135deg,var(--primary),var(--primary-hover)); color:var(--bg-black); font-size:0.65rem; padding:2px 8px; border-radius:20px; text-transform:uppercase; letter-spacing:0.5px; font-weight:700; margin-left:auto; }
+  </style>
+</head>
+<body>
+
+<div class="app-wrapper">
+  <!-- Admin Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-icon">
+        <% if (settings.siteIcon && settings.siteIcon !== '/logo.png') { %>
+          <img src="<%= settings.siteIcon %>" alt="<%= settings.panelName %>" style="width:100%;height:100%;object-fit:contain;">
+        <% } else { %>
+          <img src="/logo.png" alt="<%= settings.panelName %>" style="width:100%;height:100%;object-fit:contain;">
+        <% } %>
+      </div>
+      <div>
+        <div class="brand-text">Admin Panel</div>
+        <div class="brand-subtext"><%= settings.panelName || 'Atyro Panel' %></div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">Administration</div>
+      </div>
+
+      <a href="/admin" class="sidebar-nav-item <%= typeof currentPage !== 'undefined' && currentPage === 'admin-dashboard' ? 'admin-active' : '' %>">
+        <i class="fas fa-gauge-high"></i>
+        <span>Overview</span>
+      </a>
+      <a href="/admin/users" class="sidebar-nav-item <%= typeof currentPage !== 'undefined' && currentPage === 'admin-users' ? 'admin-active' : '' %>">
+        <i class="fas fa-users"></i>
+        <span>Users</span>
+      </a>
+      <a href="/admin/nodes" class="sidebar-nav-item <%= typeof currentPage !== 'undefined' && currentPage === 'admin-nodes' ? 'admin-active' : '' %>">
+        <i class="fa-solid fa-network-wired"></i>
+        <span>Nodes</span>
+      </a>
+      <a href="/admin/servers" class="sidebar-nav-item <%= typeof currentPage !== 'undefined' && currentPage === 'admin-servers' ? 'admin-active' : '' %>">
+        <i class="fas fa-server"></i>
+        <span>Servers</span>
+      </a>
+      <a href="/admin/settings" class="sidebar-nav-item <%= typeof currentPage !== 'undefined' && currentPage === 'admin-settings' ? 'admin-active' : '' %>">
+        <i class="fas fa-cogs"></i>
+        <span>Panel Settings</span>
+      </a>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">Quick Actions</div>
+      </div>
+
+      <a href="/admin/users/create" class="sidebar-nav-item <%= typeof currentPage !== 'undefined' && currentPage === 'admin-user-create' ? 'admin-active' : '' %>">
+        <i class="fas fa-user-plus"></i>
+        <span>New User</span>
+      </a>
+      <a href="/admin/servers/create" class="sidebar-nav-item <%= typeof currentPage !== 'undefined' && currentPage === 'admin-server-create' ? 'admin-active' : '' %>">
+        <i class="fas fa-plus-circle"></i>
+        <span>New Server</span>
+      </a>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">Navigation</div>
+      </div>
+
+      <a href="/dashboard" class="sidebar-nav-item">
+        <i class="fas fa-arrow-left"></i>
+        <span>Back to Panel</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <a href="/profile" class="sidebar-footer-user">
+        <div class="avatar" style="background:linear-gradient(135deg,var(--primary),var(--primary-hover));"><%= user.username ? user.username.charAt(0).toUpperCase() : 'A' %></div>
+        <div class="user-info">
+          <div class="user-name"><%= user.username %></div>
+          <div class="user-role" style="color:var(--text-secondary);">Administrator</div>
+        </div>
+      </a>
+    </div>
+  </aside>
+
+  <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+  <div class="main-content">
+    <header class="header">
+      <div class="header-left">
+        <button class="menu-toggle" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+        <div class="header-breadcrumb">
+          <a href="/admin"><i class="fas fa-shield-halved" style="color:var(--primary);"></i></a>
+          <span class="separator">/</span>
+          <a href="/admin" style="color:var(--primary);">Admin</a>
+          <% if (typeof currentPage !== 'undefined') { %>
+            <% const crumbs = { 'admin-dashboard':'Overview','admin-users':'Users','admin-servers':'Servers','admin-settings':'Settings','admin-user-create':'Create User','admin-server-create':'Create Server','admin-user-edit':'Edit User','admin-server-edit':'Edit Server', 'nodes':'Nodes' }; %>
+            <% if (crumbs[currentPage] && crumbs[currentPage] !== 'Overview') { %>
+              <span class="separator">/</span>
+              <span class="current"><%= crumbs[currentPage] %></span>
+            <% } %>
+          <% } %>
+          <% if (typeof editUser !== 'undefined' && editUser) { %>
+            <span class="separator">/</span>
+            <span class="current"><%= editUser.username %></span>
+          <% } %>
+          <% if (typeof editServer !== 'undefined' && editServer) { %>
+            <span class="separator">/</span>
+            <span class="current"><%= editServer.name %></span>
+          <% } %>
+        </div>
+      </div>
+      <div class="header-right">
+        <a href="/dashboard" class="header-action" title="Back to Panel"><i class="fas fa-th-large"></i></a>
+        <a href="/auth/logout" class="header-action" title="Logout"><i class="fas fa-sign-out-alt"></i></a>
+      </div>
+    </header>
+
+    <main class="page-content">

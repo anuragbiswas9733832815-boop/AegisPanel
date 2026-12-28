@@ -1,0 +1,659 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+/* ================================================
+   EDIT USER — matches Black & White theme
+   Consistent with Edit Server / Edit Node pages
+   ================================================ */
+
+.edit-user-page { padding: 20px; max-width: 1280px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.edit-user-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+}
+.edit-user-back {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+.edit-user-back:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    color: var(--text-white);
+}
+.edit-user-back:active { transform: scale(0.96); }
+
+.edit-user-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.edit-user-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.edit-user-title .user-name-tag {
+    color: var(--text-white);
+    font-weight: 700;
+}
+.edit-user-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.edit-user-subtitle .meta-mono {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+}
+.edit-user-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+
+/* ---------- Layout ---------- */
+.edit-user-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 900px) {
+    .edit-user-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section header ---------- */
+.edit-user-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.edit-user-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.edit-user-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Field rows ---------- */
+.field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.field-row.cols-2 { grid-template-columns: 1fr 1fr; }
+.field-row:last-child { margin-bottom: 0; }
+@media (max-width: 640px) {
+    .field-row.cols-2 { grid-template-columns: 1fr; }
+}
+
+/* ---------- Input with icon ---------- */
+.input-with-icon { position: relative; }
+.input-with-icon .field-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+    transition: color var(--transition-fast);
+}
+.input-with-icon .admin-form-control { padding-left: 34px; }
+.input-with-icon .admin-form-control:focus ~ .field-icon { color: var(--text-white); }
+
+/* ---------- Password toggle ---------- */
+.pw-toggle {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    transition: all var(--transition-fast);
+}
+.pw-toggle:hover {
+    color: var(--text-white);
+    background: rgba(255,255,255,0.06);
+}
+.input-with-icon .admin-form-control.pw-input { padding-right: 42px; }
+
+/* ---------- Read-only field ---------- */
+.readonly-field {
+    padding: 10px 12px;
+    background: var(--bg-dark);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.readonly-field .ro-hint {
+    font-family: inherit;
+    font-weight: 400;
+    font-size: 10px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+/* ---------- Actions ---------- */
+.edit-user-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+}
+@media (max-width: 640px) {
+    .edit-user-actions { flex-direction: column-reverse; }
+    .edit-user-actions > * { width: 100%; justify-content: center; }
+}
+
+/* ---------- Sidebar info card ---------- */
+.info-card .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+}
+.info-card .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.info-card .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Profile block ---------- */
+.profile-block {
+    text-align: center;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border-light);
+    margin-bottom: 16px;
+}
+.profile-avatar {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    color: var(--text-white);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.profile-avatar.is-admin {
+    background: var(--warning-bg);
+    border-color: var(--warning-border);
+    color: var(--warning);
+}
+.profile-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-white);
+    margin-bottom: 8px;
+    word-break: break-word;
+}
+
+/* ---------- Role badge ---------- */
+.role-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+.role-badge.is-admin {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.role-badge.is-user {
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+}
+.role-badge i { font-size: 9px; }
+
+/* ---------- Info rows ---------- */
+.info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border-light);
+    font-size: 12px;
+}
+.info-row:last-child { border-bottom: none; padding-bottom: 0; }
+.info-row:first-child { padding-top: 0; }
+.info-row .label {
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+.info-row .value {
+    color: var(--text-primary);
+    font-weight: 600;
+    text-align: right;
+    word-break: break-word;
+    min-width: 0;
+}
+.info-row .value.mono {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* ---------- Status indicator ---------- */
+.status-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+.status-indicator.active {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.status-indicator.suspended {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.status-indicator::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.status-indicator.active::before { animation: pulse 2s infinite; }
+
+/* ---------- Self-account warning ---------- */
+.self-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--warning-bg);
+    border: 1px solid var(--warning-border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--text-primary);
+    line-height: 1.55;
+    margin-bottom: 16px;
+}
+.self-warning i {
+    color: var(--warning);
+    font-size: 14px;
+    margin-top: 1px;
+    flex-shrink: 0;
+}
+.self-warning strong { color: var(--text-white); }
+
+/* ---------- Meta note ---------- */
+.meta-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--info-bg);
+    border: 1px solid var(--info-border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--text-primary);
+    line-height: 1.55;
+    margin-top: 4px;
+}
+.meta-note i {
+    color: var(--info);
+    font-size: 14px;
+    margin-top: 1px;
+    flex-shrink: 0;
+}
+.meta-note strong { color: var(--text-white); }
+
+/* ---------- Button loading ---------- */
+.btn-loading { opacity: 0.6; pointer-events: none; }
+</style>
+
+<div class="edit-user-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="edit-user-header">
+        <a href="/admin/users" class="edit-user-back" title="Back to users">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+        <div style="min-width:0;">
+            <h1 class="edit-user-title">
+                <i class="fas fa-user-edit"></i>
+                Edit User:
+                <span class="user-name-tag"><%= editUser.username %></span>
+            </h1>
+            <p class="edit-user-subtitle">
+                <span class="meta-mono">#<%= editUser.id %></span>
+                <span class="divider-dot"></span>
+                <span class="status-indicator <%= editUser.status %>"><%= editUser.status %></span>
+                <span class="divider-dot"></span>
+                <span>Update account information and permissions</span>
+            </p>
+        </div>
+    </div>
+
+    <form method="POST" action="/admin/users/<%= editUser.id %>/update" id="editForm">
+        <div class="edit-user-grid">
+
+            <!-- ========== FORM COLUMN ========== -->
+            <div>
+
+                <!-- Account info -->
+                <div class="admin-card edit-user-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-id-card"></i> Account Information</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Username <span class="required">*</span></label>
+                            <div class="input-with-icon">
+                                <input type="text" name="username" class="admin-form-control"
+                                       value="<%= editUser.username %>" required minlength="3" maxlength="32"
+                                       pattern="[a-zA-Z0-9_-]+">
+                                <i class="fas fa-user field-icon"></i>
+                            </div>
+                            <div class="admin-form-hint">3–32 characters, letters, numbers, underscore, hyphen</div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Email Address <span class="required">*</span></label>
+                            <div class="input-with-icon">
+                                <input type="email" name="email" class="admin-form-control"
+                                       value="<%= editUser.email %>" required>
+                                <i class="fas fa-envelope field-icon"></i>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Permissions -->
+                <div class="admin-card edit-user-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-shield-halved"></i> Role &amp; Status</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Role</label>
+                                <select name="role" class="admin-form-control">
+                                    <option value="user"  <%= editUser.role==='user'  ? 'selected' : '' %>>User</option>
+                                    <option value="admin" <%= editUser.role==='admin' ? 'selected' : '' %>>Administrator</option>
+                                </select>
+                                <div class="admin-form-hint">Admins can access this admin panel</div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Status</label>
+                                <select name="status" class="admin-form-control">
+                                    <option value="active"    <%= editUser.status==='active'    ? 'selected' : '' %>>Active</option>
+                                    <option value="suspended" <%= editUser.status==='suspended' ? 'selected' : '' %>>Suspended</option>
+                                </select>
+                                <div class="admin-form-hint">Suspended users cannot log in</div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Password -->
+                <div class="admin-card edit-user-section" style="margin-bottom:24px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-key"></i> Password Reset</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>New Password <span style="color:var(--text-muted);font-weight:400;">(leave blank to keep current)</span></label>
+                            <div class="input-with-icon">
+                                <input type="password" name="password" id="passwordInput"
+                                       class="admin-form-control pw-input"
+                                       placeholder="Minimum 6 characters" minlength="6">
+                                <i class="fas fa-key field-icon"></i>
+                                <button type="button" class="pw-toggle" id="pwToggle" title="Show password">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                            </div>
+                            <div class="admin-form-hint">Only fill this if you want to reset the user's password.</div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="edit-user-actions">
+                    <a href="/admin/users" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-arrow-left"></i> Cancel
+                    </a>
+                    <button type="submit" class="admin-btn admin-btn-primary" id="submitBtn">
+                        <i class="fas fa-save"></i> Save Changes
+                    </button>
+                </div>
+
+            </div>
+
+            <!-- ========== SIDEBAR ========== -->
+            <div>
+
+                <!-- Profile card -->
+                <div class="admin-card info-card" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-info-circle"></i> User Info</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="profile-block">
+                            <div class="profile-avatar <%= editUser.role === 'admin' ? 'is-admin' : '' %>">
+                                <%= (editUser.username || '?').charAt(0).toUpperCase() %>
+                            </div>
+                            <div class="profile-name"><%= editUser.username %></div>
+                            <% if (editUser.role === 'admin') { %>
+                                <span class="role-badge is-admin"><i class="fas fa-shield-halved"></i> Administrator</span>
+                            <% } else { %>
+                                <span class="role-badge is-user">User</span>
+                            <% } %>
+                        </div>
+
+                        <div class="info-row">
+                            <span class="label">User ID</span>
+                            <span class="value mono">#<%= editUser.id %></span>
+                        </div>
+                        <div class="info-row">
+                            <span class="label">Status</span>
+                            <span class="status-indicator <%= editUser.status %>"><%= editUser.status %></span>
+                        </div>
+                        <div class="info-row">
+                            <span class="label">Registered</span>
+                            <span class="value"><%= new Date(editUser.created_at).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' }) %></span>
+                        </div>
+                        <% if (editUser.last_login) { %>
+                        <div class="info-row">
+                            <span class="label">Last Login</span>
+                            <span class="value"><%= new Date(editUser.last_login).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' }) %></span>
+                        </div>
+                        <% } %>
+
+                    </div>
+                </div>
+
+                <!-- Warning / note (only when relevant) -->
+                <% if (typeof currentUserId !== 'undefined' && currentUserId === editUser.id) { %>
+                <div class="self-warning">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <div>
+                        <strong>You're editing your own account.</strong>
+                        Be careful when changing your role or status — you might lose access to this panel.
+                    </div>
+                </div>
+                <% } %>
+
+                <% if (editUser.role === 'admin') { %>
+                <div class="meta-note">
+                    <i class="fas fa-shield-halved"></i>
+                    <div>
+                        <strong>Administrator privileges:</strong>
+                        This user has full access to the admin panel, including the ability to manage other users and servers.
+                    </div>
+                </div>
+                <% } %>
+
+            </div>
+
+        </div>
+    </form>
+</div>
+
+<script>
+/* ============================================
+   Password show / hide toggle
+   ============================================ */
+document.addEventListener('DOMContentLoaded', () => {
+    const pwInput = document.getElementById('passwordInput');
+    const pwToggle = document.getElementById('pwToggle');
+    if (pwInput && pwToggle) {
+        pwToggle.addEventListener('click', () => {
+            const isPassword = pwInput.type === 'password';
+            pwInput.type = isPassword ? 'text' : 'password';
+            const icon = pwToggle.querySelector('i');
+            icon.className = isPassword ? 'fas fa-eye-slash' : 'fas fa-eye';
+            pwToggle.title = isPassword ? 'Hide password' : 'Show password';
+        });
+    }
+});
+
+/* ============================================
+   Submit
+   ============================================ */
+document.getElementById('editForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+    const form = e.target;
+    const data = Object.fromEntries(new FormData(form));
+
+    // Client-side: if password is provided, enforce minlength
+    if (data.password && data.password.length < 6) {
+        showToast('Password must be at least 6 characters', 'warning');
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-save"></i> Save Changes';
+        return;
+    }
+
+    try {
+        const res = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        const result = await res.json().catch(() => ({}));
+
+        if (result.success) {
+            showToast(result.message || 'User updated successfully', 'success');
+            setTimeout(() => { window.location.href = '/admin/users'; }, 1200);
+        } else {
+            showToast(result.error || 'Failed to update user', 'error');
+            btn.disabled = false;
+            btn.classList.remove('btn-loading');
+            btn.innerHTML = '<i class="fas fa-save"></i> Save Changes';
+        }
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-save"></i> Save Changes';
+    }
+});
+</script>
+
+<%- include('../partials/admin-footer') %>

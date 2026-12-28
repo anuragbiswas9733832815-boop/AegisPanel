@@ -1,0 +1,835 @@
+<%- include('partials/header') %>
+
+<style>
+/* ================================================
+   USER DASHBOARD — matches Black & White theme
+   Uses ONLY existing CSS variables & tokens
+   ================================================ */
+
+.dash-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.dash-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.dash-header-left { min-width: 0; }
+.dash-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.dash-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.dash-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.dash-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+.dash-subtitle .user-tag {
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+/* ---------- Stat cards ---------- */
+.dash-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+}
+.dash-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.dash-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.dash-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.dash-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.dash-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.dash-stat:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+.dash-stat:hover::before { opacity: 1; }
+
+.dash-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.dash-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.dash-stat-label i { font-size: 11px; opacity: 0.8; }
+.dash-stat-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.dash-stat.is-success .dash-stat-icon { background: var(--success-bg); color: var(--success); }
+.dash-stat.is-danger  .dash-stat-icon { background: var(--danger-bg);  color: var(--danger); }
+.dash-stat.is-info    .dash-stat-icon { background: var(--info-bg);    color: var(--info); }
+
+.dash-stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.dash-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.dash-stat.is-success .dash-stat-value { color: var(--success); }
+.dash-stat.is-danger  .dash-stat-value { color: var(--danger); }
+.dash-stat.is-info    .dash-stat-value { color: var(--info); }
+
+/* ---------- Section heading ---------- */
+.dash-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.dash-section-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.dash-section-title i {
+    color: var(--text-white);
+    opacity: 0.7;
+    font-size: 14px;
+}
+.dash-live-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 20px;
+    background: var(--success-bg);
+    color: var(--success);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+.dash-live-indicator::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--success);
+    animation: pulse 2s infinite;
+}
+
+/* ---------- Server grid ---------- */
+.dash-server-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 16px;
+}
+
+/* ---------- Server card ---------- */
+.dash-server-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    text-decoration: none;
+    color: inherit;
+    display: block;
+    transition: all var(--transition);
+    position: relative;
+    overflow: hidden;
+}
+.dash-server-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.dash-server-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--border-hover);
+    box-shadow: var(--shadow-md);
+}
+.dash-server-card:hover::before { opacity: 0.5; }
+
+/* Server type accents — using theme's pre-defined server type colors */
+.dash-server-card.type-vanilla::before   { background: var(--vanilla);   opacity: 0.7; }
+.dash-server-card.type-paper::before     { background: var(--paper);     opacity: 0.7; }
+.dash-server-card.type-purpur::before    { background: var(--purpur);    opacity: 0.7; }
+.dash-server-card.type-fabric::before    { background: var(--fabric);    opacity: 0.7; }
+.dash-server-card.type-forge::before     { background: var(--forge);     opacity: 0.7; }
+.dash-server-card.type-velocity::before  { background: var(--velocity);  opacity: 0.7; }
+.dash-server-card.type-bungeecord::before{ background: var(--bungeecord);opacity: 0.7; }
+.dash-server-card.type-bedrock::before   { background: var(--bedrock);   opacity: 0.7; }
+
+/* ---------- Server card header ---------- */
+.dash-server-head {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    margin-bottom: 14px;
+}
+.dash-server-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    flex-shrink: 0;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+}
+.dash-server-info { flex: 1; min-width: 0; }
+.dash-server-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-white);
+    margin-bottom: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.2;
+}
+.dash-server-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+/* ---------- Status indicator ---------- */
+.dash-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+.dash-status::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.dash-status.running  { background: var(--success-bg); color: var(--success); }
+.dash-status.running::before { animation: pulse 2s infinite; }
+.dash-status.stopped,
+.dash-status.offline  { background: var(--danger-bg);  color: var(--danger); }
+.dash-status.starting,
+.dash-status.stopping,
+.dash-status.suspended{ background: var(--warning-bg); color: var(--warning); }
+.dash-status.error    { background: var(--danger-bg);  color: var(--danger); }
+
+/* ---------- Live stats ---------- */
+.dash-live-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.dash-live-stat {
+    background: var(--bg-dark);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+}
+.dash-live-stat-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    font-weight: 600;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+}
+.dash-live-stat-label .val {
+    color: var(--text-white);
+    font-weight: 700;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 10px;
+}
+.dash-bar {
+    height: 3px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+    overflow: hidden;
+}
+.dash-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--success);
+    border-radius: 2px;
+    transition: width 0.5s ease;
+}
+.dash-bar-fill.is-cpu    { background: var(--text-white); opacity: 0.75; }
+.dash-bar-fill.is-disk   { background: var(--info); }
+.dash-bar-fill.is-warn   { background: var(--warning); opacity: 1; }
+.dash-bar-fill.is-danger { background: var(--danger);  opacity: 1; }
+
+/* ---------- Footer ---------- */
+.dash-server-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-light);
+}
+.dash-server-address {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.dash-players {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-secondary);
+    background: rgba(255,255,255,0.06);
+    padding: 3px 8px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    flex-shrink: 0;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.dash-players i { font-size: 9px; }
+
+/* ---------- Empty state ---------- */
+.dash-empty {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 60px 20px;
+    text-align: center;
+}
+.dash-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--text-muted);
+    opacity: 0.5;
+}
+.dash-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.dash-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+
+/* ---------- Alert ---------- */
+.dash-alert {
+    padding: 12px 16px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    border: 1px solid;
+    line-height: 1.5;
+}
+.dash-alert i { font-size: 14px; margin-top: 1px; flex-shrink: 0; }
+.dash-alert.is-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.dash-alert.is-danger  { background: var(--danger-bg);  border-color: var(--danger-border);  color: var(--danger); }
+.dash-alert.is-warning { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.dash-alert.is-info    { background: var(--info-bg);    border-color: var(--info-border);    color: var(--info); }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .dash-page { padding: 14px; }
+    .dash-title { font-size: 20px; }
+    .dash-server-grid { grid-template-columns: 1fr; }
+}
+</style>
+
+<% 
+    /* HTML escape helper */
+    function esc(v) {
+        if (v == null) return '';
+        return String(v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+%>
+
+<div class="dash-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="dash-header">
+        <div class="dash-header-left">
+            <h1 class="dash-title">
+                <i class="fas fa-gauge-high"></i>
+                Dashboard
+            </h1>
+            <p class="dash-subtitle">
+                <span>Welcome back, <span class="user-tag"><%= (user && user.username) || 'there' %></span></span>
+                <span class="divider-dot"></span>
+                <span>Here's your live server overview</span>
+            </p>
+        </div>
+    </div>
+
+    <!-- ========== FLASH MESSAGES ========== -->
+    <% if (typeof messages !== 'undefined' && messages && messages.length > 0) { %>
+        <% messages.forEach(function(msg) {
+            const type = msg.type || 'info';
+            const safeType = ['success','danger','error','warning','info'].includes(type)
+                ? (type === 'error' ? 'danger' : type)
+                : 'info';
+            const icon = { success:'fa-check-circle', danger:'fa-exclamation-circle',
+                           warning:'fa-exclamation-triangle', info:'fa-info-circle' }[safeType];
+        %>
+            <div class="dash-alert is-<%= safeType %>">
+                <i class="fas <%= icon %>"></i>
+                <span><%= msg.text || msg %></span>
+            </div>
+        <% }); %>
+    <% } %>
+
+    <!-- ========== STAT CARDS ========== -->
+    <%
+        const _servers = Array.isArray(servers) ? servers : [];
+        const _running = _servers.filter(s => s.status === 'running').length;
+        const _offline = _servers.length - _running;
+        const _totalRamMb = _servers.reduce((sum, s) => sum + (Number(s.ram) || 0), 0);
+        const _ramGb = Math.round(_totalRamMb / 1024);
+    %>
+    <div class="dash-stat-grid">
+        <div class="dash-stat is-info">
+            <div class="dash-stat-head">
+                <span class="dash-stat-label"><i class="fas fa-server"></i> Total Servers</span>
+                <div class="dash-stat-icon"><i class="fas fa-server"></i></div>
+            </div>
+            <div class="dash-stat-value"><%= _servers.length %></div>
+            <div class="dash-stat-sub">in your account</div>
+        </div>
+
+        <div class="dash-stat is-success">
+            <div class="dash-stat-head">
+                <span class="dash-stat-label"><i class="fas fa-play"></i> Running</span>
+                <div class="dash-stat-icon"><i class="fas fa-play"></i></div>
+            </div>
+            <div class="dash-stat-value" id="statRunning"><%= _running %></div>
+            <div class="dash-stat-sub">active processes</div>
+        </div>
+
+        <div class="dash-stat is-danger">
+            <div class="dash-stat-head">
+                <span class="dash-stat-label"><i class="fas fa-stop"></i> Offline</span>
+                <div class="dash-stat-icon"><i class="fas fa-stop"></i></div>
+            </div>
+            <div class="dash-stat-value" id="statOffline"><%= _offline %></div>
+            <div class="dash-stat-sub">not running</div>
+        </div>
+    </div>
+
+    <!-- ========== SERVERS ========== -->
+    <% if (_servers.length === 0) { %>
+        <div class="dash-empty">
+            <div class="empty-icon"><i class="fas fa-server"></i></div>
+            <div class="empty-title">No servers yet</div>
+            <div class="empty-desc">
+                You haven't created any servers. Get started by creating your first Minecraft server — it takes just a few clicks.
+            </div>
+        </div>
+    <% } else { %>
+
+        <div class="dash-section-head">
+            <h2 class="dash-section-title">
+                <i class="fas fa-cubes"></i>
+                Your Servers
+            </h2>
+            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <span class="dash-live-indicator">Live</span>
+                <!-- Toggle for showing other users' servers (admins only) -->
+                <% if (user && user.role === 'admin') { %>
+                    <label style="display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">
+                        <input type="checkbox" id="showAllServersToggle" 
+                               style="width: 16px; height: 16px; cursor: pointer;"
+                               title="Toggle to show/hide other users' servers">
+                        <span>Show All Servers</span>
+                    </label>
+                <% } %>
+            </div>
+        </div>
+
+        <div class="dash-server-grid" id="serverGrid">
+            <% _servers.forEach(function(srv) {
+                const sType = (srv.server_type || 'vanilla').toLowerCase();
+                const sStatus = (srv.status || 'stopped').toLowerCase();
+                const typeIcons = {
+                    vanilla:'fa-cube', paper:'fa-scroll', purpur:'fa-gem',
+                    spigot:'fa-fire', fabric:'fa-feather', forge:'fa-anvil',
+                    quilt:'fa-puzzle-piece', velocity:'fa-rocket',
+                    bungeecord:'fa-network-wired', waterfall:'fa-water',
+                    bedrock:'fa-mobile-alt', nukkit:'fa-atom',
+                    mohist:'fa-layer-group', catserver:'fa-cat', bukkit:'fa-hammer'
+                };
+                const tIcon = typeIcons[sType] || 'fa-cube';
+                const sTypeLabel = sType.charAt(0).toUpperCase() + sType.slice(1);
+                const sStatusLabel = sStatus.charAt(0).toUpperCase() + sStatus.slice(1);
+                const sAddress = (srv.node_ip_alias || srv.node_ip || srv.server_ip || 'localhost') + ':' + srv.port;
+                const isOwnServer = (user && user.id === srv.owner_id) ? 'true' : 'false';
+            %>
+                <a href="/servers/<%= srv.id %>/dashboard"
+                   class="dash-server-card type-<%= sType %>"
+                   data-server-id="<%= srv.id %>"
+                   data-ram-max="<%= srv.ram || 1024 %>"
+                   data-disk-max="<%= srv.disk || 10240 %>"
+                   data-is-own="<%= isOwnServer %>"
+                   data-owner-name="<%= esc(srv.owner_name || 'Unknown') %>">
+
+                    <div class="dash-server-head">
+                        <div class="dash-server-icon">
+                            <i class="fas <%= tIcon %>"></i>
+                        </div>
+                        <div class="dash-server-info">
+                            <div class="dash-server-name"><%= srv.name %></div>
+                            <div class="dash-server-meta">
+                                <span class="badge-tag muted"><%= sTypeLabel %> <%= srv.version || 'latest' %></span>
+                                <span class="dash-status <%= sStatus %>" data-status="<%= srv.id %>"><%= sStatusLabel %></span>
+                                <% if (user && user.role === 'admin' && !isOwnServer) { %>
+                                    <span style="font-size: 10px; color: var(--text-muted); background: var(--bg-dark); padding: 2px 8px; border-radius: 20px;">by <%= esc(srv.owner_name || 'Unknown') %></span>
+                                <% } %>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Live stats -->
+                    <div class="dash-live-stats">
+                        <div class="dash-live-stat">
+                            <div class="dash-live-stat-label">CPU <span class="val" data-cpu="<%= srv.id %>">—</span></div>
+                            <div class="dash-bar">
+                                <div class="dash-bar-fill is-cpu" data-cpu-bar="<%= srv.id %>"></div>
+                            </div>
+                        </div>
+                        <div class="dash-live-stat">
+                            <div class="dash-live-stat-label">RAM <span class="val" data-ram="<%= srv.id %>">—</span></div>
+                            <div class="dash-bar">
+                                <div class="dash-bar-fill" data-ram-bar="<%= srv.id %>"></div>
+                            </div>
+                        </div>
+                        <div class="dash-live-stat">
+                            <div class="dash-live-stat-label">Disk <span class="val" data-disk="<%= srv.id %>">—</span></div>
+                            <div class="dash-bar">
+                                <div class="dash-bar-fill is-disk" data-disk-bar="<%= srv.id %>"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="dash-server-footer">
+                        <div class="dash-server-address"><%= sAddress %></div>
+                        <span class="dash-players">
+                            <i class="fas fa-users"></i>
+                            <span data-players-count="<%= srv.id %>">0</span>
+                        </span>
+                    </div>
+
+                </a>
+            <% }); %>
+        </div>
+    <% } %>
+
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+// ================================================
+// Toggle for showing other users' servers (admin only)
+// ================================================
+document.addEventListener('DOMContentLoaded', () => {
+    const toggle = document.getElementById('showAllServersToggle');
+    if (!toggle) return; // Not an admin, toggle doesn't exist
+
+    // Load preference from localStorage
+    const showAll = localStorage.getItem('dashShowAllServers') === 'true';
+    toggle.checked = showAll;
+    
+    // Apply initial filtering
+    applyServerFilter();
+    
+    // Listen to toggle changes
+    toggle.addEventListener('change', () => {
+        localStorage.setItem('dashShowAllServers', toggle.checked ? 'true' : 'false');
+        applyServerFilter();
+    });
+});
+
+function applyServerFilter() {
+    const toggle = document.getElementById('showAllServersToggle');
+    if (!toggle) return;
+    
+    const showAll = toggle.checked;
+    const grid = document.getElementById('serverGrid');
+    if (!grid) return;
+    
+    const cards = grid.querySelectorAll('[data-is-own]');
+    let visibleCount = 0;
+    
+    cards.forEach(card => {
+        const isOwn = card.getAttribute('data-is-own') === 'true';
+        
+        // Show card if: toggle is ON (show all), OR card is user's own
+        const shouldShow = showAll || isOwn;
+        
+        if (shouldShow) {
+            card.style.display = '';
+            visibleCount++;
+        } else {
+            card.style.display = 'none';
+        }
+    });
+    
+    // Show empty state if no cards are visible
+    const grid_parent = grid.parentElement;
+    let emptyState = grid_parent.querySelector('.dash-empty');
+    
+    if (visibleCount === 0 && !emptyState) {
+        emptyState = document.createElement('div');
+        emptyState.className = 'dash-empty';
+        emptyState.innerHTML = `
+            <div class="empty-icon"><i class="fas fa-server"></i></div>
+            <div class="empty-title">No servers to display</div>
+            <div class="empty-desc">
+                Toggle <strong>Show All Servers</strong> to see servers from other users.
+            </div>
+        `;
+        grid.style.display = 'none';
+        grid_parent.appendChild(emptyState);
+    } else if (visibleCount > 0 && emptyState) {
+        emptyState.remove();
+        grid.style.display = '';
+    }
+}
+
+(function () {
+    const serverCards = document.querySelectorAll('[data-server-id]');
+    if (!serverCards.length) return;
+
+    const socket = io({ transports: ['websocket', 'polling'] });
+    const serverIds = Array.from(serverCards).map(c => c.getAttribute('data-server-id'));
+
+    function setBar(el, pct) {
+        if (!el) return;
+        const p = Math.max(0, Math.min(100, pct || 0));
+        el.style.width = p + '%';
+        el.classList.remove('is-warn', 'is-danger');
+        if (p >= 85) el.classList.add('is-danger');
+        else if (p >= 65) el.classList.add('is-warn');
+    }
+
+    function formatMb(mb) {
+        if (mb == null || isNaN(mb)) return '—';
+        if (mb >= 1024) return (mb / 1024).toFixed(1) + ' GB';
+        return Math.round(mb) + ' MB';
+    }
+
+    // RAM: backend sends GB → convert to MB. Guard: if value is huge, it's already MB.
+    function ramToMb(value) {
+        const n = parseFloat(value) || 0;
+        if (n > 0 && n < 64) return n * 1024; // looks like GB
+        return n;                              // already MB
+    }
+
+    function updateServerCard(stats) {
+        if (!stats || !stats.serverId) return;
+        const id = stats.serverId;
+        const card = document.querySelector(`[data-server-id="${id}"]`);
+        if (!card) return;
+
+        const ramMaxMb  = parseFloat(card.getAttribute('data-ram-max'))  || 1024;
+        const diskMaxMb = parseFloat(card.getAttribute('data-disk-max')) || 10240;
+
+        // CPU
+        const cpuPct = Math.min(Math.max(parseFloat(stats.cpu) || 0, 0), 100);
+        const cpuEl  = document.querySelector(`[data-cpu="${id}"]`);
+        const cpuBar = document.querySelector(`[data-cpu-bar="${id}"]`);
+        if (cpuEl)  cpuEl.textContent = cpuPct.toFixed(1) + '%';
+        setBar(cpuBar, cpuPct);
+
+        // RAM
+        const ramUsedMb = ramToMb(stats.ram);
+        const ramPct    = ramMaxMb > 0 ? Math.min((ramUsedMb / ramMaxMb) * 100, 100) : 0;
+        const ramEl     = document.querySelector(`[data-ram="${id}"]`);
+        const ramBar    = document.querySelector(`[data-ram-bar="${id}"]`);
+        if (ramEl)  ramEl.textContent = formatMb(ramUsedMb);
+        setBar(ramBar, ramPct);
+
+        // Disk — flexible parsing
+        const rawDisk = parseFloat(stats.disk);
+        let diskUsedMb = null;
+        let diskPct    = null;
+
+        if (stats.diskUsedMB != null && !isNaN(parseFloat(stats.diskUsedMB))) {
+            diskUsedMb = parseFloat(stats.diskUsedMB);
+        } else if (stats.diskUsedMb != null && !isNaN(parseFloat(stats.diskUsedMb))) {
+            diskUsedMb = parseFloat(stats.diskUsedMb);
+        } else if (stats.diskMB != null && !isNaN(parseFloat(stats.diskMB))) {
+            diskUsedMb = parseFloat(stats.diskMB);
+        }
+
+        if (diskUsedMb != null) {
+            diskPct = diskMaxMb > 0 ? (diskUsedMb / diskMaxMb) * 100 : 0;
+        } else if (!isNaN(rawDisk)) {
+            if (rawDisk <= 100) {
+                diskPct    = rawDisk;
+                diskUsedMb = (diskPct / 100) * diskMaxMb;
+            } else {
+                diskUsedMb = rawDisk;
+                diskPct    = diskMaxMb > 0 ? (diskUsedMb / diskMaxMb) * 100 : 0;
+            }
+        } else {
+            diskUsedMb = 0;
+            diskPct    = 0;
+        }
+
+        diskPct = Math.min(Math.max(diskPct, 0), 100);
+
+        const diskEl  = document.querySelector(`[data-disk="${id}"]`);
+        const diskBar = document.querySelector(`[data-disk-bar="${id}"]`);
+        if (diskEl)  diskEl.textContent = formatMb(diskUsedMb);
+        setBar(diskBar, diskPct);
+
+        // Players
+        const playersEl = document.querySelector(`[data-players-count="${id}"]`);
+        if (playersEl) playersEl.textContent = parseInt(stats.players, 10) || 0;
+
+        // Status
+        const statusEl = document.querySelector(`[data-status="${id}"]`);
+        if (statusEl) {
+            const status = String(stats.status || 'stopped').toLowerCase();
+            statusEl.className = 'dash-status ' + status;
+            statusEl.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+        }
+    }
+
+    function updateTopStats() {
+        let running = 0;
+        let offline = 0;
+        document.querySelectorAll('[data-status]').forEach(el => {
+            if (el.classList.contains('running')) running++;
+            else offline++;
+        });
+        const runEl = document.getElementById('statRunning');
+        const offEl = document.getElementById('statOffline');
+        if (runEl) runEl.textContent = running;
+        if (offEl) offEl.textContent = offline;
+    }
+
+    socket.on('server-stats', (stats) => {
+        if (!stats || !stats.serverId) return;
+        updateServerCard(stats);
+        updateTopStats();
+    });
+
+    serverIds.forEach(id => socket.emit('join-server', id));
+
+    // Note: leaving happens automatically on disconnect — manual beforeunload emit is unreliable
+    socket.on('connect',    () => console.debug('[dashboard] live stats connected'));
+    socket.on('disconnect', () => console.debug('[dashboard] live stats disconnected'));
+})();
+</script>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,616 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   PLUGIN MARKETPLACE — matches Black & White theme
+   ================================================ */
+
+.market-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.market-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.market-header-left { min-width: 0; }
+.market-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.market-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.market-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.market-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+.market-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Flash alert ---------- */
+.market-alert {
+    padding: 12px 16px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    border: 1px solid;
+    line-height: 1.5;
+}
+.market-alert i { font-size: 14px; margin-top: 1px; flex-shrink: 0; }
+.market-alert.is-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+
+/* ---------- Search bar ---------- */
+.market-search-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+    margin-bottom: 20px;
+}
+.market-search-form {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.market-search-field {
+    flex: 1;
+    min-width: 220px;
+    position: relative;
+}
+.market-search-field .search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+.market-search-field .admin-form-control {
+    padding-left: 34px;
+}
+.market-search-form select.admin-form-control {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 32px;
+    min-width: 140px;
+    cursor: pointer;
+}
+
+/* ---------- Results meta ---------- */
+.market-results-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.market-results-count {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+.market-results-count strong {
+    color: var(--text-primary);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-weight: 700;
+}
+
+/* ---------- Plugin grid ---------- */
+.market-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+}
+
+.market-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: all var(--transition);
+    position: relative;
+    overflow: hidden;
+}
+.market-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.market-card:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+.market-card:hover::before { opacity: 0.4; }
+
+.market-card-head {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+}
+.market-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-dark);
+    border: 1px solid var(--border-light);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 20px;
+    color: var(--text-secondary);
+    overflow: hidden;
+}
+.market-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.market-info { flex: 1; min-width: 0; }
+.market-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.3;
+    margin-bottom: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.market-author {
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.market-desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    min-height: 36px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+}
+
+.market-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.market-meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.market-meta-item i { font-size: 10px; opacity: 0.8; }
+
+.market-source-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    margin-left: auto;
+}
+
+.market-install-btn {
+    margin-top: auto;
+    width: 100%;
+    justify-content: center;
+}
+
+/* ---------- Empty state ---------- */
+.market-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.market-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    opacity: 0.5;
+}
+.market-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.market-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+
+/* ---------- Pagination ---------- */
+.market-pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .market-page { padding: 14px; }
+    .market-title { font-size: 20px; }
+    .market-header { flex-direction: column; align-items: stretch; }
+    .market-actions { width: 100%; }
+    .market-actions .admin-btn { flex: 1; justify-content: center; }
+    .market-search-form { flex-direction: column; align-items: stretch; }
+    .market-search-field { min-width: 0; }
+    .market-search-form select.admin-form-control { width: 100%; }
+    .market-search-form .admin-btn { width: 100%; justify-content: center; }
+    .market-grid { grid-template-columns: 1fr; }
+}
+</style>
+
+<%
+  /* Safe defaults */
+  const _plugins  = Array.isArray(plugins) ? plugins : [];
+  const _query    = typeof query === 'string' ? query : '';
+  const _provider = typeof provider === 'string' ? provider : 'all';
+  const _page     = Math.max(1, Number(page) || 1);
+  const _hasMore  = !!hasMore;
+
+  function esc(s) {
+    if (s == null) return '';
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function escAttr(s) {
+    if (s == null) return '';
+    return String(s).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  }
+  function safeId(p) {
+    return p.projectId || p.resourceId || p.id || '';
+  }
+%>
+
+<div class="market-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="market-header">
+        <div class="market-header-left">
+            <h1 class="market-title">
+                <i class="fas fa-store"></i>
+                Plugin Marketplace
+            </h1>
+            <p class="market-subtitle">
+                <span>Discover and install plugins for</span>
+                <span class="server-name"><%= server.name %></span>
+            </p>
+        </div>
+        <div class="market-actions">
+            <a href="/servers/<%= server.id %>/plugins" class="admin-btn" style="text-decoration:none;">
+                <i class="fas fa-arrow-left"></i> Installed Plugins
+            </a>
+        </div>
+    </div>
+
+
+    <!-- ========== FLASH ERROR ========== -->
+    <% if (typeof error !== 'undefined' && error) { %>
+        <div class="market-alert is-danger">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><%= error %></span>
+        </div>
+    <% } %>
+
+    <!-- ========== SEARCH BAR ========== -->
+    <div class="market-search-card">
+        <form method="GET" class="market-search-form">
+            <div class="market-search-field">
+                <i class="fas fa-search search-icon"></i>
+                <input type="text"
+                       name="q"
+                       value="<%= escAttr(_query) %>"
+                       class="admin-form-control"
+                       placeholder="Search plugins by name, author, or keyword…">
+            </div>
+            <select name="provider" class="admin-form-control">
+                <option value="all"      <%= _provider === 'all'      ? 'selected' : '' %>>All Sources</option>
+                <option value="modrinth" <%= _provider === 'modrinth' ? 'selected' : '' %>>Modrinth</option>
+                <option value="spiget"   <%= _provider === 'spiget'   ? 'selected' : '' %>>Spigot</option>
+                <option value="hangar"   <%= _provider === 'hangar'   ? 'selected' : '' %>>Hangar</option>
+            </select>
+            <button type="submit" class="admin-btn admin-btn-primary">
+                <i class="fas fa-search"></i> Search
+            </button>
+        </form>
+    </div>
+
+    <!-- ========== RESULTS META ========== -->
+    <% if (_plugins.length > 0) { %>
+        <div class="market-results-meta">
+            <div class="market-results-count">
+                Showing <strong><%= _plugins.length %></strong> result<%= _plugins.length === 1 ? '' : 's' %>
+                <% if (_query) { %> for "<strong><%= esc(_query) %></strong>"<% } %>
+                <% if (_provider !== 'all') { %> from <strong><%= esc(_provider) %></strong><% } %>
+            </div>
+        </div>
+    <% } %>
+
+    <!-- ========== PLUGIN GRID ========== -->
+    <% if (_plugins.length === 0) { %>
+        <div class="market-empty">
+            <div class="empty-icon"><i class="fas fa-search"></i></div>
+            <div class="empty-title">No plugins found</div>
+            <div class="empty-desc">
+                Try a different search term, or select a different provider to explore more plugins.
+            </div>
+            <a href="/servers/<%= server.id %>/plugins" class="admin-btn" style="text-decoration:none;">
+                <i class="fas fa-arrow-left"></i> Back to Installed
+            </a>
+        </div>
+    <% } else { %>
+        <div class="market-grid">
+            <% _plugins.forEach(function(p) {
+                const name = String(p.name || 'Unknown');
+                const author = String(p.author || 'Unknown');
+                const description = String(p.description || 'No description available');
+                const source = String(p.source || 'unknown');
+                const iconUrl = p.icon ? String(p.icon) : '';
+                const installId = String(safeId(p) || '');
+                const downloads = Number(p.downloads) || 0;
+                const rating = p.rating;
+                const canInstall = installId !== '';
+            %>
+                <div class="market-card">
+
+                    <div class="market-card-head">
+                        <div class="market-icon">
+                            <% if (iconUrl) { %>
+                                <img src="<%= escAttr(iconUrl) %>"
+                                     alt="<%= esc(name) %>"
+                                     onerror="this.style.display='none';this.parentElement.querySelector('.fallback-icon').style.display='flex';">
+                                <i class="fas fa-puzzle-piece fallback-icon" style="display:none;"></i>
+                            <% } else { %>
+                                <i class="fas fa-puzzle-piece"></i>
+                            <% } %>
+                        </div>
+                        <div class="market-info">
+                            <div class="market-name" title="<%= esc(name) %>"><%= esc(name) %></div>
+                            <div class="market-author">by <%= esc(author) %></div>
+                        </div>
+                    </div>
+
+                    <div class="market-desc" title="<%= esc(description) %>"><%= esc(description) %></div>
+
+                    <div class="market-meta">
+                        <span class="market-meta-item">
+                            <i class="fas fa-download"></i>
+                            <%= downloads.toLocaleString() %>
+                        </span>
+                        <% if (rating) { %>
+                            <span class="market-meta-item">
+                                <i class="fas fa-star"></i>
+                                <%= typeof rating === 'number' ? rating.toFixed(1) : esc(rating) %>
+                            </span>
+                        <% } %>
+                        <span class="market-source-badge"><%= esc(source) %></span>
+                    </div>
+
+                    <button type="button"
+                            class="admin-btn admin-btn-primary market-install-btn"
+                            onclick="installPlugin('<%= escAttr(source) %>','<%= escAttr(installId) %>','<%= escAttr(name) %>', this)"
+                            <%= canInstall ? '' : 'disabled title="Missing plugin ID"' %>>
+                        <i class="fas fa-download"></i> Install
+                    </button>
+
+                </div>
+            <% }); %>
+        </div>
+
+        <!-- Pagination -->
+        <% if (_page > 1 || _hasMore) { %>
+            <div class="market-pagination">
+                <% if (_page > 1) { %>
+                    <a href="?q=<%= encodeURIComponent(_query) %>&provider=<%= encodeURIComponent(_provider) %>&page=<%= _page - 1 %>" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-chevron-left"></i> Previous
+                    </a>
+                <% } %>
+                <span style="font-size:11px;color:var(--text-muted);font-family:'JetBrains Mono',monospace;padding:0 8px;">
+                    Page <%= _page %>
+                </span>
+                <% if (_hasMore) { %>
+                    <a href="?q=<%= encodeURIComponent(_query) %>&provider=<%= encodeURIComponent(_provider) %>&page=<%= _page + 1 %>" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                        Next <i class="fas fa-chevron-right"></i>
+                    </a>
+                <% } %>
+            </div>
+        <% } %>
+    <% } %>
+
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Install plugin
+       ================================================ */
+    window.installPlugin = async function (source, id, name, btnEl) {
+        const confirmed = await Modal.confirm(
+            `Install "${name}"? It will be added to your server's plugins folder.`,
+            {
+                title: 'Install Plugin',
+                confirmText: 'Install',
+                cancelText: 'Cancel'
+            }
+        );
+        if (!confirmed) return;
+
+        // Button loading state
+        const original = btnEl ? btnEl.innerHTML : '';
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.classList.add('btn-loading');
+            btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Installing…';
+        }
+
+        const body = { pluginName: name, source: source };
+        if (source === 'modrinth' || source === 'hangar' || source === 'bukkit') body.projectId = id;
+        if (source === 'spiget') body.resourceId = id;
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/plugins/marketplace/install`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data.success) {
+                safeToast(data.message || 'Plugin installed successfully', 'success');
+                if (btnEl) {
+                    btnEl.innerHTML = '<i class="fas fa-check"></i> Installed';
+                    btnEl.classList.remove('admin-btn-primary');
+                    btnEl.classList.add('admin-btn-success');
+                    // Don't re-enable — user should navigate to plugins page
+                }
+            } else {
+                safeToast(data.error || 'Install failed', 'error');
+                if (btnEl) {
+                    btnEl.disabled = false;
+                    btnEl.classList.remove('btn-loading');
+                    btnEl.innerHTML = original;
+                }
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.classList.remove('btn-loading');
+                btnEl.innerHTML = original;
+            }
+        }
+    };
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

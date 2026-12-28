@@ -1,0 +1,729 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+/* ================================================
+   SERVER MANAGEMENT — matches Black & White theme
+   Consistent with Node Management page layout
+   ================================================ */
+
+.servers-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.servers-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.servers-header-left { min-width: 0; }
+.servers-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.servers-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.servers-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.servers-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+
+/* ---------- Stat cards (same as Node page) ---------- */
+.servers-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.servers-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.servers-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.servers-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.servers-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.servers-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+.servers-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.servers-stat:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+.servers-stat:hover::before { opacity: 1; }
+
+.servers-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.servers-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.servers-stat-label i { font-size: 11px; opacity: 0.8; }
+.servers-stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.servers-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.servers-stat.is-success .servers-stat-value { color: var(--success); }
+.servers-stat.is-danger  .servers-stat-value { color: var(--danger); }
+.servers-stat.is-warning .servers-stat-value { color: var(--warning); }
+.servers-stat.is-info    .servers-stat-value { color: var(--info); }
+
+/* ---------- Filters card ---------- */
+.filters-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+    margin-bottom: 20px;
+}
+.filters-form {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.filter-field { position: relative; }
+.filter-field.search { flex: 1; min-width: 220px; }
+.filter-field.search .fa-search {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+.filter-field.search .admin-form-control { padding-left: 34px; }
+.filter-field select.admin-form-control {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 32px;
+    min-width: 130px;
+    cursor: pointer;
+}
+
+.active-filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-light);
+}
+.filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    font-size: 11px;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+.filter-pill .pill-label { color: var(--text-muted); }
+.filter-pill .pill-value { color: var(--text-white); font-weight: 600; }
+.filter-pill .pill-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 9px;
+    transition: all var(--transition-fast);
+    text-decoration: none;
+}
+.filter-pill .pill-close:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+/* ---------- Table card (same as Node page) ---------- */
+.servers-table-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.servers-table-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.servers-table-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.servers-table-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.servers-table-head .count-badge {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+/* ---------- Table ---------- */
+.servers-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.servers-table thead th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    white-space: nowrap;
+}
+.servers-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+.servers-table tbody tr { transition: background var(--transition-fast); }
+.servers-table tbody tr:hover td { background: var(--bg-card-hover); }
+.servers-table tbody tr:last-child td { border-bottom: none; }
+
+.servers-table .cell-id {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+.servers-table .cell-name {
+    font-weight: 600;
+    color: var(--text-white);
+    font-size: 0.88rem;
+    line-height: 1.3;
+}
+.servers-table .cell-address {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.servers-table .cell-resource {
+    font-size: 11px;
+    line-height: 1.7;
+    color: var(--text-secondary);
+}
+.servers-table .cell-resource i {
+    width: 14px;
+    text-align: center;
+    color: var(--text-muted);
+    margin-right: 4px;
+}
+
+/* ---------- Status indicator ---------- */
+.status-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+.status-indicator.running,
+.status-indicator.online {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.status-indicator.stopped,
+.status-indicator.offline {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+.status-indicator.starting,
+.status-indicator.stopping,
+.status-indicator.suspended,
+.status-indicator.pending {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.status-indicator::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.status-indicator.running::before,
+.status-indicator.online::before {
+    animation: pulse 2s infinite;
+}
+
+/* ---------- Row actions ---------- */
+.row-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+}
+.row-actions .admin-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+}
+.row-actions .admin-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.row-actions .admin-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+/* ---------- Empty state ---------- */
+.servers-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.servers-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--text-muted);
+    opacity: 0.5;
+}
+.servers-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.servers-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 360px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1024px) {
+    .servers-table .col-node,
+    .servers-table .col-version { display: none; }
+}
+@media (max-width: 768px) {
+    .servers-page { padding: 14px; }
+    .servers-title { font-size: 20px; }
+    .servers-header { flex-direction: column; align-items: stretch; }
+    .servers-header .admin-btn { width: 100%; justify-content: center; }
+    .filters-form { flex-direction: column; align-items: stretch; }
+    .filter-field.search { min-width: 0; }
+    .filter-field select.admin-form-control { width: 100%; }
+
+    /* Table → cards */
+    .servers-table thead { display: none; }
+    .servers-table,
+    .servers-table tbody,
+    .servers-table tr,
+    .servers-table td { display: block; width: 100%; }
+    .servers-table tr {
+        border-bottom: 1px solid var(--border);
+        padding: 14px;
+        position: relative;
+    }
+    .servers-table tr:last-child { border-bottom: none; }
+    .servers-table td {
+        padding: 4px 0;
+        border: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+    .servers-table td::before {
+        content: attr(data-label);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .servers-table td.cell-actions {
+        padding-top: 12px;
+        margin-top: 8px;
+        border-top: 1px solid var(--border-light);
+    }
+    .servers-table td.cell-actions::before { display: none; }
+    .row-actions { width: 100%; justify-content: flex-end; }
+    .row-actions .admin-btn { width: auto; min-width: 44px; padding: 0 10px; }
+}
+</style>
+
+<div class="servers-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="servers-header">
+        <div class="servers-header-left">
+            <h1 class="servers-title">
+                <i class="fas fa-server"></i>
+                Server Management
+            </h1>
+            <p class="servers-subtitle">
+                <span>Manage all servers across the panel</span>
+                <span class="divider-dot"></span>
+                <span><strong style="color:var(--text-primary);"><%= servers.length %></strong> total</span>
+            </p>
+        </div>
+        <a href="/admin/servers/create" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+            <i class="fas fa-plus-circle"></i> Create Server
+        </a>
+    </div>
+
+    <!-- ========== STAT CARDS ========== -->
+    <%
+        const runningCount = servers.filter(s => s.status === 'running').length;
+        const stoppedCount = servers.filter(s => s.status === 'stopped').length;
+        const otherCount   = servers.length - runningCount - stoppedCount;
+    %>
+    <div class="servers-stat-grid">
+        <div class="servers-stat">
+            <div class="servers-stat-head">
+                <span class="servers-stat-label"><i class="fas fa-cubes"></i> Total Servers</span>
+            </div>
+            <div class="servers-stat-value"><%= servers.length %></div>
+            <div class="servers-stat-sub">across the panel</div>
+        </div>
+        <div class="servers-stat is-success">
+            <div class="servers-stat-head">
+                <span class="servers-stat-label"><i class="fas fa-play"></i> Running</span>
+            </div>
+            <div class="servers-stat-value"><%= runningCount %></div>
+            <div class="servers-stat-sub">currently online</div>
+        </div>
+        <div class="servers-stat is-danger">
+            <div class="servers-stat-head">
+                <span class="servers-stat-label"><i class="fas fa-stop"></i> Stopped</span>
+            </div>
+            <div class="servers-stat-value"><%= stoppedCount %></div>
+            <div class="servers-stat-sub">not running</div>
+        </div>
+        <% if (otherCount > 0) { %>
+        <div class="servers-stat is-warning">
+            <div class="servers-stat-head">
+                <span class="servers-stat-label"><i class="fas fa-hourglass-half"></i> Other</span>
+            </div>
+            <div class="servers-stat-value"><%= otherCount %></div>
+            <div class="servers-stat-sub">starting / stopping / suspended</div>
+        </div>
+        <% } else { %>
+        <div class="servers-stat is-info">
+            <div class="servers-stat-head">
+                <span class="servers-stat-label"><i class="fas fa-cube"></i> Avg RAM</span>
+            </div>
+            <div class="servers-stat-value">
+                <%= servers.length ? (Math.round(servers.reduce((s,x)=>s+(x.ram||0),0) / servers.length / 1024 * 10) / 10) : 0 %> <span style="font-size:12px;opacity:0.6;">GB</span>
+            </div>
+            <div class="servers-stat-sub">average per server</div>
+        </div>
+        <% } %>
+    </div>
+
+    <!-- ========== FILTERS ========== -->
+    <div class="filters-card">
+        <form method="GET" class="filters-form">
+            <div class="filter-field search">
+                <i class="fas fa-search"></i>
+                <input type="text" name="search" value="<%= search %>" class="admin-form-control" placeholder="Search by server name or owner...">
+            </div>
+            <div class="filter-field">
+                <select name="type" class="admin-form-control">
+                    <option value="">All Types</option>
+                    <option value="vanilla"  <%= type==='vanilla'  ? 'selected' : '' %>>Vanilla</option>
+                    <option value="paper"    <%= type==='paper'    ? 'selected' : '' %>>Paper</option>
+                    <option value="purpur"   <%= type==='purpur'   ? 'selected' : '' %>>Purpur</option>
+                    <option value="fabric"   <%= type==='fabric'   ? 'selected' : '' %>>Fabric</option>
+                    <option value="forge"    <%= type==='forge'    ? 'selected' : '' %>>Forge</option>
+                    <option value="velocity" <%= type==='velocity' ? 'selected' : '' %>>Velocity</option>
+                    <option value="bedrock"  <%= type==='bedrock'  ? 'selected' : '' %>>Bedrock</option>
+                </select>
+            </div>
+            <div class="filter-field">
+                <select name="status" class="admin-form-control">
+                    <option value="">All Status</option>
+                    <option value="running" <%= status==='running' ? 'selected' : '' %>>Running</option>
+                    <option value="stopped" <%= status==='stopped' ? 'selected' : '' %>>Stopped</option>
+                </select>
+            </div>
+            <button class="admin-btn admin-btn-primary" type="submit">
+                <i class="fas fa-filter"></i> Filter
+            </button>
+        </form>
+
+        <% if (search || type || status) { %>
+        <div class="active-filters">
+            <% if (search) { %>
+            <span class="filter-pill">
+                <span class="pill-label">Search:</span>
+                <span class="pill-value"><%= search %></span>
+                <a href="?<%= type ? 'type=' + type + '&' : '' %><%= status ? 'status=' + status : '' %>" class="pill-close" title="Clear search">
+                    <i class="fas fa-times"></i>
+                </a>
+            </span>
+            <% } %>
+            <% if (type) { %>
+            <span class="filter-pill">
+                <span class="pill-label">Type:</span>
+                <span class="pill-value"><%= type %></span>
+                <a href="?<%= search ? 'search=' + encodeURIComponent(search) + '&' : '' %><%= status ? 'status=' + status : '' %>" class="pill-close" title="Clear type">
+                    <i class="fas fa-times"></i>
+                </a>
+            </span>
+            <% } %>
+            <% if (status) { %>
+            <span class="filter-pill">
+                <span class="pill-label">Status:</span>
+                <span class="pill-value"><%= status %></span>
+                <a href="?<%= search ? 'search=' + encodeURIComponent(search) + '&' : '' %><%= type ? 'type=' + type : '' %>" class="pill-close" title="Clear status">
+                    <i class="fas fa-times"></i>
+                </a>
+            </span>
+            <% } %>
+            <a href="/admin/servers" class="admin-btn" style="padding:3px 10px;font-size:11px;text-decoration:none;">
+                <i class="fas fa-times"></i> Clear all
+            </a>
+        </div>
+        <% } %>
+    </div>
+
+    <!-- ========== TABLE CARD ========== -->
+    <div class="servers-table-card">
+
+        <div class="servers-table-head">
+            <h6><i class="fas fa-list"></i> All Servers</h6>
+            <span class="count-badge"><%= servers.length %> shown</span>
+        </div>
+
+        <% if (servers.length === 0) { %>
+            <div class="servers-empty">
+                <% if (search || type || status) { %>
+                    <div class="empty-icon"><i class="fas fa-search"></i></div>
+                    <div class="empty-title">No matching servers</div>
+                    <div class="empty-desc">Try adjusting your filters or search terms to find what you're looking for.</div>
+                    <a href="/admin/servers" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-times"></i> Clear Filters
+                    </a>
+                <% } else { %>
+                    <div class="empty-icon"><i class="fas fa-server"></i></div>
+                    <div class="empty-title">No servers yet</div>
+                    <div class="empty-desc">Get started by creating your first Minecraft server. You can assign it to any available node.</div>
+                    <a href="/admin/servers/create" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                        <i class="fas fa-plus"></i> Create First Server
+                    </a>
+                <% } %>
+            </div>
+        <% } else { %>
+            <div style="overflow-x:auto;">
+                <table class="servers-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Owner</th>
+                            <th class="col-node">Node</th>
+                            <th>Type</th>
+                            <th class="col-version">Version</th>
+                            <th>Address</th>
+                            <th>Resources</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% servers.forEach(function(s) { %>
+                        <tr>
+                            <td class="cell-id" data-label="ID">#<%= s.id %></td>
+                            <td class="cell-name" data-label="Name"><%= s.name %></td>
+                            <td data-label="Owner"><%= s.owner_name || 'Unknown' %></td>
+                            <td class="col-node" data-label="Node"><%= s.node_name || 'N/A' %></td>
+                            <td data-label="Type">
+                                <span class="admin-badge admin-badge-secondary"><%= s.server_type %></span>
+                            </td>
+                            <td class="col-version" data-label="Version"><%= s.version %></td>
+                            <td class="cell-address" data-label="Address"><%= s.server_ip || '0.0.0.0' %>:<%= s.port %></td>
+                            <td class="cell-resource" data-label="Resources">
+                                <div>
+                                    <i class="fas fa-memory"></i>
+                                    <%= Math.round(s.ram / 1024 * 10) / 10 %> GB
+                                </div>
+                                <div>
+                                    <i class="fas fa-microchip"></i>
+                                    <%= s.cpu || 1 %> core<%= (s.cpu || 1) !== 1 ? 's' : '' %>
+                                </div>
+                            </td>
+                            <td data-label="Status">
+                                <span class="status-indicator <%= s.status %>"><%= s.status %></span>
+                            </td>
+                            <td class="cell-actions">
+                                <div class="row-actions">
+                                    <a href="/servers/<%= s.id %>/dashboard" class="admin-btn" title="Manage">
+                                        <i class="fas fa-cog"></i>
+                                    </a>
+                                    <a href="/admin/servers/<%= s.id %>/edit" class="admin-btn" title="Edit">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
+                                    <button type="button" class="admin-btn is-danger delete-server-btn"
+                                            data-server-id="<%= s.id %>"
+                                            data-server-name="<%= s.name %>"
+                                            title="Delete">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+</div>
+
+<script>
+/* ============================================
+   Delete handler (event delegation — safer than inline onclick)
+   ============================================ */
+async function deleteAdminServer(serverId, serverName) {
+    const confirmed = await Modal.confirm(
+        `Delete server "${serverName}"? All files and backups will be permanently removed.`,
+        {
+            title: 'Delete Server',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            isDangerous: true
+        }
+    );
+    if (!confirmed) return;
+
+    const loading = Modal.showLoading('Deleting server…', 'Please wait');
+
+    try {
+        const res = await fetch(`/admin/servers/${serverId}/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await res.json().catch(() => ({}));
+        loading.close();
+
+        if (data.success) {
+            showToast('Server deleted successfully', 'success');
+            setTimeout(() => window.location.reload(), 500);
+        } else {
+            showToast(data.error || 'Failed to delete server', 'error');
+        }
+    } catch (err) {
+        loading.close();
+        showToast('Error: ' + err.message, 'error');
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.delete-server-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.serverId;
+            const name = btn.dataset.serverName;
+            deleteAdminServer(id, name);
+        });
+    });
+});
+</script>
+
+<%- include('../partials/admin-footer') %>

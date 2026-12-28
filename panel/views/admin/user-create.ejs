@@ -1,0 +1,640 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+/* ================================================
+   CREATE USER — matches Black & White theme
+   Consistent with Create/Edit Server/Node pages
+   ================================================ */
+
+.create-user-page { padding: 20px; max-width: 1280px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.create-user-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+}
+.create-user-back {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+.create-user-back:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    color: var(--text-white);
+}
+.create-user-back:active { transform: scale(0.96); }
+
+.create-user-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.create-user-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.create-user-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* ---------- Layout ---------- */
+.create-user-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 900px) {
+    .create-user-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section header ---------- */
+.create-user-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.create-user-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.create-user-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Field rows ---------- */
+.field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.field-row.cols-2 { grid-template-columns: 1fr 1fr; }
+.field-row:last-child { margin-bottom: 0; }
+@media (max-width: 640px) {
+    .field-row.cols-2 { grid-template-columns: 1fr; }
+}
+
+/* ---------- Input with icon ---------- */
+.input-with-icon { position: relative; }
+.input-with-icon .field-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+    transition: color var(--transition-fast);
+}
+.input-with-icon .admin-form-control { padding-left: 34px; }
+.input-with-icon .admin-form-control:focus ~ .field-icon { color: var(--text-white); }
+
+/* ---------- Password toggle ---------- */
+.pw-toggle {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    transition: all var(--transition-fast);
+}
+.pw-toggle:hover {
+    color: var(--text-white);
+    background: rgba(255,255,255,0.06);
+}
+.input-with-icon .admin-form-control.pw-input { padding-right: 42px; }
+
+/* ---------- Password strength ---------- */
+.pw-strength {
+    margin-top: 8px;
+    height: 3px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+    overflow: hidden;
+}
+.pw-strength-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 2px;
+    transition: width var(--transition), background var(--transition);
+}
+.pw-strength-fill.is-weak   { width: 33%; background: var(--danger); }
+.pw-strength-fill.is-medium { width: 66%; background: var(--warning); }
+.pw-strength-fill.is-strong { width: 100%; background: var(--success); }
+
+.pw-strength-label {
+    font-size: 10px;
+    margin-top: 5px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 14px;
+}
+.pw-strength-label.is-weak   { color: var(--danger); }
+.pw-strength-label.is-medium { color: var(--warning); }
+.pw-strength-label.is-strong { color: var(--success); }
+
+/* ---------- Actions ---------- */
+.create-user-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+}
+@media (max-width: 640px) {
+    .create-user-actions { flex-direction: column-reverse; }
+    .create-user-actions > * { width: 100%; justify-content: center; }
+}
+
+/* ---------- Info cards ---------- */
+.info-card .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+}
+.info-card .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.info-card .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+.info-card .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+.info-card .check-item:last-child { margin-bottom: 0; }
+.info-card .check-item i {
+    color: var(--success);
+    font-size: 11px;
+    margin-top: 3px;
+    flex-shrink: 0;
+}
+.info-card .check-item.warn i { color: var(--warning); }
+.info-card .check-item strong { color: var(--text-primary); }
+
+/* ---------- Role preview chip ---------- */
+.role-preview {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 8px;
+}
+.role-preview .preview-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.role-preview.is-admin .preview-icon {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.role-preview.is-admin { border-color: var(--warning-border); }
+.role-preview .preview-text { flex: 1; min-width: 0; line-height: 1.5; }
+.role-preview strong { color: var(--text-white); }
+
+/* ---------- Submit loading ---------- */
+.btn-loading { opacity: 0.6; pointer-events: none; }
+</style>
+
+<div class="create-user-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="create-user-header">
+        <a href="/admin/users" class="create-user-back" title="Back to users">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+        <div style="min-width:0;">
+            <h1 class="create-user-title">
+                <i class="fas fa-user-plus"></i>
+                Create User
+            </h1>
+            <p class="create-user-subtitle">
+                Add a new user account with credentials and permissions
+            </p>
+        </div>
+    </div>
+
+    <form method="POST" action="/admin/users/create" id="createForm">
+        <div class="create-user-grid">
+
+            <!-- ========== FORM COLUMN ========== -->
+            <div>
+
+                <!-- Account details -->
+                <div class="admin-card create-user-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-id-card"></i> Account Details</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Username <span class="required">*</span></label>
+                            <div class="input-with-icon">
+                                <input type="text" name="username" class="admin-form-control"
+                                       placeholder="username" required minlength="3" maxlength="32"
+                                       pattern="[a-zA-Z0-9_-]+" autofocus>
+                                <i class="fas fa-user field-icon"></i>
+                            </div>
+                            <div class="admin-form-hint">3–32 characters, letters, numbers, underscore, hyphen</div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Email Address <span class="required">*</span></label>
+                            <div class="input-with-icon">
+                                <input type="email" name="email" class="admin-form-control"
+                                       placeholder="user@example.com" required>
+                                <i class="fas fa-envelope field-icon"></i>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Password -->
+                <div class="admin-card create-user-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-key"></i> Password</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Password <span class="required">*</span></label>
+                            <div class="input-with-icon">
+                                <input type="password" name="password" id="passwordInput"
+                                       class="admin-form-control pw-input"
+                                       placeholder="At least 6 characters" required minlength="6">
+                                <i class="fas fa-lock field-icon"></i>
+                                <button type="button" class="pw-toggle" id="pwToggle" title="Show password">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                            </div>
+                            <div class="pw-strength"><div class="pw-strength-fill" id="pwStrengthFill"></div></div>
+                            <div class="pw-strength-label" id="pwStrengthLabel">Use a strong password</div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Confirm Password <span class="required">*</span></label>
+                            <div class="input-with-icon">
+                                <input type="password" name="password_confirm" id="passwordConfirm"
+                                       class="admin-form-control pw-input"
+                                       placeholder="Re-enter password" required minlength="6">
+                                <i class="fas fa-lock field-icon"></i>
+                            </div>
+                            <div class="admin-form-hint" id="pwMatchHint" style="color:var(--text-muted);">
+                                Must match the password above
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Role & status -->
+                <div class="admin-card create-user-section" style="margin-bottom:24px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-shield-halved"></i> Role &amp; Status</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Role</label>
+                                <select name="role" id="roleSelect" class="admin-form-control">
+                                    <option value="user" selected>User</option>
+                                    <option value="admin">Administrator</option>
+                                </select>
+                                <div class="admin-form-hint">Choose carefully — admins have full access</div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Status</label>
+                                <select name="status" class="admin-form-control">
+                                    <option value="active" selected>Active</option>
+                                    <option value="suspended">Suspended</option>
+                                </select>
+                                <div class="admin-form-hint">Suspended users cannot log in</div>
+                            </div>
+                        </div>
+
+                        <div class="role-preview" id="rolePreview">
+                            <div class="preview-icon"><i class="fas fa-user"></i></div>
+                            <div class="preview-text">
+                                <strong>Regular user</strong> — can create and manage their own servers.
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="create-user-actions">
+                    <a href="/admin/users" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-arrow-left"></i> Cancel
+                    </a>
+                    <button type="submit" class="admin-btn admin-btn-primary" id="submitBtn">
+                        <i class="fas fa-user-plus"></i> Create User
+                    </button>
+                </div>
+
+            </div>
+
+            <!-- ========== SIDEBAR ========== -->
+            <div>
+
+                <!-- Tips -->
+                <div class="admin-card info-card" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-lightbulb" style="color:var(--warning);opacity:0.85;"></i> Tips for creating users</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Users can register themselves if registration is enabled in panel settings.</span>
+                        </div>
+                        <div class="check-item warn">
+                            <i class="fas fa-shield-halved"></i>
+                            <span><strong>Admins</strong> have full access to all servers and panel settings.</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-ban"></i>
+                            <span>Suspended users cannot log in until reactivated.</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-key"></i>
+                            <span>Users can change their own password after first login from their profile.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Password note -->
+                <div class="admin-card info-card">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-lock"></i> Password best practices</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Use at least 12 characters for admin accounts.</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Mix uppercase, lowercase, numbers, and symbols.</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Avoid reusing passwords from other services.</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Share the password securely, ask the user to change it after login.</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+    </form>
+
+</div>
+
+<script>
+/* ============================================
+   Password show / hide toggle
+   ============================================ */
+document.addEventListener('DOMContentLoaded', () => {
+    const pwToggle = document.getElementById('pwToggle');
+    const pwInput = document.getElementById('passwordInput');
+    if (pwToggle && pwInput) {
+        pwToggle.addEventListener('click', () => {
+            const isPassword = pwInput.type === 'password';
+            pwInput.type = isPassword ? 'text' : 'password';
+            const icon = pwToggle.querySelector('i');
+            icon.className = isPassword ? 'fas fa-eye-slash' : 'fas fa-eye';
+            pwToggle.title = isPassword ? 'Hide password' : 'Show password';
+        });
+    }
+});
+
+/* ============================================
+   Password strength meter
+   ============================================ */
+const pwFill  = document.getElementById('pwStrengthFill');
+const pwLabel = document.getElementById('pwStrengthLabel');
+const pwInput = document.getElementById('passwordInput');
+
+function scorePassword(pw) {
+    if (!pw) return 0;
+    let score = 0;
+    if (pw.length >= 6)   score++;
+    if (pw.length >= 10)  score++;
+    if (pw.length >= 14)  score++;
+    if (/[a-z]/.test(pw)) score++;
+    if (/[A-Z]/.test(pw)) score++;
+    if (/[0-9]/.test(pw)) score++;
+    if (/[^A-Za-z0-9]/.test(pw)) score++;
+    return score;
+}
+
+if (pwInput) {
+    pwInput.addEventListener('input', () => {
+        const pw = pwInput.value;
+        const score = scorePassword(pw);
+
+        pwFill.classList.remove('is-weak','is-medium','is-strong');
+        pwLabel.classList.remove('is-weak','is-medium','is-strong');
+
+        if (!pw) {
+            pwFill.style.width = '0%';
+            pwLabel.textContent = 'Use a strong password';
+            return;
+        }
+
+        if (score <= 2) {
+            pwFill.classList.add('is-weak');
+            pwLabel.classList.add('is-weak');
+            pwLabel.textContent = 'Weak password';
+        } else if (score <= 4) {
+            pwFill.classList.add('is-medium');
+            pwLabel.classList.add('is-medium');
+            pwLabel.textContent = 'Medium strength';
+        } else {
+            pwFill.classList.add('is-strong');
+            pwLabel.classList.add('is-strong');
+            pwLabel.textContent = 'Strong password';
+        }
+    });
+}
+
+/* ============================================
+   Password confirmation match
+   ============================================ */
+const pwConfirm = document.getElementById('passwordConfirm');
+const pwMatchHint = document.getElementById('pwMatchHint');
+
+if (pwConfirm && pwInput) {
+    pwConfirm.addEventListener('input', () => {
+        if (!pwConfirm.value) {
+            pwMatchHint.style.color = 'var(--text-muted)';
+            pwMatchHint.textContent = 'Must match the password above';
+            return;
+        }
+        if (pwConfirm.value === pwInput.value) {
+            pwMatchHint.style.color = 'var(--success)';
+            pwMatchHint.textContent = 'Passwords match';
+        } else {
+            pwMatchHint.style.color = 'var(--danger)';
+            pwMatchHint.textContent = 'Passwords do not match';
+        }
+    });
+}
+
+/* ============================================
+   Role preview
+   ============================================ */
+const roleSelect = document.getElementById('roleSelect');
+const rolePreview = document.getElementById('rolePreview');
+
+if (roleSelect && rolePreview) {
+    roleSelect.addEventListener('change', () => {
+        if (roleSelect.value === 'admin') {
+            rolePreview.classList.add('is-admin');
+            rolePreview.querySelector('.preview-icon').innerHTML = '<i class="fas fa-shield-halved"></i>';
+            rolePreview.querySelector('.preview-text').innerHTML = '<strong>Administrator</strong> — full access to all servers, users, and panel settings.';
+        } else {
+            rolePreview.classList.remove('is-admin');
+            rolePreview.querySelector('.preview-icon').innerHTML = '<i class="fas fa-user"></i>';
+            rolePreview.querySelector('.preview-text').innerHTML = '<strong>Regular user</strong> — can create and manage their own servers.';
+        }
+    });
+}
+
+/* ============================================
+   Submit
+   ============================================ */
+document.getElementById('createForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const btn = document.getElementById('submitBtn');
+    const pw  = pwInput.value;
+    const pwc = pwConfirm.value;
+
+    if (pw.length < 6) {
+        showToast('Password must be at least 6 characters', 'warning');
+        return;
+    }
+    if (pw !== pwc) {
+        showToast('Passwords do not match', 'warning');
+        pwConfirm.focus();
+        return;
+    }
+
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating…';
+
+    const form = e.target;
+    const data = Object.fromEntries(new FormData(form));
+    // Remove confirmation field before sending
+    delete data.password_confirm;
+
+    try {
+        const res = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        const result = await res.json().catch(() => ({}));
+
+        if (result.success) {
+            showToast(result.message || 'User created successfully', 'success');
+            setTimeout(() => { window.location.href = '/admin/users'; }, 1200);
+        } else {
+            showToast(result.error || 'Failed to create user', 'error');
+            btn.disabled = false;
+            btn.classList.remove('btn-loading');
+            btn.innerHTML = '<i class="fas fa-user-plus"></i> Create User';
+        }
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-user-plus"></i> Create User';
+    }
+});
+</script>
+
+<%- include('../partials/admin-footer') %>

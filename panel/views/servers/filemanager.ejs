@@ -1,0 +1,1409 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   FILE MANAGER — matches Black & White theme
+   ================================================ */
+
+.files-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.files-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.files-header-left { min-width: 0; }
+.files-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.files-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.files-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.files-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+/* ---------- Sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Bulk actions bar ---------- */
+.bulk-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 14px;
+    background: var(--info-bg);
+    border: 1px solid var(--info-border);
+    border-radius: var(--radius-sm);
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+    animation: fadeIn 0.15s ease;
+}
+.bulk-bar.is-visible { display: flex; }
+.bulk-bar-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--info);
+}
+.bulk-bar-text i { font-size: 12px; }
+.bulk-bar-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.bulk-bar-actions .admin-btn {
+    padding: 5px 10px;
+    font-size: 11px;
+}
+
+/* ---------- Files card ---------- */
+.files-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+/* ---------- Path bar ---------- */
+.files-path-bar {
+    padding: 10px 14px;
+    background: var(--bg-dark);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.files-path-bar .path-home-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+    font-size: 11px;
+}
+.files-path-bar .path-home-btn:hover {
+    border-color: var(--border-hover);
+    color: var(--text-white);
+    background: var(--bg-card-hover);
+}
+.files-path-bar .path-sep {
+    color: var(--text-muted);
+    font-size: 11px;
+    opacity: 0.5;
+}
+.files-path-bar .path-link {
+    font-size: 12px;
+    color: var(--text-secondary);
+    text-decoration: none;
+    padding: 2px 4px;
+    border-radius: 4px;
+    transition: all var(--transition-fast);
+}
+.files-path-bar .path-link:hover {
+    color: var(--text-white);
+    background: rgba(255,255,255,0.06);
+}
+.files-path-bar .path-spacer { flex: 1; }
+.files-path-bar .path-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.files-path-bar .path-actions .admin-btn {
+    padding: 5px 10px;
+    font-size: 11px;
+}
+
+/* ---------- File list ---------- */
+.files-list {
+    padding: 6px;
+    min-height: 300px;
+}
+
+.file-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    transition: background var(--transition-fast);
+    border: 1px solid transparent;
+}
+.file-row:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-light);
+}
+
+.file-checkbox {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: var(--text-white);
+    flex-shrink: 0;
+}
+
+.file-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+    text-decoration: none;
+    color: inherit;
+}
+
+.file-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 14px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border-light);
+    color: var(--text-secondary);
+}
+.file-icon.is-folder { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.file-icon.is-jar    { background: var(--danger-bg);  border-color: var(--danger-border);  color: var(--danger); }
+.file-icon.is-config { background: var(--info-bg);    border-color: var(--info-border);    color: var(--info); }
+.file-icon.is-json   { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.file-icon.is-log    { background: rgba(255,255,255,0.05); border-color: var(--border-light); color: var(--text-muted); }
+.file-icon.is-archive{ background: rgba(255,255,255,0.05); border-color: var(--border-light); color: var(--text-secondary); }
+.file-icon.is-image  { background: rgba(255,255,255,0.05); border-color: var(--border-light); color: var(--text-secondary); }
+
+.file-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.file-name.is-dir {
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+.file-meta {
+    display: flex;
+    gap: 20px;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    flex-shrink: 0;
+}
+.file-meta > span { white-space: nowrap; }
+
+.file-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.file-action-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 11px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+}
+.file-action-btn:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    color: var(--text-white);
+}
+.file-action-btn.is-success {
+    border-color: var(--success-border);
+    color: var(--success);
+}
+.file-action-btn.is-success:hover {
+    background: var(--success-bg);
+    border-color: var(--success);
+}
+.file-action-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+}
+.file-action-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+/* ---------- Parent row ---------- */
+.file-row.is-parent { opacity: 0.85; }
+.file-row.is-parent:hover { opacity: 1; }
+
+/* ---------- Empty state ---------- */
+.files-empty {
+    padding: 60px 20px;
+    text-align: center;
+    color: var(--text-muted);
+}
+.files-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    opacity: 0.5;
+}
+.files-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+}
+.files-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    max-width: 320px;
+    margin: 0 auto;
+    line-height: 1.5;
+}
+
+/* ---------- Upload dropzone (used in modal) ---------- */
+.upload-dropzone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius-sm);
+    padding: 32px 20px;
+    text-align: center;
+    background: var(--bg-dark);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    min-height: 130px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.upload-dropzone:hover,
+.upload-dropzone.is-dragover {
+    border-color: var(--text-white);
+    background: var(--bg-card-hover);
+}
+.upload-dropzone .dz-icon {
+    font-size: 28px;
+    color: var(--text-muted);
+    opacity: 0.5;
+    margin-bottom: 4px;
+}
+.upload-dropzone .dz-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.upload-dropzone .dz-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+/* ---------- Upload progress ---------- */
+.upload-progress-wrap {
+    margin-top: 14px;
+}
+.upload-progress-bar {
+    height: 8px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 4px;
+    overflow: hidden;
+}
+.upload-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--primary), #7ab5ff);
+    border-radius: 4px;
+    transition: width 0.2s ease;
+}
+.upload-status {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 8px;
+    text-align: center;
+    word-break: break-all;
+}
+.upload-percent {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-white);
+    text-align: center;
+    margin-top: 4px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .files-page { padding: 14px; }
+    .files-title { font-size: 20px; }
+    .files-path-bar { flex-direction: column; align-items: stretch; }
+    .files-path-bar .path-actions { width: 100%; }
+    .files-path-bar .path-actions .admin-btn { flex: 1; justify-content: center; }
+    .file-row { flex-wrap: wrap; }
+    .file-meta {
+        order: 3;
+        width: 100%;
+        margin-left: 46px;
+        padding-top: 4px;
+        gap: 12px;
+        font-size: 10px;
+    }
+    .file-actions {
+        order: 2;
+        margin-left: auto;
+    }
+}
+@media (max-width: 480px) {
+    .file-meta { display: none; }
+    .file-action-btn { width: 28px; height: 28px; }
+}
+</style>
+
+<%
+  /* Safe defaults */
+  const _files = Array.isArray(files) ? files : [];
+  const _currentPath = currentPath || '/';
+  const pathParts = _currentPath.split('/').filter(Boolean);
+
+  /* Group + sort: folders first, then files, each alphabetically */
+  const _folders = _files.filter(f => f.isDirectory).sort((a, b) => a.name.localeCompare(b.name));
+  const _regularFiles = _files.filter(f => !f.isDirectory).sort((a, b) => a.name.localeCompare(b.name));
+  const _sorted = [..._folders, ..._regularFiles];
+
+  /* Helper to detect archive */
+  function isArchiveName(name) {
+    const lower = String(name || '').toLowerCase();
+    return /\.(zip|tar|gz|tgz|rar|7z)$/.test(lower) || lower.endsWith('.tar.gz');
+  }
+
+  /* Helper to get icon class */
+  function iconMetaFor(name) {
+    const ext = String(name || '').split('.').pop().toLowerCase();
+    if (ext === 'jar') return { cls: 'is-jar', icon: 'fa-file-code' };
+    if (['yml','yaml','toml','conf','cfg','properties'].includes(ext)) return { cls: 'is-config', icon: 'fa-file-code' };
+    if (ext === 'json') return { cls: 'is-json', icon: 'fa-file-code' };
+    if (['log','txt'].includes(ext)) return { cls: 'is-log', icon: 'fa-file-alt' };
+    if (['zip','rar','tar','gz','tgz','7z'].includes(ext)) return { cls: 'is-archive', icon: 'fa-file-archive' };
+    if (['png','jpg','jpeg','gif','webp','svg'].includes(ext)) return { cls: 'is-image', icon: 'fa-file-image' };
+    return { cls: '', icon: 'fa-file' };
+  }
+%>
+
+<div class="files-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="files-header">
+        <div class="files-header-left">
+            <h1 class="files-title">
+                <i class="fas fa-folder-open"></i>
+                File Manager
+            </h1>
+            <p class="files-subtitle">
+                <span>Browsing files for</span>
+                <span class="server-name"><%= server.name %></span>
+            </p>
+        </div>
+    </div>
+
+   
+    <!-- ========== BULK ACTIONS BAR ========== -->
+    <div id="bulkActionsBar" class="bulk-bar">
+        <span class="bulk-bar-text">
+            <i class="fas fa-check-circle"></i>
+            <span id="selectedCount">0</span> selected
+        </span>
+        <div class="bulk-bar-actions">
+            <button type="button" class="admin-btn" onclick="downloadSelected()" title="Download selected">
+                <i class="fas fa-download"></i> Download
+            </button>
+            <button type="button" class="admin-btn" onclick="zipSelected()" title="Zip selected">
+                <i class="fas fa-compress"></i> Zip
+            </button>
+            <button type="button" class="admin-btn is-danger" onclick="deleteSelected()" title="Delete selected">
+                <i class="fas fa-trash"></i> Delete
+            </button>
+            <button type="button" class="admin-btn" onclick="clearSelection()" title="Clear selection">
+                <i class="fas fa-times"></i> Clear
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== FILES CARD ========== -->
+    <div class="files-card">
+
+        <!-- Path bar -->
+        <div class="files-path-bar">
+            <a href="/servers/<%= server.id %>/files" class="path-home-btn" title="Root">
+                <i class="fas fa-home"></i>
+            </a>
+            <% if (pathParts.length === 0) { %>
+                <span class="path-sep">/</span>
+            <% } else {
+                let buildUp = '';
+                pathParts.forEach(function(p, i) {
+                    buildUp += '/' + p;
+            %>
+                <span class="path-sep">/</span>
+                <a href="/servers/<%= server.id %>/files?path=<%= encodeURIComponent(buildUp) %>" class="path-link"><%= p %></a>
+            <% }); } %>
+
+            <div class="path-spacer"></div>
+
+            <div class="path-actions">
+                <button type="button" class="admin-btn" onclick="showUpload()" title="Upload">
+                    <i class="fas fa-upload"></i> Upload
+                </button>
+                <button type="button" class="admin-btn" onclick="showPullFile()" title="Pull File from URL">
+                    <i class="fas fa-arrow-down"></i> Pull File
+                </button>
+                <button type="button" class="admin-btn" onclick="showNewFile()" title="New File">
+                    <i class="fas fa-file-plus"></i> File
+                </button>
+                <button type="button" class="admin-btn" onclick="showNewFolder()" title="New Folder">
+                    <i class="fas fa-folder-plus"></i> Folder
+                </button>
+                <button type="button" class="admin-btn" onclick="toggleSelectAll()" id="selectAllBtn" title="Select all">
+                    <i class="fas fa-check-square"></i> Select All
+                </button>
+            </div>
+        </div>
+
+        <!-- File list -->
+        <div class="files-list">
+
+            <!-- Parent row -->
+            <% if (_currentPath && _currentPath !== '/') { %>
+                <div class="file-row is-parent">
+                    <div style="width:16px;flex-shrink:0;"></div>
+                    <a href="/servers/<%= server.id %>/files?path=<%= encodeURIComponent(_currentPath.split('/').slice(0, -1).join('/') || '/') %>" class="file-link">
+                        <div class="file-icon is-folder"><i class="fas fa-arrow-left"></i></div>
+                        <div class="file-name is-dir">..</div>
+                    </a>
+                    <div class="file-meta"></div>
+                    <div class="file-actions"></div>
+                </div>
+            <% } %>
+
+            <!-- File rows -->
+            <% _sorted.forEach(function(f) {
+                const iconMeta = iconMetaFor(f.name);
+                const archive = isArchiveName(f.name);
+            %>
+                <div class="file-row" data-path="<%= f.path %>" data-name="<%= f.name %>" data-is-dir="<%= f.isDirectory %>">
+                    <input type="checkbox" class="file-checkbox" onchange="updateBulkActions()">
+
+                    <% if (f.isDirectory) { %>
+                        <a href="/servers/<%= server.id %>/files?path=<%= encodeURIComponent(f.path) %>" class="file-link">
+                            <div class="file-icon is-folder"><i class="fas fa-folder"></i></div>
+                            <div class="file-name is-dir"><%= f.name %></div>
+                        </a>
+                    <% } else { %>
+                        <div class="file-link">
+                            <div class="file-icon <%= iconMeta.cls %>"><i class="fas <%= iconMeta.icon %>"></i></div>
+                            <div class="file-name"><%= f.name %></div>
+                        </div>
+                    <% } %>
+
+                    <div class="file-meta">
+                        <span><%= f.size || '—' %></span>
+                        <span><%= f.modified || '—' %></span>
+                    </div>
+
+                    <div class="file-actions">
+                        <% if (!f.isDirectory) { %>
+                            <a href="/servers/<%= server.id %>/files/view?path=<%= encodeURIComponent(f.path) %>" class="file-action-btn" title="View/Edit">
+                                <i class="fas fa-eye"></i>
+                            </a>
+                            <a href="/servers/<%= server.id %>/files/download?path=<%= encodeURIComponent(f.path) %>" class="file-action-btn" title="Download">
+                                <i class="fas fa-download"></i>
+                            </a>
+                            <% if (archive) { %>
+                                <button type="button" class="file-action-btn is-success"
+                                        onclick="extractArchive('<%= f.path.replace(/'/g, "\\'") %>','<%= f.name.replace(/'/g, "\\'") %>')"
+                                        title="Extract">
+                                    <i class="fas fa-box-open"></i>
+                                </button>
+                            <% } %>
+                        <% } %>
+                        <button type="button" class="file-action-btn"
+                                onclick="renameFile('<%= f.path.replace(/'/g, "\\'") %>','<%= f.name.replace(/'/g, "\\'") %>')"
+                                title="Rename">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button type="button" class="file-action-btn is-danger"
+                                onclick="deleteFile('<%= f.path.replace(/'/g, "\\'") %>','<%= f.name.replace(/'/g, "\\'") %>')"
+                                title="Delete">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+            <% }); %>
+
+            <!-- Empty state -->
+            <% if (_sorted.length === 0) { %>
+                <div class="files-empty">
+                    <div class="empty-icon"><i class="fas fa-folder-open"></i></div>
+                    <div class="empty-title">This folder is empty</div>
+                    <div class="empty-desc">Upload files or create a new folder to get started.</div>
+                </div>
+            <% } %>
+
+        </div>
+    </div>
+</div>
+
+<!-- Hidden file input for upload -->
+<input type="file" id="fileInput" name="file" style="display:none;" onchange="handleFileUpload(event)">
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+    const CURRENT_PATH = String('<%= _currentPath %>');
+
+    /* ================================================
+       Live file-operation progress (extract/delete)
+       ================================================ */
+    let activeOp = null; // { opId, modal }
+
+    function genOpId() {
+        return 'op-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    }
+
+    function openOpProgress(title, message) {
+        const modal = Modal.progress({ title, message });
+        return modal;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (typeof socket === 'undefined' || !socket) return;
+        // Join only when already connected; the 'connect' handler below covers
+        // the still-connecting case. Emitting both ways double joins the room
+        // and starts duplicate server-side streams.
+        if (socket.connected) {
+            socket.emit('join-server', SERVER_ID);
+        }
+        socket.on('file-op-progress', (p) => {
+            if (!activeOp || !p || p.opId !== activeOp.opId) return;
+            activeOp.modal.update(p);
+        });
+        // Re-join the room after a socket reconnect, otherwise live progress stops arriving
+        if (!socket.__fmReconnectBound) {
+            socket.__fmReconnectBound = true;
+            socket.on('connect', () => {
+                try { socket.emit('join-server', SERVER_ID); } catch (e) {}
+            });
+        }
+    });
+
+    /* ================================================
+       Toast wrapper — normalizes invalid types
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Selection state
+       ================================================ */
+    let selectedFiles = new Map(); // path -> { path, name, isDir }
+
+    window.updateBulkActions = function () {
+        selectedFiles.clear();
+        document.querySelectorAll('.file-checkbox:checked').forEach(cb => {
+            const item = cb.closest('.file-row');
+            if (item) {
+                selectedFiles.set(item.dataset.path, {
+                    path: item.dataset.path,
+                    name: item.dataset.name,
+                    isDir: item.dataset.isDir === 'true'
+                });
+            }
+        });
+
+        const bulkBar = document.getElementById('bulkActionsBar');
+        const count = selectedFiles.size;
+        const countEl = document.getElementById('selectedCount');
+        if (countEl) countEl.textContent = count;
+
+        if (bulkBar) {
+            bulkBar.classList.toggle('is-visible', count > 0);
+        }
+    };
+
+    window.toggleSelectAll = function () {
+        const allCheckboxes = document.querySelectorAll('.file-checkbox');
+        const allChecked = Array.from(allCheckboxes).every(cb => cb.checked);
+        allCheckboxes.forEach(cb => { cb.checked = !allChecked; });
+        window.updateBulkActions();
+    };
+
+    window.clearSelection = function () {
+        document.querySelectorAll('.file-checkbox').forEach(cb => { cb.checked = false; });
+        window.updateBulkActions();
+    };
+
+    function getSelectedArray() {
+        return Array.from(selectedFiles.values());
+    }
+
+    /* ================================================
+       Bulk download
+       ================================================ */
+    window.downloadSelected = function () {
+        const selected = getSelectedArray();
+        if (selected.length === 0) { safeToast('No files selected', 'warning'); return; }
+
+        if (selected.length === 1) {
+            // Single file: download directly
+            window.location.href = `/servers/${SERVER_ID}/files/download?path=${encodeURIComponent(selected[0].path)}`;
+        } else {
+            // Multiple files: zip then download
+            window.zipAndDownloadSelected();
+        }
+    };
+
+    /* ================================================
+       Bulk zip and download
+       ================================================ */
+    window.zipAndDownloadSelected = async function () {
+        const selected = getSelectedArray();
+        if (selected.length === 0) { safeToast('No files selected', 'warning'); return; }
+
+        const loading = Modal.showLoading('Creating zip file…', 'Processing selected items');
+
+        try {
+            const zipName = `archive_${Date.now()}.zip`;
+            const response = await fetch(`/servers/${SERVER_ID}/files/bulk-zip`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    paths: selected.map(f => f.path),
+                    zipName: zipName,
+                    currentDir: CURRENT_PATH
+                })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success && result.result && result.result.zipPath) {
+                // Download the zip file
+                safeToast('Zip created, downloading…', 'info');
+                loading.close();
+                
+                // Trigger download of the created zip
+                const downloadPath = result.result.zipPath;
+                window.location.href = `/servers/${SERVER_ID}/files/download?path=${encodeURIComponent(downloadPath)}`;
+                
+                // Clear selection after download starts
+                setTimeout(() => {
+                    window.clearSelection();
+                }, 1000);
+            } else {
+                safeToast(result.error || 'Failed to create zip', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+    /* ================================================
+       Bulk zip
+       ================================================ */
+    window.zipSelected = async function () {
+        const selected = getSelectedArray();
+        if (selected.length === 0) { safeToast('No files selected', 'warning'); return; }
+
+        const loading = Modal.showLoading('Creating zip file…', 'Processing selected items');
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/bulk-zip`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    paths: selected.map(f => f.path),
+                    zipName: `archive_${Date.now()}.zip`,
+                    currentDir: CURRENT_PATH
+                })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                safeToast('Zip created successfully', 'success');
+                window.clearSelection();
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                safeToast(result.error || 'Failed to create zip', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+    /* ================================================
+       Bulk delete
+       ================================================ */
+    window.deleteSelected = async function () {
+        const selected = getSelectedArray();
+        if (selected.length === 0) { safeToast('No files selected', 'warning'); return; }
+
+        const confirmed = await Modal.confirm(
+            `Delete ${selected.length} selected item${selected.length > 1 ? 's' : ''}? This cannot be undone.`,
+            {
+                title: 'Delete Selected',
+                confirmText: 'Delete All',
+                cancelText: 'Cancel',
+                isDangerous: true
+            }
+        );
+        if (!confirmed) return;
+
+        const opId = genOpId();
+        const modal = openOpProgress('Deleting Files', `Deleting ${selected.length} item${selected.length > 1 ? 's' : ''}…`);
+        activeOp = { opId, modal };
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/delete-bulk`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ paths: selected.map(f => f.path), opId })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                activeOp = null;
+                modal.update({ percent: 100, total: 1, message: 'Deleted successfully' });
+                safeToast('Files deleted successfully', 'success');
+                window.clearSelection();
+                setTimeout(() => window.location.reload(), 600);
+            } else {
+                activeOp = null;
+                modal.close();
+                safeToast(result.error || 'Failed to delete', 'error');
+            }
+        } catch (err) {
+            activeOp = null;
+            modal.close();
+            safeToast('Error: ' + err.message, 'error');
+        }
+    };
+
+    /* ================================================
+       Upload modal
+       ================================================ */
+    window.showUpload = function () {
+        Modal.custom({
+            title: 'Upload File',
+            icon: 'fas fa-upload',
+            iconColor: 'info',
+            message: 'Select a file to upload (max 5 GB)',
+            content: `
+                <div id="dropzoneArea" class="upload-dropzone">
+                    <i class="fas fa-cloud-upload-alt dz-icon"></i>
+                    <div class="dz-title">Drop files here or click to browse</div>
+                    <div class="dz-sub">Max 5 GB per file</div>
+                </div>
+                <div id="uploadProgress" class="upload-progress-wrap" style="display:none;">
+                    <div class="upload-progress-bar">
+                        <div class="upload-progress-fill" id="uploadProgressBar"></div>
+                    </div>
+                    <div class="upload-status" id="uploadStatus">Preparing…</div>
+                    <div class="upload-percent" id="uploadPercent">0%</div>
+                </div>
+            `,
+            buttons: [
+                { text: 'Cancel', color: 'secondary' },
+                { text: 'Browse Files', color: 'primary', icon: 'fas fa-folder-open', callback: () => {
+                    const fi = document.getElementById('fileInput');
+                    if (fi) fi.click();
+                    return false; // Keep modal open to show live upload progress
+                }}
+            ]
+        });
+
+        // Attach drag/drop handlers after modal renders
+        setTimeout(() => {
+            const dz = document.getElementById('dropzoneArea');
+            const fi = document.getElementById('fileInput');
+            if (!dz || !fi) return;
+
+            ['dragenter', 'dragover'].forEach(ev => {
+                dz.addEventListener(ev, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dz.classList.add('is-dragover');
+                });
+            });
+            ['dragleave', 'drop'].forEach(ev => {
+                dz.addEventListener(ev, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dz.classList.remove('is-dragover');
+                });
+            });
+            dz.addEventListener('drop', e => {
+                const files = e.dataTransfer && e.dataTransfer.files;
+                if (files && files.length) {
+                    fi.files = files;
+                    window.handleFileUpload({ target: { files } });
+                }
+            });
+            dz.addEventListener('click', () => fi.click());
+        }, 100);
+    };
+
+    /* ================================================
+       Pull File modal
+       ================================================ */
+    window.showPullFile = function () {
+        Modal.custom({
+            title: 'Pull File from URL',
+            icon: 'fas fa-arrow-down',
+            iconColor: 'info',
+            message: 'Download a file from a URL directly to your server',
+            content: `
+                <div class="pull-file-form">
+                    <div class="form-group">
+                        <label for="pullFileUrl">URL</label>
+                        <div style="display: flex; gap: 8px; align-items: flex-start;">
+                            <input type="text" id="pullFileUrl" class="form-control" placeholder="https://example.com/file.jar" autofocus style="flex: 1;">
+                            <button type="button" class="admin-btn" id="verifyUrlBtn" style="margin-top: 0; white-space: nowrap; padding: 8px 12px;">
+                                <i class="fas fa-check-circle"></i> Verify & Detect
+                            </button>
+                        </div>
+                        <small id="urlStatus" style="color: #999; margin-top: 4px; display: block;"></small>
+                    </div>
+                    <div class="form-group">
+                        <label for="pullFileDirectory">Directory</label>
+                        <input type="text" id="pullFileDirectory" class="form-control" placeholder="/" value="/">
+                    </div>
+                    <div class="form-group">
+                        <label for="pullFileName">File Name (optional - auto-detected below)</label>
+                        <input type="text" id="pullFileName" class="form-control" placeholder="file.jar">
+                    </div>
+                </div>
+            `,
+            buttons: [
+                { text: 'Cancel', color: 'secondary' },
+                { text: 'Download', color: 'success', icon: 'fas fa-download', callback: () => {
+                    const url = document.getElementById('pullFileUrl').value.trim();
+                    const dir = document.getElementById('pullFileDirectory').value.trim() || '/';
+                    const name = document.getElementById('pullFileName').value.trim();
+                    
+                    if (!url) {
+                        safeToast('URL is required', 'error');
+                        return false; // Keep modal open
+                    }
+                    
+                    window.executePullFile(url, dir, name);
+                    return true; // Close modal
+                }}
+            ]
+        });
+        
+        // Attach verify button handler after modal renders
+        setTimeout(() => {
+            const verifyBtn = document.getElementById('verifyUrlBtn');
+            if (verifyBtn) {
+                verifyBtn.addEventListener('click', window.verifyUrlAndDetectFilename);
+            }
+        }, 100);
+    };
+
+    window.verifyUrlAndDetectFilename = async function () {
+        const urlInput = document.getElementById('pullFileUrl');
+        const filenameInput = document.getElementById('pullFileName');
+        const statusDisplay = document.getElementById('urlStatus');
+        const verifyBtn = document.getElementById('verifyUrlBtn');
+        
+        const url = urlInput.value.trim();
+        if (!url) {
+            statusDisplay.textContent = '❌ Please enter a URL first';
+            statusDisplay.style.color = '#dc3545';
+            return;
+        }
+        
+        verifyBtn.disabled = true;
+        verifyBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Checking…';
+        statusDisplay.textContent = 'Verifying URL…';
+        statusDisplay.style.color = '#999';
+        
+        try {
+            // Validate URL format
+            new URL(url);
+            
+            // Try to get filename from Content-Disposition header
+            const response = await fetch(url, { method: 'HEAD', mode: 'no-cors' });
+            
+            let filename = null;
+            
+            // Try Content-Disposition header
+            const contentDisposition = response.headers.get('content-disposition');
+            if (contentDisposition) {
+                const match = contentDisposition.match(/filename[^;=\n]*=(["\']?)([^"\';]*)\1/);
+                if (match) filename = match[2];
+            }
+            
+            // Fallback: extract from URL pathname
+            if (!filename) {
+                const urlPath = new URL(url).pathname;
+                filename = urlPath.split('/').pop() || null;
+            }
+            
+            // Fallback: if still no filename, use timestamp
+            if (!filename || filename.length === 0) {
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '');
+                filename = `file-${timestamp}`;
+            }
+            
+            // Sanitize filename
+            filename = filename.replace(/[<>:"|?*]/g, '_');
+            
+            filenameInput.value = filename;
+            statusDisplay.textContent = `✅ URL verified • File: ${filename}`;
+            statusDisplay.style.color = '#28a745';
+            
+        } catch (err) {
+            statusDisplay.textContent = `❌ Invalid URL or inaccessible: ${err.message}`;
+            statusDisplay.style.color = '#dc3545';
+        } finally {
+            verifyBtn.disabled = false;
+            verifyBtn.innerHTML = '<i class="fas fa-check-circle"></i> Verify & Detect';
+        }
+    };
+
+    window.executePullFile = async function (url, directory, filename) {
+        const opId = genOpId();
+        // Static line names the file; the live status line under the bar carries
+        // percent/bytes, so the two never look like a stuck "Connecting…" state.
+        let displayName = filename || '';
+        if (!displayName) {
+            try { displayName = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || ''); } catch (e) {}
+        }
+        if (!displayName) displayName = 'file';
+        const modal = openOpProgress('Downloading File', `${displayName} → ${directory === '/' ? 'server root' : directory}`);
+        activeOp = { opId, modal };
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/pull`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    url: url,
+                    path: directory,
+                    filename: filename || '',
+                    opId: opId
+                })
+            });
+            
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                activeOp = null;
+                modal.update({ percent: 100, total: 1, message: 'Download complete!' });
+                safeToast(`File downloaded: ${result.result.filename}`, 'success');
+                setTimeout(() => window.location.reload(), 600);
+            } else {
+                activeOp = null;
+                modal.close();
+                safeToast(result.error || 'Failed to download file', 'error');
+            }
+        } catch (err) {
+            activeOp = null;
+            modal.close();
+            safeToast('Error: ' + err.message, 'error');
+        }
+    };
+
+    /* ================================================
+       New file / folder modals
+       ================================================ */
+    window.showNewFile = function () {
+        Modal.prompt('Enter file name with extension:', '', {
+            title: 'Create New File',
+            placeholder: 'e.g. config.yml',
+            icon: 'fas fa-file-plus',
+            iconColor: 'info'
+        }).then(filename => {
+            if (filename) window.createFileWithName(filename);
+        });
+    };
+
+    window.showNewFolder = function () {
+        Modal.prompt('Enter folder name:', '', {
+            title: 'Create New Folder',
+            placeholder: 'e.g. plugins',
+            icon: 'fas fa-folder-plus',
+            iconColor: 'warning'
+        }).then(foldername => {
+            if (foldername) window.createFolderWithName(foldername);
+        });
+    };
+
+    /* ================================================
+       Upload handler
+       ================================================ */
+    window.handleFileUpload = async function (event) {
+        const file = event.target && event.target.files && event.target.files[0];
+        if (!file) return;
+
+        if (file.size > 5 * 1024 * 1024 * 1024) {
+            safeToast('File too large (max 5 GB)', 'warning');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('path', CURRENT_PATH);
+
+        const progressDiv = document.getElementById('uploadProgress');
+        const progressBar = document.getElementById('uploadProgressBar');
+        const statusDiv = document.getElementById('uploadStatus');
+        const percentDiv = document.getElementById('uploadPercent');
+        if (progressDiv) progressDiv.style.display = 'block';
+        if (progressBar) progressBar.style.width = '0%';
+        if (percentDiv) percentDiv.textContent = '0%';
+        if (statusDiv) statusDiv.textContent = `${file.name} — Starting upload…`;
+
+        // Use XMLHttpRequest for real progress
+        try {
+            await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', `/servers/${SERVER_ID}/files/upload`);
+
+                xhr.upload.addEventListener('progress', (e) => {
+                    if (progressBar && statusDiv) {
+                        if (e.lengthComputable) {
+                            const pct = Math.round((e.loaded / e.total) * 100);
+                            const mb = (n) => (n / 1048576).toFixed(1);
+                            progressBar.style.width = pct + '%';
+                            if (percentDiv) percentDiv.textContent = pct + '%';
+                            statusDiv.textContent = `${file.name} — ${mb(e.loaded)} MB / ${mb(e.total)} MB`;
+                        } else {
+                            statusDiv.textContent = `${file.name} — Uploading…`;
+                        }
+                    }
+                });
+
+                xhr.addEventListener('load', () => {
+                    try {
+                        const result = JSON.parse(xhr.responseText);
+                        if (xhr.status >= 200 && xhr.status < 300 && result.success) {
+                            resolve(result);
+                        } else {
+                            reject(new Error(result.error || 'Upload failed'));
+                        }
+                    } catch (e) {
+                        reject(new Error('Invalid response'));
+                    }
+                });
+
+                xhr.addEventListener('error', () => reject(new Error('Network error')));
+                xhr.addEventListener('abort', () => reject(new Error('Upload cancelled')));
+
+                xhr.send(formData);
+            });
+
+            if (progressBar) progressBar.style.width = '100%';
+            if (percentDiv) percentDiv.textContent = '100%';
+            if (statusDiv) statusDiv.textContent = 'Upload complete!';
+            safeToast('File uploaded successfully', 'success');
+            setTimeout(() => window.location.reload(), 1000);
+        } catch (err) {
+            safeToast('Upload error: ' + err.message, 'error');
+            if (progressDiv) progressDiv.style.display = 'none';
+        }
+    };
+
+    /* ================================================
+       Create file
+       ================================================ */
+    window.createFileWithName = async function (name) {
+        if (!name || !name.trim()) { safeToast('Please enter a file name', 'warning'); return; }
+        name = name.trim();
+        if (name.includes('/') || name.includes('\\')) {
+            safeToast('File name cannot contain path separators', 'warning');
+            return;
+        }
+
+        const loading = Modal.showLoading('Creating file…', 'Please wait');
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/create`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: CURRENT_PATH, filename: name })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                safeToast('File created successfully', 'success');
+                setTimeout(() => window.location.reload(), 500);
+            } else {
+                safeToast(result.error || 'Failed to create file', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+    /* ================================================
+       Create folder
+       ================================================ */
+    window.createFolderWithName = async function (name) {
+        if (!name || !name.trim()) { safeToast('Please enter a folder name', 'warning'); return; }
+        name = name.trim();
+        if (name.includes('/') || name.includes('\\') || name === '.' || name === '..') {
+            safeToast('Invalid folder name', 'warning');
+            return;
+        }
+
+        const loading = Modal.showLoading('Creating folder…', 'Please wait');
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/create-folder`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: CURRENT_PATH, foldername: name })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                safeToast('Folder created successfully', 'success');
+                setTimeout(() => window.location.reload(), 500);
+            } else {
+                safeToast(result.error || 'Failed to create folder', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+    /* ================================================
+       Extract archive
+       ================================================ */
+    window.extractArchive = async function (archivePath, archiveName) {
+        const confirmed = await Modal.confirm(
+            `Extract "${archiveName}"? Files will be extracted to the same folder.`,
+            {
+                title: 'Extract Archive',
+                confirmText: 'Extract',
+                cancelText: 'Cancel'
+            }
+        );
+        if (!confirmed) return;
+
+        const opId = genOpId();
+        const modal = openOpProgress('Extracting Archive', `Extracting "${archiveName}"…`);
+        activeOp = { opId, modal };
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/extract`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ archivePath, opId })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                activeOp = null;
+                modal.update({ percent: 100, total: 1, message: 'Extraction complete!' });
+                safeToast('Archive extracted successfully', 'success');
+                setTimeout(() => window.location.reload(), 600);
+            } else {
+                activeOp = null;
+                modal.close();
+                safeToast(result.error || 'Failed to extract archive', 'error');
+            }
+        } catch (err) {
+            activeOp = null;
+            modal.close();
+            safeToast('Error: ' + err.message, 'error');
+        }
+    };
+
+    /* ================================================
+       Delete file
+       ================================================ */
+    window.deleteFile = async function (path, name) {
+        const confirmed = await Modal.confirm(
+            `Delete "${name}"? This cannot be undone.`,
+            {
+                title: 'Delete File',
+                confirmText: 'Delete',
+                cancelText: 'Cancel',
+                isDangerous: true
+            }
+        );
+        if (!confirmed) return;
+
+        const opId = genOpId();
+        const modal = openOpProgress('Deleting', `Deleting "${name}"…`);
+        activeOp = { opId, modal };
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path, opId })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                activeOp = null;
+                modal.update({ percent: 100, total: 1, message: 'Deleted successfully' });
+                safeToast('Deleted successfully', 'success');
+                setTimeout(() => window.location.reload(), 600);
+            } else {
+                activeOp = null;
+                modal.close();
+                safeToast(result.error || 'Failed to delete', 'error');
+            }
+        } catch (err) {
+            activeOp = null;
+            modal.close();
+            safeToast('Error: ' + err.message, 'error');
+        }
+    };
+
+    /* ================================================
+       Rename file
+       ================================================ */
+    window.renameFile = async function (oldPath, oldName) {
+        const newName = await Modal.prompt(`Rename "${oldName}" to:`, oldName, {
+            title: 'Rename File',
+            placeholder: 'Enter new name…'
+        });
+        if (!newName || newName === oldName) return;
+
+        if (newName.includes('/') || newName.includes('\\')) {
+            safeToast('Name cannot contain path separators', 'warning');
+            return;
+        }
+
+        const loading = Modal.showLoading('Renaming…', 'Please wait');
+
+        try {
+            const response = await fetch(`/servers/${SERVER_ID}/files/rename`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ oldPath, newName })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (result.success) {
+                safeToast('Renamed successfully', 'success');
+                setTimeout(() => window.location.reload(), 500);
+            } else {
+                safeToast(result.error || 'Failed to rename', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

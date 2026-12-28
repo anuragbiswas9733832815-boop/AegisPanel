@@ -1,0 +1,745 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   WORLD MARKETPLACE — matches Black & White theme
+   ================================================ */
+
+.wmarket-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.wmarket-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.wmarket-header-left { min-width: 0; }
+.wmarket-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.wmarket-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.wmarket-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.wmarket-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+.wmarket-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Search & provider card ---------- */
+.wmarket-search-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    margin-bottom: 20px;
+}
+
+.wmarket-search-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+    display: block;
+}
+
+/* ---------- Provider tabs ---------- */
+.provider-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.provider-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    font-family: inherit;
+}
+.provider-tab:hover {
+    border-color: var(--border-hover);
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.provider-tab.is-active {
+    background: var(--text-white);
+    border-color: var(--text-white);
+    color: var(--bg-black);
+}
+.provider-tab i { font-size: 11px; }
+
+/* ---------- Search row ---------- */
+.wmarket-search-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.wmarket-search-field {
+    flex: 1;
+    min-width: 220px;
+    position: relative;
+}
+.wmarket-search-field .search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+.wmarket-search-field .admin-form-control {
+    padding-left: 34px;
+}
+
+/* ---------- Results meta ---------- */
+.wmarket-results-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+.wmarket-results-count {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+.wmarket-results-count strong {
+    color: var(--text-primary);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-weight: 700;
+}
+
+/* ---------- World grid ---------- */
+.wmarket-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+}
+
+/* ---------- World card ---------- */
+.wmarket-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: all var(--transition);
+    position: relative;
+}
+.wmarket-card:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+.wmarket-card-img {
+    width: 100%;
+    height: 160px;
+    background: var(--bg-dark);
+    position: relative;
+    overflow: hidden;
+    border-bottom: 1px solid var(--border-light);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.wmarket-card-img img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.wmarket-card-img .fallback-icon {
+    font-size: 48px;
+    color: var(--text-muted);
+    opacity: 0.3;
+}
+
+.wmarket-card-body {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+}
+
+.wmarket-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.wmarket-author {
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.wmarket-author i { font-size: 10px; opacity: 0.7; }
+
+.wmarket-desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 54px;
+}
+
+.wmarket-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-light);
+    margin-top: auto;
+}
+.wmarket-meta-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.wmarket-meta-item i { font-size: 10px; opacity: 0.8; }
+
+.wmarket-provider-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    margin-left: auto;
+    text-transform: capitalize;
+}
+
+.wmarket-install-btn {
+    margin: 0 16px 16px;
+    justify-content: center;
+    width: calc(100% - 32px);
+}
+
+/* ---------- Loading / empty / error ---------- */
+.wmarket-loading {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+.wmarket-loading .spinner-ring {
+    width: 32px;
+    height: 32px;
+    border: 3px solid var(--border);
+    border-top-color: var(--text-white);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 12px;
+}
+
+.wmarket-empty {
+    grid-column: 1 / -1;
+    padding: 60px 20px;
+    text-align: center;
+}
+.wmarket-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    opacity: 0.5;
+}
+.wmarket-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.wmarket-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    max-width: 400px;
+    margin: 0 auto;
+    line-height: 1.5;
+}
+
+.wmarket-error {
+    grid-column: 1 / -1;
+    padding: 40px 20px;
+    text-align: center;
+}
+.wmarket-error .err-icon {
+    font-size: 32px;
+    color: var(--danger);
+    opacity: 0.6;
+    display: block;
+    margin-bottom: 12px;
+}
+.wmarket-error .err-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+}
+.wmarket-error .err-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    max-width: 400px;
+    margin: 0 auto 16px;
+    line-height: 1.5;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .wmarket-page { padding: 14px; }
+    .wmarket-title { font-size: 20px; }
+    .wmarket-header { flex-direction: column; align-items: stretch; }
+    .wmarket-actions { width: 100%; }
+    .wmarket-actions .admin-btn { flex: 1; justify-content: center; }
+    .wmarket-search-row { flex-direction: column; }
+    .wmarket-search-field { min-width: 0; }
+    .wmarket-search-row .admin-btn { width: 100%; justify-content: center; }
+    .wmarket-grid { grid-template-columns: 1fr; }
+    .provider-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+    .provider-tabs::-webkit-scrollbar { display: none; }
+    .provider-tab { flex-shrink: 0; }
+}
+</style>
+
+<div class="wmarket-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="wmarket-header">
+        <div class="wmarket-header-left">
+            <h1 class="wmarket-title">
+                <i class="fas fa-store"></i>
+                World Marketplace
+            </h1>
+            <p class="wmarket-subtitle">
+                <span>Download worlds for</span>
+                <span class="server-name"><%= server.name %></span>
+            </p>
+        </div>
+        <div class="wmarket-actions">
+            <a href="/servers/<%= server.id %>/worlds" class="admin-btn" style="text-decoration:none;">
+                <i class="fas fa-arrow-left"></i> My Worlds
+            </a>
+        </div>
+    </div>
+
+    <!-- ========== SEARCH CARD ========== -->
+    <div class="wmarket-search-card">
+        <label class="wmarket-search-label">Select Provider</label>
+        <div class="provider-tabs" role="tablist">
+            <button type="button" class="provider-tab is-active" data-provider="curseforge">
+                <i class="fas fa-fire"></i> CurseForge
+            </button>
+            <button type="button" class="provider-tab" data-provider="planetminecraft">
+                <i class="fas fa-globe"></i> Planet Minecraft
+            </button>
+            <button type="button" class="provider-tab" data-provider="minecraftmaps">
+                <i class="fas fa-map"></i> MinecraftMaps
+            </button>
+            <button type="button" class="provider-tab" data-provider="modrinth">
+                <i class="fas fa-cube"></i> Modrinth
+            </button>
+            <button type="button" class="provider-tab" data-provider="9minecraft">
+                <i class="fas fa-bolt"></i> 9Minecraft
+            </button>
+        </div>
+
+        <div class="wmarket-search-row">
+            <div class="wmarket-search-field">
+                <i class="fas fa-search search-icon"></i>
+                <input type="text" id="worldSearch" class="admin-form-control"
+                       placeholder="Search worlds by name or keyword…"
+                       autocomplete="off" spellcheck="false">
+            </div>
+            <button type="button" class="admin-btn admin-btn-primary" onclick="searchWorlds()">
+                <i class="fas fa-search"></i> Search
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== RESULTS META ========== -->
+    <div class="wmarket-results-meta" id="resultsMeta" style="display:none;">
+        <div class="wmarket-results-count" id="resultsCount"></div>
+    </div>
+
+    <!-- ========== RESULTS GRID ========== -->
+    <div class="wmarket-grid" id="worldGrid">
+        <div class="wmarket-loading">
+            <div class="spinner-ring"></div>
+            Loading worlds…
+        </div>
+    </div>
+
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    /* ================================================
+       Config — CRITICAL: uses server.id, not serverId
+       ================================================ */
+    const SERVER_ID = String('<%= server.id %>');
+
+    let currentProvider = 'curseforge';
+    let lastSearchQuery = '';
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Escape helper
+       ================================================ */
+    function esc(s) {
+        if (s === null || s === undefined) return '';
+        return String(s).replace(/[&<>"']/g, m => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+    }
+
+    /* ================================================
+       Provider tabs
+       ================================================ */
+    document.querySelectorAll('.provider-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            const provider = tab.dataset.provider;
+            if (!provider || provider === currentProvider) return;
+
+            currentProvider = provider;
+            document.querySelectorAll('.provider-tab').forEach(t => t.classList.remove('is-active'));
+            tab.classList.add('is-active');
+            searchWorlds();
+        });
+    });
+
+    /* ================================================
+       Search
+       ================================================ */
+    window.searchWorlds = async function () {
+        const q = document.getElementById('worldSearch').value.trim();
+        lastSearchQuery = q;
+
+        const grid = document.getElementById('worldGrid');
+        grid.innerHTML = `
+            <div class="wmarket-loading">
+                <div class="spinner-ring"></div>
+                Searching ${esc(currentProvider)}…
+            </div>`;
+
+        document.getElementById('resultsMeta').style.display = 'none';
+
+        const url = `/servers/${encodeURIComponent(SERVER_ID)}/worlds/marketplace/api?provider=${encodeURIComponent(currentProvider)}&search=${encodeURIComponent(q)}`;
+
+        try {
+            const res = await fetch(url, {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            });
+
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+
+            const data = await res.json();
+            const worlds = Array.isArray(data && data.worlds) ? data.worlds : [];
+
+            if (!data || !data.success || worlds.length === 0) {
+                renderEmpty(q);
+                return;
+            }
+
+            renderWorlds(worlds, q);
+        } catch (err) {
+            console.error('[wmarket] search error:', err);
+            renderError(err.message);
+        }
+    };
+
+    /* ================================================
+       Render helpers
+       ================================================ */
+    function renderEmpty(q) {
+        const grid = document.getElementById('worldGrid');
+        grid.innerHTML = `
+            <div class="wmarket-empty">
+                <div class="empty-icon"><i class="fas fa-search"></i></div>
+                <div class="empty-title">No worlds found</div>
+                <div class="empty-desc">
+                    ${q
+                        ? `No results for "<strong>${esc(q)}</strong>" on ${esc(currentProvider)}. Try a different keyword or provider.`
+                        : `No worlds available from ${esc(currentProvider)} right now.`}
+                </div>
+            </div>`;
+        document.getElementById('resultsMeta').style.display = 'none';
+    }
+
+    function renderError(msg) {
+        const grid = document.getElementById('worldGrid');
+        grid.innerHTML = `
+            <div class="wmarket-error">
+                <i class="fas fa-exclamation-triangle err-icon"></i>
+                <div class="err-title">Could not fetch worlds</div>
+                <div class="err-desc">${esc(msg || 'Please try again in a moment.')}</div>
+                <button type="button" class="admin-btn" onclick="searchWorlds()">
+                    <i class="fas fa-redo"></i> Retry
+                </button>
+            </div>`;
+        document.getElementById('resultsMeta').style.display = 'none';
+    }
+
+    function renderWorlds(worlds, q) {
+        const grid = document.getElementById('worldGrid');
+        const meta = document.getElementById('resultsMeta');
+        const countEl = document.getElementById('resultsCount');
+
+        if (countEl) {
+            countEl.innerHTML = `Showing <strong>${worlds.length}</strong> result${worlds.length === 1 ? '' : 's'}` +
+                (q ? ` for "<strong>${esc(q)}</strong>"` : '') +
+                ` from <strong>${esc(currentProvider)}</strong>`;
+        }
+        if (meta) meta.style.display = 'flex';
+
+        grid.innerHTML = worlds.map(w => renderCard(w)).join('');
+
+        // Attach download handlers
+        grid.querySelectorAll('[data-world-id]').forEach(btn => {
+            btn.addEventListener('click', () => downloadWorld(btn));
+        });
+    }
+
+    function renderCard(w) {
+        const name = esc(w.name || 'Unknown World');
+        const author = esc(w.author || 'Unknown');
+        const description = esc(w.description || 'No description available');
+        const image = w.image ? esc(w.image) : '';
+        const downloads = typeof w.downloads === 'number'
+            ? w.downloads.toLocaleString()
+            : '—';
+        const provider = esc(w.provider || currentProvider);
+        const worldId = esc(String(w.id || ''));
+
+        const imgHtml = image
+            ? `<img src="${image}" alt="${name}" loading="lazy"
+                    onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+               <i class="fas fa-globe fallback-icon" style="display:none;"></i>`
+            : `<i class="fas fa-globe fallback-icon"></i>`;
+
+        return `
+            <div class="wmarket-card">
+                <div class="wmarket-card-img">${imgHtml}</div>
+                <div class="wmarket-card-body">
+                    <div class="wmarket-name" title="${name}">${name}</div>
+                    <div class="wmarket-author">
+                        <i class="fas fa-user"></i> by ${author}
+                    </div>
+                    <div class="wmarket-desc" title="${description}">${description}</div>
+                    <div class="wmarket-meta">
+                        <span class="wmarket-meta-item">
+                            <i class="fas fa-download"></i> ${downloads}
+                        </span>
+                        <span class="wmarket-provider-badge">${provider}</span>
+                    </div>
+                </div>
+                <button type="button"
+                        class="admin-btn admin-btn-primary wmarket-install-btn"
+                        data-world-id="${worldId}"
+                        data-world-name="${name}"
+                        data-provider="${provider}">
+                    <i class="fas fa-download"></i> Download & Install
+                </button>
+            </div>`;
+    }
+
+    /* ================================================
+       Download/Install handler - one-click direct install
+       ================================================ */
+    window.downloadWorld = async function (btn) {
+        const worldId = btn.dataset.worldId;
+        const worldName = btn.dataset.worldName;
+        const provider = btn.dataset.provider;
+
+        if (!worldId) {
+            safeToast('World ID missing — cannot download', 'warning');
+            return;
+        }
+
+        // Show confirmation dialog
+        const confirmed = await Modal.confirm(
+            `Install "${worldName}" world? It will be downloaded and extracted to your server.`,
+            { title: 'Install World', icon: 'fas fa-download', iconColor: 'info' }
+        );
+        
+        if (!confirmed) return;
+
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add('btn-loading');
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Installing…';
+
+        try {
+            const res = await fetch(`/servers/${encodeURIComponent(SERVER_ID)}/worlds/marketplace/install`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ worldId, worldName, provider })
+            });
+
+            const data = await res.json().catch(() => ({}));
+
+            if (data && data.success) {
+                safeToast(`${worldName} is being installed…`, 'success');
+                // Redirect to worlds page after brief delay
+                setTimeout(() => window.location.href = `/servers/${SERVER_ID}/worlds`, 1500);
+            } else {
+                safeToast((data && data.error) || 'Failed to install world', 'error');
+                btn.disabled = false;
+                btn.classList.remove('btn-loading');
+                btn.innerHTML = original;
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+            btn.disabled = false;
+            btn.classList.remove('btn-loading');
+            btn.innerHTML = original;
+        }
+    };
+
+    /* ================================================
+       Enter key on search
+       ================================================ */
+    const searchInput = document.getElementById('worldSearch');
+    if (searchInput) {
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                searchWorlds();
+            }
+        });
+    }
+
+    /* ================================================
+       Boot
+       ================================================ */
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', searchWorlds);
+    } else {
+        searchWorlds();
+    }
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

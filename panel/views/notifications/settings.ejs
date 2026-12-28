@@ -1,0 +1,59 @@
+<%- include('../partials/header') %>
+
+<div class="page-header">
+  <h1 class="page-title"><i class="fas fa-cog" style="color:var(--primary);margin-right:10px;"></i>Notification Settings</h1>
+  <p class="page-subtitle">Configure how you receive alerts</p>
+</div>
+
+<div class="card">
+  <div class="card-header"><h3>Preferences</h3></div>
+  <div class="card-body">
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <label class="form-check">
+        <input type="checkbox" <%= settings.email_notifications ? 'checked' : '' %>>
+        <span class="form-check-label"><strong>Email Notifications</strong><br><span class="text-muted" style="font-size:0.8rem;">Receive important updates via email</span></span>
+      </label>
+      <label class="form-check">
+        <input type="checkbox" <%= settings.push_notifications ? 'checked' : '' %>>
+        <span class="form-check-label"><strong>Push Notifications</strong><br><span class="text-muted" style="font-size:0.8rem;">Browser notifications when events occur</span></span>
+      </label>
+      <label class="form-check">
+        <input type="checkbox" <%= settings.security_notifications ? 'checked' : '' %>>
+        <span class="form-check-label"><strong>Security Alerts</strong><br><span class="text-muted" style="font-size:0.8rem;">Get notified about login attempts & security events</span></span>
+      </label>
+    </div>
+
+    <div class="form-group" style="margin-top:24px;">
+      <label class="form-label">Notification Frequency</label>
+      <select class="form-control" style="max-width:300px;">
+        <option value="immediate" <%= settings.notification_frequency==='immediate'?'selected':'' %>>Immediate</option>
+        <option value="hourly">Hourly digest</option>
+        <option value="daily">Daily digest</option>
+      </select>
+    </div>
+
+    <button class="btn btn-primary" onclick="showToast('Settings saved','success')"><i class="fas fa-save"></i> Save Settings</button>
+  </div>
+</div>
+
+<div class="card" style="margin-top:20px;">
+  <div class="card-header"><h3>Test Notifications</h3></div>
+  <div class="card-body">
+    <p class="text-secondary" style="font-size:0.88rem;margin-bottom:16px;">Send a test notification to verify your settings work.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+      <button class="btn btn-secondary btn-sm" onclick="sendTest('info')"><i class="fas fa-info-circle"></i> Info</button>
+      <button class="btn btn-success btn-sm" onclick="sendTest('success')"><i class="fas fa-check-circle"></i> Success</button>
+      <button class="btn btn-warning btn-sm" onclick="sendTest('warning')"><i class="fas fa-exclamation-triangle"></i> Warning</button>
+      <button class="btn btn-danger btn-sm" onclick="sendTest('error')"><i class="fas fa-times-circle"></i> Error</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function sendTest(type){
+  fetch('/notifications/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:type,title:'Test Notification',message:'This is a test notification from the panel.'})})
+    .then(r=>r.json()).then(d=>{if(d.success)showToast('Test notification sent',type);});
+}
+</script>
+
+<%- include('../partials/footer') %>

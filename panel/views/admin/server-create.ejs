@@ -1,0 +1,784 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+/* ================================================
+   CREATE SERVER — matches Black & White theme
+   ================================================ */
+
+.create-server-page { padding: 20px; max-width: 1280px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.create-server-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+}
+.create-server-back {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+.create-server-back:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    color: var(--text-white);
+}
+.create-server-back:active { transform: scale(0.96); }
+
+.create-server-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.create-server-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.create-server-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* ---------- Layout ---------- */
+.create-server-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 900px) {
+    .create-server-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section header ---------- */
+.create-server-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.create-server-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.create-server-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Field rows ---------- */
+.field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.field-row.cols-2      { grid-template-columns: 1fr 1fr; }
+.field-row.cols-2-wide { grid-template-columns: 2fr 1fr; }
+.field-row:last-child { margin-bottom: 0; }
+@media (max-width: 640px) {
+    .field-row.cols-2,
+    .field-row.cols-2-wide { grid-template-columns: 1fr; }
+}
+
+/* ---------- RAM quick picks ---------- */
+.ram-picks {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+.ram-pick {
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    font-family: inherit;
+}
+.ram-pick:hover {
+    border-color: var(--border-hover);
+    color: var(--text-white);
+}
+.ram-pick.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+    border-color: var(--text-white);
+}
+
+/* ---------- Node option with capacity ---------- */
+.node-option-meta {
+    margin-top: 8px;
+    padding: 10px 12px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text-muted);
+    display: none;
+}
+.node-option-meta.is-visible { display: block; }
+.node-option-meta .meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+.node-option-meta .meta-row strong {
+    color: var(--text-white);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 10px;
+    font-weight: 600;
+}
+.node-option-meta .meta-warn {
+    color: var(--warning);
+    font-size: 10px;
+    margin-top: 6px;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+/* ---------- Submit bar ---------- */
+.create-server-actions {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    padding-top: 4px;
+}
+@media (max-width: 640px) {
+    .create-server-actions { flex-direction: column-reverse; }
+    .create-server-actions > * { width: 100%; justify-content: center; }
+}
+
+/* ---------- Sidebar info ---------- */
+.info-card .admin-card-body {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.7;
+}
+.info-card .admin-card-body p { margin: 0 0 8px 0; }
+.info-card .admin-card-body p:last-child { margin-bottom: 0; }
+.info-card .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.info-card .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.info-card .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+.info-card .check-item:last-child { margin-bottom: 0; }
+.info-card .check-item i {
+    color: var(--success);
+    font-size: 11px;
+    margin-top: 3px;
+    flex-shrink: 0;
+}
+.info-card .check-item.warn i { color: var(--warning); }
+.info-card .check-item strong { color: var(--text-primary); }
+
+/* ---------- Info banner (bottom of form) ---------- */
+.form-info-banner {
+    background: var(--info-bg);
+    border: 1px solid var(--info-border);
+    border-radius: var(--radius-sm);
+    padding: 12px 14px;
+    font-size: 12px;
+    color: var(--text-primary);
+    margin-top: 8px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    line-height: 1.55;
+}
+.form-info-banner i {
+    color: var(--info);
+    font-size: 14px;
+    margin-top: 1px;
+    flex-shrink: 0;
+}
+.form-info-banner strong { color: var(--text-white); }
+
+/* ---------- Select loading state ---------- */
+.select-loading {
+    opacity: 0.6;
+    pointer-events: none;
+}
+</style>
+
+<div class="create-server-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="create-server-header">
+        <a href="/admin/servers" class="create-server-back" title="Back to servers">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+        <div style="min-width:0;">
+            <h1 class="create-server-title">
+                <i class="fas fa-plus-circle"></i>
+                Create Server
+            </h1>
+            <p class="create-server-subtitle">
+                Deploy a new Minecraft server for a user
+            </p>
+        </div>
+    </div>
+
+    <form method="POST" action="/admin/servers/create" id="createForm">
+        <div class="create-server-grid">
+
+            <!-- ========== FORM COLUMN ========== -->
+            <div>
+
+                <!-- Basic -->
+                <div class="admin-card create-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-info-circle"></i> Basic Information</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Server Name <span class="required">*</span></label>
+                            <input type="text" name="name" class="admin-form-control" placeholder="My Server" required minlength="3" maxlength="64">
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Description <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                            <textarea name="description" class="admin-form-control" placeholder="Describe this server..." rows="2" maxlength="500" style="resize:vertical;"></textarea>
+                            <div class="admin-form-hint">Up to 500 characters</div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Owner <span class="required">*</span></label>
+                            <select name="owner_id" class="admin-form-control" required>
+                                <option value="">— Select User —</option>
+                                <% users.forEach(function(u) { %>
+                                <option value="<%= u.id %>"><%= u.username %> &lt;<%= u.email %>&gt;</option>
+                                <% }); %>
+                            </select>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Node + software -->
+                <div class="admin-card create-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-network-wired"></i> Node &amp; Software</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Node <span class="required">*</span></label>
+                            <select name="node_id" id="nodeSelect" class="admin-form-control" required>
+                                <option value="">— Select Node —</option>
+                                <% nodes.forEach(function(n) { %>
+                                <option value="<%= n.id %>"
+                                        data-ram="<%= n.ram_mb || 0 %>"
+                                        data-cpu="<%= n.cpu_cores || 0 %>"
+                                        data-disk="<%= n.disk_mb || 0 %>"
+                                        data-status="<%= n.status %>">
+                                    <%= n.name %> (<%= n.ip_address %>:<%= n.daemon_port %>) — <%= n.status %>
+                                </option>
+                                <% }); %>
+                            </select>
+                            <div class="node-option-meta" id="nodeMeta">
+                                <div class="meta-row"><span>Total RAM</span><strong id="nodeMetaRam">—</strong></div>
+                                <div class="meta-row"><span>Total CPU</span><strong id="nodeMetaCpu">—</strong></div>
+                                <div class="meta-row"><span>Total Disk</span><strong id="nodeMetaDisk">—</strong></div>
+                                <div class="meta-warn" id="nodeMetaWarn" style="display:none;">
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                    <span>This node is not online — server will be queued until it comes online.</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Server Type</label>
+                                <select name="server_type" id="serverType" class="admin-form-control">
+                                    <optgroup label="Java Edition">
+                                        <option value="vanilla">Vanilla</option>
+                                        <option value="paper" selected>Paper</option>
+                                        <option value="purpur">Purpur</option>
+                                        <option value="spigot">Spigot</option>
+                                        <option value="fabric">Fabric</option>
+                                        <option value="forge">Forge</option>
+                                    </optgroup>
+                                    <optgroup label="Proxies">
+                                        <option value="velocity">Velocity</option>
+                                        <option value="waterfall">Waterfall</option>
+                                        <option value="bungeecord">BungeeCord</option>
+                                    </optgroup>
+                                    <optgroup label="Bedrock">
+                                        <option value="bedrock">Bedrock Dedicated</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Version</label>
+                                <select name="version" id="versionSelect" class="admin-form-control select-loading">
+                                    <option value="latest">Latest</option>
+                                </select>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Resources -->
+                <div class="admin-card create-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-microchip"></i> Resources</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>RAM (MB) <span class="required">*</span></label>
+                                <input type="number" name="ram" id="ramInput" class="admin-form-control"
+                                       value="2048" min="512" max="65536" step="256" required>
+                                <div class="ram-picks">
+                                    <button type="button" class="ram-pick" data-ram="1024">1 GB</button>
+                                    <button type="button" class="ram-pick is-active" data-ram="2048">2 GB</button>
+                                    <button type="button" class="ram-pick" data-ram="4096">4 GB</button>
+                                    <button type="button" class="ram-pick" data-ram="8192">8 GB</button>
+                                    <button type="button" class="ram-pick" data-ram="16384">16 GB</button>
+                                </div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>CPU Cores</label>
+                                <input type="number" name="cpu" class="admin-form-control" value="2" min="1" max="16">
+                                <div class="admin-form-hint">1–16 cores</div>
+                            </div>
+                        </div>
+
+                        <div class="field-row cols-2" style="margin-top:16px;">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Disk (MB)</label>
+                                <input type="number" name="disk" class="admin-form-control" value="10240" min="1024" step="1024">
+                                <div class="admin-form-hint">Default 10 GB</div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Backup Limit</label>
+                                <input type="number" name="backup_limit" class="admin-form-control" value="10" min="1" max="100">
+                                <div class="admin-form-hint">Older backups auto-deleted</div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Allocation Limit</label>
+                                <input type="number" name="allocation_limit" class="admin-form-control" value="5" min="1" max="100">
+                                <div class="admin-form-hint">Max network ports server can assign</div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Network -->
+                <div class="admin-card create-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-ethernet"></i> Network</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Server IP <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                                <input type="text" name="server_ip" class="admin-form-control" placeholder="Leave blank for 0.0.0.0">
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Port</label>
+                                <select name="port" id="portSelect" class="admin-form-control" disabled>
+                                    <option value="">— Select a node first —</option>
+                                </select>
+                                <div class="admin-form-hint" id="portHint">
+                                    Select a node to see available ports, or leave empty to auto-assign.
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Advanced -->
+                <div class="admin-card create-server-section" style="margin-bottom:24px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-terminal"></i> Advanced</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Java Startup Command <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                            <textarea name="startup_command" class="admin-form-control" rows="2"
+                                      style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;"
+                                      placeholder="java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui"></textarea>
+                            <div class="admin-form-hint">Placeholders: <code style="color:var(--text-primary);">{xms}</code>, <code style="color:var(--text-primary);">{ram}</code>, <code style="color:var(--text-primary);">{jar}</code> — leave empty for default</div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Info banner + actions -->
+                <div class="form-info-banner">
+                    <i class="fas fa-info-circle"></i>
+                    <div>
+                        <strong>Note:</strong> The EULA will be auto-accepted, the port will be auto-assigned if left blank, and the server jar will be downloaded on creation.
+                    </div>
+                </div>
+
+                <div class="create-server-actions" style="margin-top:20px;">
+                    <a href="/admin/servers" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-arrow-left"></i> Cancel
+                    </a>
+                    <button type="submit" class="admin-btn admin-btn-primary" id="submitBtn">
+                        <i class="fas fa-rocket"></i> Create Server
+                    </button>
+                </div>
+
+            </div>
+
+            <!-- ========== SIDEBAR ========== -->
+            <div>
+
+                <!-- What happens next -->
+                <div class="admin-card info-card" style="margin-bottom:20px;">
+                    <div class="admin-card-header" style="padding-bottom:14px;margin-bottom:14px;">
+                        <h6><i class="fas fa-list-ol"></i> What happens next</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <ol style="margin:0;padding-left:18px;line-height:1.7;">
+                            <li>Server record is created</li>
+                            <li>Jar is downloaded from upstream</li>
+                            <li>Directory is set up on the node</li>
+                            <li>Port is assigned</li>
+                            <li>Server becomes available in the panel</li>
+                        </ol>
+                    </div>
+                </div>
+
+                <!-- Auto-configured -->
+                <div class="admin-card info-card" style="margin-bottom:20px;">
+                    <div class="admin-card-header" style="padding-bottom:14px;margin-bottom:14px;">
+                        <h6><i class="fas fa-check-circle"></i> Auto-configured</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>EULA acceptance</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Port assignment (if blank)</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Server jar download</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Startup scripts</span>
+                        </div>
+                        <div class="check-item">
+                            <i class="fas fa-check"></i>
+                            <span>Server properties baseline</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tip -->
+                <div class="admin-card info-card">
+                    <div class="admin-card-header" style="padding-bottom:14px;margin-bottom:14px;">
+                        <h6><i class="fas fa-lightbulb" style="color:var(--warning);opacity:0.85;"></i> Tip</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <p>For most Paper/Fabric servers, <strong style="color:var(--text-primary);">2 GB RAM</strong> and <strong style="color:var(--text-primary);">2 CPU cores</strong> is a good starting point. You can adjust later from the server's settings.</p>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+    </form>
+
+</div>
+
+<script>
+/* ============================================
+   Utilities
+   ============================================ */
+function escapeHtml(s) {
+    if (s === null || s === undefined) return '';
+    return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+/* ============================================
+   Version loading with race-condition guard
+   ============================================ */
+let versionsAbort = null;
+
+async function loadVersions() {
+    const type = document.getElementById('serverType').value;
+    const sel  = document.getElementById('versionSelect');
+
+    if (versionsAbort) versionsAbort.abort();
+    versionsAbort = new AbortController();
+
+    sel.classList.add('select-loading');
+    sel.innerHTML = '<option value="latest">Latest (loading…)</option>';
+
+    try {
+        const res = await fetch(`/api/versions/${type}?limit=30`, { signal: versionsAbort.signal });
+        if (!res.ok) throw new Error('Failed to load versions');
+        const data = await res.json();
+
+        sel.innerHTML = '<option value="latest">Latest</option>';
+        (data.versions || []).forEach(v => {
+            const o = document.createElement('option');
+            o.value = v;
+            o.textContent = v;
+            sel.appendChild(o);
+        });
+    } catch (err) {
+        if (err.name === 'AbortError') return;
+        console.debug('[loadVersions]', err);
+        sel.innerHTML = '<option value="latest">Latest</option>';
+        showToast('Could not load versions — defaulting to Latest', 'warning');
+    } finally {
+        sel.classList.remove('select-loading');
+    }
+}
+
+/* ============================================
+   Port loading with race-condition guard
+   ============================================ */
+let portsAbort = null;
+
+async function updateAvailablePorts() {
+    const nodeId = document.getElementById('nodeSelect').value;
+    const portSelect = document.getElementById('portSelect');
+    const portHint = document.getElementById('portHint');
+
+    if (portsAbort) portsAbort.abort();
+    portsAbort = new AbortController();
+
+    if (!nodeId) {
+        portSelect.innerHTML = '<option value="">— Select a node first —</option>';
+        portSelect.disabled = true;
+        portHint.innerHTML = 'Select a node to see available ports.';
+        return;
+    }
+
+    portSelect.disabled = true;
+    portSelect.classList.add('select-loading');
+    portSelect.innerHTML = '<option value="">Loading…</option>';
+    portHint.textContent = 'Loading available ports…';
+
+    try {
+        const res = await fetch(`/api/nodes/${nodeId}/ports`, { signal: portsAbort.signal });
+        if (!res.ok) throw new Error('Failed to fetch ports');
+        const data = await res.json();
+        const available = data.available || [];
+
+        if (available.length === 0) {
+            portSelect.innerHTML = '<option value="">— No ports available —</option>';
+            portSelect.disabled = true;
+            portHint.innerHTML = '<span style="color:var(--warning);"><i class="fas fa-exclamation-triangle"></i> No free ports on this node.</span>';
+            return;
+        }
+
+        portSelect.innerHTML = '<option value="">— Auto-assign (first available) —</option>';
+        available.slice(0, 50).forEach(port => {
+            const opt = document.createElement('option');
+            opt.value = port;
+            opt.textContent = 'Port ' + port;
+            portSelect.appendChild(opt);
+        });
+
+        portSelect.disabled = false;
+        portHint.textContent = `Showing first 50 of ${available.length} available ports. Leave blank to auto-assign.`;
+    } catch (err) {
+        if (err.name === 'AbortError') return;
+        console.debug('[updateAvailablePorts]', err);
+        portSelect.innerHTML = '<option value="">— Error loading ports —</option>';
+        portSelect.disabled = true;
+        portHint.innerHTML = '<span style="color:var(--danger);"><i class="fas fa-times-circle"></i> Error loading available ports.</span>';
+    } finally {
+        portSelect.classList.remove('select-loading');
+    }
+}
+
+/* ============================================
+   Node capacity display
+   ============================================ */
+function updateNodeMeta() {
+    const sel = document.getElementById('nodeSelect');
+    const meta = document.getElementById('nodeMeta');
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) {
+        meta.classList.remove('is-visible');
+        return;
+    }
+    const ramMb  = parseInt(opt.dataset.ram, 10)  || 0;
+    const cpu    = parseInt(opt.dataset.cpu, 10)  || 0;
+    const diskMb = parseInt(opt.dataset.disk, 10) || 0;
+    const status = opt.dataset.status || '';
+
+    document.getElementById('nodeMetaRam').textContent  = ramMb ? (ramMb / 1024).toFixed(1) + ' GB' : '—';
+    document.getElementById('nodeMetaCpu').textContent  = cpu ? cpu + ' cores' : '—';
+    document.getElementById('nodeMetaDisk').textContent = diskMb ? (diskMb / 1024).toFixed(0) + ' GB' : '—';
+
+    const warn = document.getElementById('nodeMetaWarn');
+    if (status && status !== 'online') {
+        warn.style.display = 'flex';
+    } else {
+        warn.style.display = 'none';
+    }
+
+    meta.classList.add('is-visible');
+}
+
+/* ============================================
+   RAM quick-pick buttons
+   ============================================ */
+function initRamPicks() {
+    const input = document.getElementById('ramInput');
+    const picks = document.querySelectorAll('.ram-pick');
+
+    picks.forEach(btn => {
+        btn.addEventListener('click', () => {
+            input.value = btn.dataset.ram;
+            picks.forEach(p => p.classList.remove('is-active'));
+            btn.classList.add('is-active');
+        });
+    });
+
+    input.addEventListener('input', () => {
+        const v = input.value;
+        picks.forEach(p => {
+            p.classList.toggle('is-active', p.dataset.ram === v);
+        });
+    });
+}
+
+/* ============================================
+   Single submit handler (removes duplicate listener)
+   ============================================ */
+document.getElementById('createForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const btn = document.getElementById('submitBtn');
+    const ram = parseInt(document.getElementById('ramInput').value, 10);
+    const nodeId = document.getElementById('nodeSelect').value;
+
+    // Client-side sanity
+    if (!nodeId) {
+        showToast('Please select a node first', 'warning');
+        return;
+    }
+    if (isNaN(ram) || ram < 512 || ram > 65536) {
+        showToast('RAM must be between 512 and 65536 MB', 'warning');
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating…';
+
+    const form = e.target;
+    const data = Object.fromEntries(new FormData(form));
+
+    try {
+        const res = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        const result = await res.json();
+
+        if (result.success) {
+            showToast(result.message || 'Server created successfully', 'success');
+            setTimeout(() => { window.location.href = '/admin/servers'; }, 1500);
+        } else {
+            showToast(result.error || 'Failed to create server', 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-rocket"></i> Create Server';
+        }
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-rocket"></i> Create Server';
+    }
+});
+
+/* ============================================
+   Event bindings
+   ============================================ */
+document.getElementById('serverType').addEventListener('change', loadVersions);
+document.getElementById('nodeSelect').addEventListener('change', () => {
+    updateNodeMeta();
+    updateAvailablePorts();
+});
+
+/* ============================================
+   Boot
+   ============================================ */
+document.addEventListener('DOMContentLoaded', () => {
+    initRamPicks();
+    updateNodeMeta();
+    loadVersions();
+});
+</script>
+
+<%- include('../partials/admin-footer') %>

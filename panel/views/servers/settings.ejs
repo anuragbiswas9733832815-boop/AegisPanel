@@ -1,0 +1,634 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   SERVER SETTINGS — matches Black & White theme
+   ================================================ */
+
+.settings-page { padding: 20px; max-width: 1400px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.settings-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.settings-header-left { min-width: 0; }
+.settings-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.settings-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.settings-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.settings-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+/* ---------- Sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Layout ---------- */
+.settings-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 1024px) {
+    .settings-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section card ---------- */
+.settings-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.settings-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.settings-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Field rows ---------- */
+.field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.field-row.cols-2 { grid-template-columns: 1fr 1fr; }
+.field-row:last-child { margin-bottom: 0; }
+@media (max-width: 640px) {
+    .field-row.cols-2 { grid-template-columns: 1fr; }
+}
+
+/* ---------- Info tile ---------- */
+.settings-info-tile {
+    padding: 12px 14px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 1.5;
+}
+.settings-info-tile i {
+    color: var(--info);
+    font-size: 13px;
+    flex-shrink: 0;
+}
+.settings-info-tile strong {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+/* ---------- Action bar ---------- */
+.settings-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 16px;
+    margin-top: 20px;
+    border-top: 1px solid var(--border-light);
+}
+.settings-actions .spacer { flex: 1; }
+@media (max-width: 640px) {
+    .settings-actions { flex-direction: column-reverse; }
+    .settings-actions > * { width: 100%; justify-content: center; }
+    .settings-actions .spacer { display: none; }
+}
+
+/* ---------- Danger zone ---------- */
+.danger-zone {
+    border-color: var(--danger-border);
+}
+.danger-zone .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--danger-border);
+}
+.danger-zone .admin-card-header h6 {
+    color: var(--danger);
+}
+.danger-zone .admin-card-header h6 i {
+    color: var(--danger);
+    opacity: 1;
+}
+.danger-zone p {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin: 0 0 16px 0;
+    line-height: 1.55;
+}
+.danger-zone .danger-hint {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 10px;
+    text-align: center;
+    line-height: 1.5;
+}
+
+/* ---------- Button loading ---------- */
+.btn-loading { opacity: 0.6; pointer-events: none; }
+
+/* ---------- Select loading ---------- */
+.select-loading {
+    opacity: 0.6;
+    pointer-events: none;
+}
+</style>
+
+<%
+  /* Safe defaults */
+  const _server = server || {};
+  const _software = (serverSoftware && typeof serverSoftware === 'object') ? serverSoftware : {};
+  const _versions = Array.isArray(versions) ? versions : [];
+  const _diskUsage = typeof diskUsage !== 'undefined' ? diskUsage : null;
+  const _isAdmin = user && user.role === 'admin';
+
+  function escHtml(s) {
+    if (s == null) return '';
+    return String(s).replace(/[&<>"']/g, m => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[m]));
+  }
+  function escAttr(s) {
+    if (s == null) return '';
+    return String(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+%>
+
+<div class="settings-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="settings-header">
+        <div class="settings-header-left">
+            <h1 class="settings-title">
+                <i class="fas fa-sliders-h"></i>
+                Server Settings
+            </h1>
+            <p class="settings-subtitle">
+                <span>Configuration for</span>
+                <span class="server-name"><%= escHtml(_server.name) %></span>
+            </p>
+        </div>
+    </div>
+    <!-- ========== MAIN GRID ========== -->
+    <div class="settings-grid">
+
+        <!-- ========== GENERAL SETTINGS ========== -->
+        <div>
+            <div class="admin-card settings-section">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-info-circle"></i> General Settings</h6>
+                </div>
+                <div class="admin-card-body">
+
+                    <div class="admin-form-group" style="margin-bottom:16px;">
+                        <label>Server Name <span class="required">*</span></label>
+                        <input type="text"
+                               id="srvName"
+                               class="admin-form-control"
+                               value="<%= escAttr(_server.name) %>"
+                               required
+                               maxlength="64">
+                    </div>
+
+                    <div class="field-row cols-2">
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Server Type</label>
+                            <select id="srvType" class="admin-form-control">
+                                <% Object.entries(_software).forEach(function([cat, list]) {
+                                    if (!Array.isArray(list)) return;
+                                %>
+                                    <optgroup label="<%= escAttr(cat) %>">
+                                        <% list.forEach(function(s) {
+                                            const selected = _server.server_type === s.key;
+                                        %>
+                                            <option value="<%= escAttr(s.key) %>" <%= selected ? 'selected' : '' %>>
+                                                <%= escHtml(s.name) %>
+                                            </option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% }); %>
+                            </select>
+                            <div class="admin-form-hint">Changing this may require a reinstall.</div>
+                        </div>
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Version</label>
+                            <select id="srvVersion" class="admin-form-control">
+                                <% _versions.forEach(function(v) {
+                                    const selected = _server.version === v;
+                                %>
+                                    <option value="<%= escAttr(v) %>" <%= selected ? 'selected' : '' %>>
+                                        <%= escHtml(v) %>
+                                    </option>
+                                <% }); %>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="admin-form-group" style="margin-top:16px;margin-bottom:0;">
+                        <label>Description <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                        <input type="text"
+                               id="srvDesc"
+                               class="admin-form-control"
+                               value="<%= escAttr(_server.description || '') %>"
+                               placeholder="Short description for this server"
+                               maxlength="500">
+                    </div>
+
+                    <div class="settings-info-tile" style="margin-top:16px;">
+                        <i class="fas fa-hdd"></i>
+                        <div>
+                            <strong>Disk Usage:</strong>
+                            <%= _diskUsage ? escHtml(String(_diskUsage)) : 'Calculating…' %>
+                        </div>
+                    </div>
+
+                    <div class="settings-actions">
+                        <button type="button" class="admin-btn admin-btn-primary" id="saveBtn" onclick="saveSettings()">
+                            <i class="fas fa-save"></i> Save Changes
+                        </button>
+                        <button type="button" class="admin-btn admin-btn-warning" id="reinstallBtn" onclick="reinstallServer()">
+                            <i class="fas fa-sync"></i> Reinstall
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- ========== DANGER ZONE ========== -->
+        <div>
+            <% if (_isAdmin) { %>
+                <div class="admin-card danger-zone">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-exclamation-triangle"></i> Danger Zone</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <p>
+                            Irreversible actions for this server. Deleting the server will remove all files, backups, and data.
+                        </p>
+                        <button type="button" class="admin-btn is-danger" id="deleteBtn" onclick="deleteServer()" style="width:100%;justify-content:center;">
+                            <i class="fas fa-trash-alt"></i> Delete Server
+                        </button>
+                        <div class="danger-hint">
+                            This action requires multiple confirmations and cannot be undone.
+                        </div>
+                    </div>
+                </div>
+            <% } else { %>
+                <div class="admin-card settings-section">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-lock"></i> Admin Only</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <p style="font-size:12px;color:var(--text-muted);margin:0;line-height:1.55;">
+                            Danger Zone actions are only available to administrators.
+                        </p>
+                    </div>
+                </div>
+            <% } %>
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= _server.id %>');
+    const SERVER_NAME = String('<%= escAttr(_server.name) %>');
+    const ORIGINAL_TYPE = String('<%= _server.server_type %>');
+    const ORIGINAL_VERSION = String('<%= _server.version %>');
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Version loading (when server type changes)
+       ================================================ */
+    const typeSelect = document.getElementById('srvType');
+    const versionSelect = document.getElementById('srvVersion');
+
+    if (typeSelect && versionSelect) {
+        typeSelect.addEventListener('change', async function () {
+            const newType = this.value;
+            if (!newType) return;
+
+            // Warn if type actually changed
+            if (newType !== ORIGINAL_TYPE) {
+                const confirmed = await Modal.confirm(
+                    `Change server type from "${ORIGINAL_TYPE}" to "${newType}"? This may require a server reinstall to take effect.`,
+                    {
+                        title: 'Change Server Type',
+                        confirmText: 'Change',
+                        cancelText: 'Cancel'
+                    }
+                );
+                if (!confirmed) {
+                    this.value = ORIGINAL_TYPE;
+                    return;
+                }
+            }
+
+            // Load versions for the new type
+            versionSelect.classList.add('select-loading');
+            versionSelect.innerHTML = '<option value="">Loading…</option>';
+
+            try {
+                const res = await fetch(`/servers/${SERVER_ID}/settings/versions/${encodeURIComponent(newType)}`);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                const versions = Array.isArray(data.versions) ? data.versions : [];
+
+                if (versions.length === 0) {
+                    versionSelect.innerHTML = '<option value="">No versions available</option>';
+                    safeToast('No versions found for this server type', 'warning');
+                    return;
+                }
+
+                versionSelect.innerHTML = '';
+                versions.forEach(v => {
+                    const opt = document.createElement('option');
+                    opt.value = v;
+                    opt.textContent = v;
+                    versionSelect.appendChild(opt);
+                });
+            } catch (err) {
+                console.debug('[settings] version load error:', err);
+                versionSelect.innerHTML = '<option value="">Failed to load versions</option>';
+                safeToast('Could not load versions', 'error');
+            } finally {
+                versionSelect.classList.remove('select-loading');
+            }
+        });
+    }
+
+    /* ================================================
+       Save settings
+       ================================================ */
+    window.saveSettings = async function () {
+        const btn = document.getElementById('saveBtn');
+        const nameInput = document.getElementById('srvName');
+        const typeInput = document.getElementById('srvType');
+        const versionInput = document.getElementById('srvVersion');
+        const descInput = document.getElementById('srvDesc');
+
+        const name = nameInput.value.trim();
+        if (!name) {
+            safeToast('Server name cannot be empty', 'warning');
+            nameInput.focus();
+            return;
+        }
+
+        const body = {
+            name,
+            description: descInput.value.trim(),
+            version: versionInput.value,
+            serverType: typeInput.value
+        };
+
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add('btn-loading');
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/settings/update`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data && data.success) {
+                safeToast(data.message || 'Settings saved', 'success');
+                setTimeout(() => window.location.reload(), 800);
+            } else {
+                safeToast((data && data.error) || 'Failed to save settings', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.classList.remove('btn-loading');
+            btn.innerHTML = original;
+        }
+    };
+
+    /* ================================================
+       Reinstall server
+       ================================================ */
+    window.reinstallServer = async function () {
+        const confirmed = await Modal.confirm(
+            'Reinstall server? Core files will be re-downloaded and may overwrite existing files. Back up your world first!',
+            {
+                title: 'Reinstall Server',
+                confirmText: 'Reinstall',
+                cancelText: 'Cancel'
+            }
+        );
+        if (!confirmed) return;
+
+        const btn = document.getElementById('reinstallBtn');
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add('btn-loading');
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Reinstalling…';
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/settings/reinstall`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data && data.success) {
+                safeToast(data.message || 'Server is reinstalling', 'success');
+            } else {
+                safeToast((data && data.error) || 'Reinstall failed', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            btn.disabled = false;
+            btn.classList.remove('btn-loading');
+            btn.innerHTML = original;
+        }
+    };
+
+    /* ================================================
+       Delete server (multi-step confirmation)
+       ================================================ */
+    window.deleteServer = async function () {
+        // Step 1: Basic confirm
+        const step1 = await Modal.confirm(
+            'Are you sure you want to permanently delete this server?',
+            {
+                title: 'Delete Server',
+                confirmText: 'I understand',
+                cancelText: 'Cancel',
+                isDangerous: true
+            }
+        );
+        if (!step1) return;
+
+        // Step 2: Emphasis on impact
+        const step2 = await Modal.confirm(
+            'This action CANNOT be undone. All files, backups, and data will be permanently deleted.',
+            {
+                title: 'Final Confirmation',
+                confirmText: 'Delete Forever',
+                cancelText: 'Cancel',
+                isDangerous: true
+            }
+        );
+        if (!step2) return;
+
+        // Step 3: Type server name to confirm
+        const typedName = await Modal.prompt(
+            `Type the server name exactly to confirm deletion:`,
+            '',
+            {
+                title: 'Confirm Server Name',
+                placeholder: SERVER_NAME
+            }
+        );
+
+        if (typedName === null || typedName === undefined) return;
+        if (String(typedName).trim() !== SERVER_NAME) {
+            safeToast('Name mismatch — deletion cancelled', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('deleteBtn');
+        const original = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.classList.add('btn-loading');
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting…';
+        }
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data && data.success) {
+                safeToast('Server deleted', 'success');
+                setTimeout(() => window.location.href = '/dashboard', 1000);
+            } else {
+                safeToast((data && data.error) || 'Failed to delete server', 'error');
+                if (btn) {
+                    btn.disabled = false;
+                    btn.classList.remove('btn-loading');
+                    btn.innerHTML = original;
+                }
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove('btn-loading');
+                btn.innerHTML = original;
+            }
+        }
+    };
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

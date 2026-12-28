@@ -1,0 +1,99 @@
+<%- include('../partials/header') %>
+<div class="auth-wrapper">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-brand-icon">
+        <% if (settings.headerIcon && settings.headerIcon !== '/logo.png') { %>
+          <img src="<%= settings.headerIcon %>" alt="<%= settings.panelName %>" style="width:100%;height:100%;object-fit:contain;">
+        <% } else { %>
+          <img src="/logo.png" alt="<%= settings.panelName %>" style="width:100%;height:100%;object-fit:contain;">
+        <% } %>
+      </div>
+      <h1><%= settings.panelName || 'Atyro Panel' %></h1>
+      <p>Powerful server management at your fingertips</p>
+    </div>
+
+    <% if (typeof error !== 'undefined' && error) { %>
+      <div class="alert alert-danger" id="loginAlert">
+        <i class="fas fa-exclamation-circle" id="loginAlertIcon"></i>
+        <span id="loginAlertText"><%= error %></span>
+      </div>
+    <% } %>
+    <% if (typeof req !== 'undefined' && req.query && req.query.success) { %>
+      <div class="alert alert-success">
+        <i class="fas fa-check-circle"></i>
+        <span><%= req.query.success %></span>
+      </div>
+    <% } %>
+
+    <h2 class="auth-title">Welcome back</h2>
+    <p class="auth-subtitle">Sign in to your account to continue</p>
+
+    <form method="POST" action="/auth/login" id="loginForm">
+      <div class="form-group">
+        <label class="form-label">Username</label>
+        <div class="input-group">
+          <i class="fas fa-user input-icon"></i>
+          <input type="text" name="username" class="form-control" placeholder="Enter your username" required autofocus <%= (typeof lockoutSeconds !== 'undefined' && lockoutSeconds > 0) ? 'disabled' : '' %>>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <div class="input-group">
+          <i class="fas fa-lock input-icon"></i>
+          <input type="password" name="password" class="form-control" placeholder="Enter your password" required <%= (typeof lockoutSeconds !== 'undefined' && lockoutSeconds > 0) ? 'disabled' : '' %>>
+        </div>
+      </div>
+
+      <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-block btn-lg" style="margin-top:8px;" <%= (typeof lockoutSeconds !== 'undefined' && lockoutSeconds > 0) ? 'disabled' : '' %>>
+        <i class="fas <%= (typeof lockoutSeconds !== 'undefined' && lockoutSeconds > 0) ? 'fa-clock' : 'fa-sign-in-alt' %>" id="loginBtnIcon"></i>
+        <span id="loginBtnText"><%= (typeof lockoutSeconds !== 'undefined' && lockoutSeconds > 0) ? `Please wait (${lockoutSeconds}s)` : 'Sign In' %></span>
+      </button>
+    </form>
+
+    <% if (settings.registrationEnabled) { %>
+    <div class="auth-footer">
+      Don't have an account? <a href="/auth/register">Create one</a>
+    </div>
+    <% } %>
+  </div>
+</div>
+
+<% if (typeof lockoutSeconds !== 'undefined' && lockoutSeconds > 0) { %>
+<script>
+(function() {
+  let remaining = <%= lockoutSeconds %>;
+  const alertText = document.getElementById('loginAlertText');
+  const alertIcon = document.getElementById('loginAlertIcon');
+  const alertBox = document.getElementById('loginAlert');
+  const submitBtn = document.getElementById('loginSubmitBtn');
+  const submitText = document.getElementById('loginBtnText');
+  const submitIcon = document.getElementById('loginBtnIcon');
+  const inputs = document.querySelectorAll('#loginForm input');
+
+  const timer = setInterval(function() {
+    remaining--;
+    if (remaining <= 0) {
+      clearInterval(timer);
+      if (submitBtn) submitBtn.disabled = false;
+      if (submitText) submitText.textContent = 'Sign In';
+      if (submitIcon) submitIcon.className = 'fas fa-sign-in-alt';
+      inputs.forEach(function(inp) { inp.disabled = false; });
+      if (inputs.length > 0) inputs[0].focus();
+      if (alertText) alertText.textContent = 'Timeout expired. You can try logging in again.';
+      if (alertBox) {
+        alertBox.style.background = 'rgba(59, 130, 246, 0.15)';
+        alertBox.style.borderColor = 'rgba(59, 130, 246, 0.3)';
+        alertBox.style.color = '#93c5fd';
+      }
+      if (alertIcon) alertIcon.className = 'fas fa-info-circle';
+    } else {
+      if (submitText) submitText.textContent = 'Please wait (' + remaining + 's)';
+      if (alertText) alertText.textContent = 'Too many failed login attempts. Please wait ' + remaining + ' seconds before trying again.';
+    }
+  }, 1000);
+})();
+</script>
+<% } %>
+<%- include('../partials/footer') %>

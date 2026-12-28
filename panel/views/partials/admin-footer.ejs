@@ -1,0 +1,30 @@
+    </main>
+
+    <footer class="footer">
+      <div><%= settings.footerText || '© 2026 Minecraft Server Panel' %></div>
+      <div class="footer-links">
+        <a href="/admin"><i class="fas fa-shield-halved" style="margin-right:4px;color:var(--danger);"></i>Admin</a>
+        <a href="/dashboard">Panel</a>
+        <a href="/auth/logout">Logout</a>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/modal.js"></script>
+<script>
+  function toggleSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('sidebarOverlay');
+    sidebar.classList.toggle('open');
+    overlay.classList.toggle('active');
+  }
+  document.querySelectorAll('.alert').forEach(alert => {
+    setTimeout(() => { alert.style.transition='opacity 0.4s'; alert.style.opacity='0'; setTimeout(()=>alert.remove(),400); }, 5000);
+  });
+  const socket = io();
+</script>
+<% if (typeof extraScripts !== 'undefined' && extraScripts) { %><%- extraScripts %><% } %>
+</body>
+</html>

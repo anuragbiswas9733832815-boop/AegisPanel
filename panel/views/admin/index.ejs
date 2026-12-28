@@ -1,0 +1,835 @@
+<%- include('../partials/admin-header') %>
+
+<%
+  /* ---------- Safe defaults ---------- */
+  const _stats = stats || {};
+  const totalUsers    = Number(_stats.totalUsers)    || 0;
+  const totalServers  = Number(_stats.totalServers)  || 0;
+  const activeServers = Number(_stats.activeServers) || 0;
+  const offlineServers = Math.max(0, totalServers - activeServers);
+
+  const _systemInfo = systemInfo || {};
+  const _servers = Array.isArray(servers) ? servers : [];
+  const _users   = Array.isArray(users)   ? users   : [];
+
+  /* ---------- Helpers ---------- */
+  function esc(v) {
+    if (v == null) return '';
+    return String(v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function fmtGB(mb) {
+    const n = Number(mb);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    return (Math.round((n / 1024) * 10) / 10) + ' GB';
+  }
+  const _up = Number(_systemInfo.uptime);
+  const upSec = Number.isFinite(_up) && _up > 0 ? _up : 0;
+  const upD = Math.floor(upSec / 86400);
+  const upH = Math.floor((upSec % 86400) / 3600);
+  const upM = Math.floor((upSec % 3600) / 60);
+
+  /* Running count for servers (from the servers array, not stats — stats.activeServers
+     may refer to nodes; using array gives us the true running-server count) */
+  const runningServers = _servers.filter(s => s.status === 'running').length;
+%>
+
+<style>
+/* ================================================
+   ADMIN OVERVIEW — matches Black & White theme
+   ================================================ */
+
+.overview-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.overview-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.overview-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.overview-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.overview-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.overview-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+
+/* ---------- Stat cards ---------- */
+.overview-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.overview-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+    text-decoration: none;
+    color: inherit;
+    display: block;
+}
+.overview-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.overview-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.overview-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.overview-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+.overview-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.overview-stat:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+.overview-stat:hover::before { opacity: 1; }
+
+.overview-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.overview-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.overview-stat-label i { font-size: 11px; opacity: 0.8; }
+.overview-stat-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.overview-stat.is-success .overview-stat-icon { background: var(--success-bg); color: var(--success); }
+.overview-stat.is-danger  .overview-stat-icon { background: var(--danger-bg);  color: var(--danger); }
+.overview-stat.is-warning .overview-stat-icon { background: var(--warning-bg); color: var(--warning); }
+.overview-stat.is-info    .overview-stat-icon { background: var(--info-bg);    color: var(--info); }
+
+.overview-stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.overview-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.overview-stat.is-success .overview-stat-value { color: var(--success); }
+.overview-stat.is-danger  .overview-stat-value { color: var(--danger); }
+.overview-stat.is-warning .overview-stat-value { color: var(--warning); }
+.overview-stat.is-info    .overview-stat-value { color: var(--info); }
+
+/* ---------- Two-column layout ---------- */
+.overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 900px) {
+    .overview-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section header ---------- */
+.overview-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.overview-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.overview-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- System info tiles ---------- */
+.sysinfo-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+}
+.sysinfo-tile {
+    padding: 12px 14px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    transition: border-color var(--transition-fast);
+    min-width: 0;
+}
+.sysinfo-tile:hover { border-color: var(--border-hover); }
+.sysinfo-tile .label {
+    color: var(--text-muted);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.sysinfo-tile .label i { font-size: 10px; opacity: 0.8; }
+.sysinfo-tile .value {
+    font-weight: 600;
+    color: var(--text-white);
+    font-size: 13px;
+    line-height: 1.4;
+    word-break: break-word;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ---------- Quick actions ---------- */
+.quick-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.quick-actions .admin-btn {
+    justify-content: flex-start;
+    padding: 11px 14px;
+    width: 100%;
+    font-weight: 500;
+}
+
+/* ---------- Recent list (servers / users) ---------- */
+.recent-list { display: flex; flex-direction: column; }
+.recent-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-light);
+    text-decoration: none;
+    color: inherit;
+    transition: background var(--transition-fast);
+}
+.recent-item:last-child { border-bottom: none; padding-bottom: 0; }
+.recent-item:first-child { padding-top: 0; }
+.recent-item:hover .recent-name { color: var(--text-white); }
+
+.recent-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+    font-weight: 700;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.recent-icon.is-admin {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.recent-icon.is-running {
+    background: var(--success-bg);
+    color: var(--success);
+}
+
+.recent-info { flex: 1; min-width: 0; }
+.recent-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.recent-meta {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.recent-badge {
+    flex-shrink: 0;
+    font-size: 10px;
+}
+
+/* ---------- Status indicator ---------- */
+.status-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+.status-indicator.running,
+.status-indicator.online {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.status-indicator.stopped,
+.status-indicator.offline,
+.status-indicator.error {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+.status-indicator.starting,
+.status-indicator.stopping,
+.status-indicator.suspended {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.status-indicator::before {
+    content: '';
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+/* ---------- Health badge ---------- */
+.health-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    background: var(--success-bg);
+    color: var(--success);
+}
+.health-badge::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--success);
+    animation: pulse 2s infinite;
+}
+
+/* ---------- Empty state ---------- */
+.recent-empty {
+    padding: 24px 12px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+.recent-empty i {
+    display: block;
+    font-size: 20px;
+    opacity: 0.35;
+    margin-bottom: 8px;
+}
+
+/* ---------- Version checker ---------- */
+.version-checker {
+    margin-top: 16px;
+    padding: 14px 16px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    transition: border-color var(--transition-fast);
+}
+.version-checker:hover { border-color: var(--border-hover); }
+
+.version-checker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+.version-checker-title {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.version-checker-title i { font-size: 10px; opacity: 0.8; }
+
+.version-refresh-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all var(--transition-fast);
+    font-family: inherit;
+}
+.version-refresh-btn:hover {
+    color: var(--text-white);
+    border-color: var(--border-hover);
+    background: rgba(255,255,255,0.04);
+}
+.version-refresh-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.version-refresh-btn i.spinning {
+    animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.version-info-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.version-info-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.version-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+.version-value {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-white);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+.version-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-top: 8px;
+}
+.version-status-badge::before {
+    content: '';
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.version-status-badge.is-latest {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.version-status-badge.is-update {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.version-status-badge.is-error {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+.version-status-badge.is-loading {
+    background: rgba(255,255,255,0.06);
+    color: var(--text-muted);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .overview-page { padding: 14px; }
+    .overview-title { font-size: 20px; }
+    .sysinfo-tiles { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}
+</style>
+
+<div class="overview-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="overview-header">
+        <div style="min-width:0;">
+            <h1 class="overview-title">
+                <i class="fas fa-gauge-high"></i>
+                Admin Overview
+            </h1>
+            <p class="overview-subtitle">
+                <span>System-wide monitoring and management</span>
+                <span class="divider-dot"></span>
+                <span class="health-badge">Operational</span>
+            </p>
+        </div>
+    </div>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="overview-stat-grid">
+
+        <a href="/admin/users" class="overview-stat is-info">
+            <div class="overview-stat-head">
+                <span class="overview-stat-label"><i class="fas fa-users"></i> Total Users</span>
+                <div class="overview-stat-icon"><i class="fas fa-users"></i></div>
+            </div>
+            <div class="overview-stat-value"><%= totalUsers %></div>
+            <div class="overview-stat-sub">registered in the panel</div>
+        </a>
+
+        <a href="/admin/servers" class="overview-stat">
+            <div class="overview-stat-head">
+                <span class="overview-stat-label"><i class="fas fa-server"></i> Total Servers</span>
+                <div class="overview-stat-icon"><i class="fas fa-server"></i></div>
+            </div>
+            <div class="overview-stat-value"><%= totalServers %></div>
+            <div class="overview-stat-sub"><%= runningServers %> currently running</div>
+        </a>
+
+        <a href="/admin/servers?status=running" class="overview-stat is-success">
+            <div class="overview-stat-head">
+                <span class="overview-stat-label"><i class="fas fa-play"></i> Running</span>
+                <div class="overview-stat-icon"><i class="fas fa-play"></i></div>
+            </div>
+            <div class="overview-stat-value"><%= runningServers %></div>
+            <div class="overview-stat-sub">active server processes</div>
+        </a>
+
+        <a href="/admin/servers?status=stopped" class="overview-stat is-danger">
+            <div class="overview-stat-head">
+                <span class="overview-stat-label"><i class="fas fa-stop"></i> Stopped</span>
+                <div class="overview-stat-icon"><i class="fas fa-stop"></i></div>
+            </div>
+            <div class="overview-stat-value"><%= Math.max(0, totalServers - runningServers) %></div>
+            <div class="overview-stat-sub">not currently running</div>
+        </a>
+
+    </div>
+
+    <!-- ========== MAIN GRID ========== -->
+    <div class="overview-grid">
+
+        <!-- LEFT: System info -->
+        <div>
+
+            <!-- System info -->
+            <div class="admin-card overview-section" style="margin-bottom:20px;">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-microchip"></i> System Information</h6>
+                </div>
+                <div class="admin-card-body">
+                    <div class="sysinfo-tiles">
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-server"></i> Platform</div>
+                            <div class="value"><%= esc((_systemInfo.platform || 'unknown')) %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fab fa-node-js"></i> Node.js</div>
+                            <div class="value"><%= esc(_systemInfo.nodeVersion || '—') %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-network-wired"></i> Hostname</div>
+                            <div class="value"><%= esc(_systemInfo.hostname || '—') %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-microchip"></i> CPU Cores</div>
+                            <div class="value"><%= Number(_systemInfo.cpuCores) || '—' %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-clock"></i> Uptime</div>
+                            <div class="value">
+                                <%= upD > 0 ? upD + 'd ' : '' %><%= upH %>h <%= upM %>m
+                            </div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-memory"></i> Total Memory</div>
+                            <div class="value"><%= esc(_systemInfo.totalMemory || '—') %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-check-circle"></i> Free Memory</div>
+                            <div class="value"><%= esc(_systemInfo.freeMemory || '—') %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-hdd"></i> Disk Space</div>
+                            <div class="value"><%= _systemInfo.diskUsedPercent != null
+                                ? _systemInfo.diskUsedPercent + '% used · ' + _systemInfo.diskFreeGb + ' GB free'
+                                : '—' %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-microchip"></i> Architecture</div>
+                            <div class="value"><%= esc(_systemInfo.arch || 'unknown') %></div>
+                        </div>
+                        <div class="sysinfo-tile">
+                            <div class="label"><i class="fas fa-window-restore"></i> OS Release</div>
+                            <div class="value"><%= esc(_systemInfo.osRelease || '—') %></div>
+                        </div>
+                    </div>
+
+                    <!-- Version Checker -->
+                    <div class="version-checker" id="versionChecker">
+                        <div class="version-checker-header">
+                            <div class="version-checker-title">
+                                <i class="fas fa-arrow-up-right-dots"></i> Version Status
+                            </div>
+                            <button class="version-refresh-btn" id="versionRefreshBtn" onclick="checkVersion()" title="Check for updates">
+                                <i class="fas fa-sync-alt" id="versionRefreshIcon"></i>
+                                Refresh
+                            </button>
+                        </div>
+                        <div class="version-info-rows">
+                            <div class="version-info-row">
+                                <span class="version-label">Current Version</span>
+                                <span class="version-value" id="currentVersionValue">
+                                    <%= esc(_systemInfo.panelVersion || '—') %>
+                                </span>
+                            </div>
+                            <div class="version-info-row">
+                                <span class="version-label">Latest Version</span>
+                                <span class="version-value" id="latestVersionValue">—</span>
+                            </div>
+                        </div>
+                        <div id="versionStatusContainer">
+                            <span class="version-status-badge is-loading" id="versionStatusBadge">
+                                Checking…
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- RIGHT: Quick actions + at a glance -->
+        <div>
+
+            <!-- Quick actions -->
+            <div class="admin-card overview-section" style="margin-bottom:20px;">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-bolt"></i> Quick Actions</h6>
+                </div>
+                <div class="admin-card-body">
+                    <div class="quick-actions">
+                        <a href="/admin/users/create" class="admin-btn admin-btn-primary">
+                            <i class="fas fa-user-plus"></i> Create User
+                        </a>
+                        <a href="/admin/servers/create" class="admin-btn">
+                            <i class="fas fa-plus-circle"></i> Create Server
+                        </a>
+                        <a href="/admin/nodes/create" class="admin-btn">
+                            <i class="fas fa-server"></i> Create Node
+                        </a>
+                        <a href="/admin/settings" class="admin-btn">
+                            <i class="fas fa-cogs"></i> Panel Settings
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- At a glance -->
+            <div class="admin-card overview-section">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-chart-simple"></i> At a Glance</h6>
+                </div>
+                <div class="admin-card-body">
+                    <div class="recent-list">
+                        <div class="recent-item" style="cursor:default;">
+                            <div class="recent-icon is-running"><i class="fas fa-percentage"></i></div>
+                            <div class="recent-info">
+                                <div class="recent-name">Server uptime</div>
+                                <div class="recent-meta">
+                                    <%= totalServers > 0
+                                        ? Math.round((runningServers / totalServers) * 100) + '% running'
+                                        : 'No servers' %>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="recent-item" style="cursor:default;">
+                            <div class="recent-icon"><i class="fas fa-user-shield"></i></div>
+                            <div class="recent-info">
+                                <div class="recent-name">Admins</div>
+                                <div class="recent-meta">
+                                    <%= _users.filter(u => u.role === 'admin').length %> of <%= totalUsers %> users
+                                </div>
+                            </div>
+                        </div>
+                        <div class="recent-item" style="cursor:default;">
+                            <div class="recent-icon"><i class="fas fa-circle-check" style="color:var(--success);"></i></div>
+                            <div class="recent-info">
+                                <div class="recent-name">Panel status</div>
+                                <div class="recent-meta">Operational</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+// ================================================
+// VERSION CHECKER — Auto-check on page load
+// ================================================
+(function() {
+    'use strict';
+
+    var refreshBtn   = document.getElementById('versionRefreshBtn');
+    var refreshIcon  = document.getElementById('versionRefreshIcon');
+    var currentEl    = document.getElementById('currentVersionValue');
+    var latestEl     = document.getElementById('latestVersionValue');
+    var badgeEl      = document.getElementById('versionStatusBadge');
+    var isChecking   = false;
+
+    function setLoading() {
+        isChecking = true;
+        refreshBtn.disabled = true;
+        refreshIcon.classList.add('spinning');
+        latestEl.textContent = '…';
+        badgeEl.className = 'version-status-badge is-loading';
+        badgeEl.textContent = 'Checking…';
+    }
+
+    function setResult(data) {
+        isChecking = false;
+        refreshBtn.disabled = false;
+        refreshIcon.classList.remove('spinning');
+
+        if (data.currentVersion) {
+            currentEl.textContent = 'v' + data.currentVersion;
+        }
+
+        if (data.error) {
+            latestEl.textContent = '—';
+            badgeEl.className = 'version-status-badge is-error';
+            badgeEl.textContent = 'Check Failed';
+            return;
+        }
+
+        if (data.latestVersion) {
+            latestEl.textContent = 'v' + data.latestVersion;
+        } else {
+            latestEl.textContent = '—';
+        }
+
+        if (data.updateAvailable) {
+            badgeEl.className = 'version-status-badge is-update';
+            badgeEl.textContent = 'Update Available';
+        } else {
+            badgeEl.className = 'version-status-badge is-latest';
+            badgeEl.textContent = 'Latest Version';
+        }
+    }
+
+    function setError() {
+        isChecking = false;
+        refreshBtn.disabled = false;
+        refreshIcon.classList.remove('spinning');
+        latestEl.textContent = '—';
+        badgeEl.className = 'version-status-badge is-error';
+        badgeEl.textContent = 'Check Failed';
+    }
+
+    window.checkVersion = function() {
+        if (isChecking) return;
+        setLoading();
+
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', '/api/admin/version-check', true);
+        xhr.timeout = 15000;
+
+        xhr.onload = function() {
+            try {
+                var data = JSON.parse(xhr.responseText);
+                setResult(data);
+            } catch (e) {
+                setError();
+            }
+        };
+
+        xhr.onerror = function() { setError(); };
+        xhr.ontimeout = function() { setError(); };
+
+        xhr.send();
+    };
+
+    // Auto-check on page load
+    checkVersion();
+})();
+</script>
+
+<%- include('../partials/admin-footer') %>

@@ -1,0 +1,923 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   WORLDS — matches Black & White theme
+   ================================================ */
+
+.worlds-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.worlds-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.worlds-header-left { min-width: 0; }
+.worlds-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.worlds-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.worlds-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.worlds-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+.worlds-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Flash alerts ---------- */
+.worlds-alert {
+    padding: 12px 16px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    border: 1px solid;
+    line-height: 1.5;
+}
+.worlds-alert i { font-size: 14px; margin-top: 1px; flex-shrink: 0; }
+.worlds-alert.is-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.worlds-alert.is-danger  { background: var(--danger-bg);  border-color: var(--danger-border);  color: var(--danger); }
+
+/* ---------- Stat cards ---------- */
+.worlds-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.worlds-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.worlds-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+}
+.worlds-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.worlds-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.worlds-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.worlds-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.worlds-stat-label i { font-size: 11px; opacity: 0.8; }
+.worlds-stat-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.worlds-stat.is-success .worlds-stat-icon { background: var(--success-bg); color: var(--success); }
+.worlds-stat.is-info    .worlds-stat-icon { background: var(--info-bg);    color: var(--info); }
+
+.worlds-stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    word-break: break-all;
+}
+.worlds-stat-value.is-name { font-size: 15px; }
+.worlds-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+
+/* ---------- Worlds card ---------- */
+.worlds-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.worlds-card-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.worlds-card-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.worlds-card-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.worlds-card-head .count-badge {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+/* ---------- Worlds table ---------- */
+.worlds-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.worlds-table thead th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    white-space: nowrap;
+}
+.worlds-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+.worlds-table tbody tr { transition: background var(--transition-fast); }
+.worlds-table tbody tr:hover td { background: var(--bg-card-hover); }
+.worlds-table tbody tr:last-child td { border-bottom: none; }
+
+/* ---------- World cell ---------- */
+.world-cell {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.world-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-dark);
+    border: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+.world-icon.is-active {
+    background: var(--success-bg);
+    border-color: var(--success-border);
+    color: var(--success);
+}
+.world-info { min-width: 0; flex: 1; }
+.world-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-white);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.world-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+/* ---------- Badges ---------- */
+.world-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+.world-badge.is-active {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.world-badge.is-inactive {
+    background: rgba(255,255,255,0.06);
+    color: var(--text-muted);
+}
+
+/* ---------- Row actions ---------- */
+.row-actions {
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+.row-actions .admin-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+}
+.row-actions .admin-btn.is-success {
+    border-color: var(--success-border);
+    color: var(--success);
+    background: transparent;
+}
+.row-actions .admin-btn.is-success:hover {
+    background: var(--success-bg);
+    border-color: var(--success);
+}
+.row-actions .admin-btn.is-warning {
+    border-color: var(--warning-border);
+    color: var(--warning);
+    background: transparent;
+}
+.row-actions .admin-btn.is-warning:hover {
+    background: var(--warning-bg);
+    border-color: var(--warning);
+}
+.row-actions .admin-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.row-actions .admin-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+/* ---------- Empty state ---------- */
+.worlds-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.worlds-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    opacity: 0.5;
+}
+.worlds-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.worlds-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+.worlds-empty .empty-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+/* ---------- Upload dropzone (in Modal) ---------- */
+.upload-dropzone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius-sm);
+    padding: 32px 20px;
+    text-align: center;
+    background: var(--bg-dark);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    min-height: 130px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.upload-dropzone:hover,
+.upload-dropzone.is-dragover {
+    border-color: var(--text-white);
+    background: var(--bg-card-hover);
+}
+.upload-dropzone .dz-icon {
+    font-size: 28px;
+    color: var(--text-muted);
+    opacity: 0.5;
+    margin-bottom: 4px;
+}
+.upload-dropzone .dz-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.upload-dropzone .dz-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+/* ---------- Upload progress ---------- */
+.upload-progress-wrap { margin-top: 14px; }
+.upload-progress-bar {
+    height: 6px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 3px;
+    overflow: hidden;
+}
+.upload-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--text-white);
+    border-radius: 3px;
+    transition: width 0.2s ease;
+}
+.upload-status {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 8px;
+    text-align: center;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .worlds-page { padding: 14px; }
+    .worlds-title { font-size: 20px; }
+    .worlds-header { flex-direction: column; align-items: stretch; }
+    .worlds-actions { width: 100%; }
+    .worlds-actions .admin-btn { flex: 1; justify-content: center; }
+
+    .worlds-table thead { display: none; }
+    .worlds-table,
+    .worlds-table tbody,
+    .worlds-table tr,
+    .worlds-table td { display: block; width: 100%; }
+    .worlds-table tr {
+        padding: 12px;
+        border-bottom: 1px solid var(--border);
+    }
+    .worlds-table td {
+        padding: 4px 0;
+        border: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+    .worlds-table td::before {
+        content: attr(data-label);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .worlds-table td.cell-world { display: block; padding-bottom: 10px; }
+    .worlds-table td.cell-world::before { display: none; }
+    .worlds-table td.cell-actions {
+        padding-top: 10px;
+        margin-top: 4px;
+        border-top: 1px solid var(--border-light);
+    }
+    .worlds-table td.cell-actions::before { display: none; }
+    .row-actions { width: 100%; justify-content: flex-end; }
+    .row-actions .admin-btn { width: auto; min-width: 44px; padding: 0 10px; }
+}
+</style>
+
+<%
+  /* Safe defaults */
+  const _worlds = Array.isArray(worlds) ? worlds : [];
+  const _currentWorld = typeof currentWorld === 'string' ? currentWorld : '';
+
+  function escHtml(s) {
+    if (s == null) return '';
+    return String(s).replace(/[&<>"']/g, m => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[m]));
+  }
+  function escAttr(s) {
+    if (s == null) return '';
+    return String(s).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+  }
+%>
+
+<div class="worlds-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="worlds-header">
+        <div class="worlds-header-left">
+            <h1 class="worlds-title">
+                <i class="fas fa-globe"></i>
+                Worlds
+            </h1>
+            <p class="worlds-subtitle">
+                <span>Manage worlds for</span>
+                <span class="server-name"><%= escHtml(server.name) %></span>
+            </p>
+        </div>
+        <div class="worlds-actions">
+            <button type="button" class="admin-btn" onclick="showUploadWorld()">
+                <i class="fas fa-upload"></i> Upload World
+            </button>
+            <a href="/servers/<%= server.id %>/worlds/marketplace" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                <i class="fas fa-store"></i> Marketplace
+            </a>
+        </div>
+    </div>
+
+    <!-- ========== FLASH ========== -->
+    <% if (typeof success !== 'undefined' && success) { %>
+        <div class="worlds-alert is-success">
+            <i class="fas fa-check-circle"></i>
+            <span><%= escHtml(success) %></span>
+        </div>
+    <% } %>
+    <% if (typeof error !== 'undefined' && error) { %>
+        <div class="worlds-alert is-danger">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><%= escHtml(error) %></span>
+        </div>
+    <% } %>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="worlds-stat-grid">
+        <div class="worlds-stat is-info">
+            <div class="worlds-stat-head">
+                <span class="worlds-stat-label"><i class="fas fa-globe"></i> Total Worlds</span>
+                <div class="worlds-stat-icon"><i class="fas fa-globe"></i></div>
+            </div>
+            <div class="worlds-stat-value"><%= _worlds.length %></div>
+            <div class="worlds-stat-sub">available on this server</div>
+        </div>
+
+        <div class="worlds-stat is-success">
+            <div class="worlds-stat-head">
+                <span class="worlds-stat-label"><i class="fas fa-check-circle"></i> Active World</span>
+                <div class="worlds-stat-icon"><i class="fas fa-check-circle"></i></div>
+            </div>
+            <div class="worlds-stat-value is-name">
+                <%= _currentWorld ? escHtml(_currentWorld) : 'None' %>
+            </div>
+            <div class="worlds-stat-sub">currently loaded</div>
+        </div>
+    </div>
+
+    <!-- ========== WORLDS CARD ========== -->
+    <div class="worlds-card">
+        <div class="worlds-card-head">
+            <h6><i class="fas fa-globe-americas"></i> Your Worlds</h6>
+            <span class="count-badge"><%= _worlds.length %> total</span>
+        </div>
+
+        <% if (_worlds.length === 0) { %>
+            <div class="worlds-empty">
+                <div class="empty-icon"><i class="fas fa-globe"></i></div>
+                <div class="empty-title">No worlds found</div>
+                <div class="empty-desc">
+                    Start the server to generate a world, upload an existing one, or install from the marketplace.
+                </div>
+                <div class="empty-actions">
+                    <button type="button" class="admin-btn" onclick="showUploadWorld()">
+                        <i class="fas fa-upload"></i> Upload World
+                    </button>
+                    <a href="/servers/<%= server.id %>/worlds/marketplace" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                        <i class="fas fa-store"></i> Browse Marketplace
+                    </a>
+                </div>
+            </div>
+        <% } else { %>
+            <div style="overflow-x:auto;">
+                <table class="worlds-table">
+                    <thead>
+                        <tr>
+                            <th>World</th>
+                            <th>Size</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% _worlds.forEach(function(w) {
+                            const name = String(w.name || '');
+                            const safeName = escAttr(name);
+                            const isActive = name === _currentWorld;
+                            const size = w.size != null ? String(w.size) : '—';
+                        %>
+                            <tr>
+                                <td class="cell-world" data-label="World">
+                                    <div class="world-cell">
+                                        <div class="world-icon <%= isActive ? 'is-active' : '' %>">
+                                            <i class="fas fa-globe"></i>
+                                        </div>
+                                        <div class="world-info">
+                                            <div class="world-name"><%= escHtml(name) %></div>
+                                            <div class="world-meta">
+                                                <%= isActive ? 'Currently loaded' : 'Not active' %>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td data-label="Size">
+                                    <span style="font-family:'JetBrains Mono',monospace;font-size:11px;">
+                                        <%= escHtml(size) %>
+                                    </span>
+                                </td>
+                                <td data-label="Status">
+                                    <% if (isActive) { %>
+                                        <span class="world-badge is-active">
+                                            <i class="fas fa-circle" style="font-size:6px;"></i> Loaded
+                                        </span>
+                                    <% } else { %>
+                                        <span class="world-badge is-inactive">Inactive</span>
+                                    <% } %>
+                                </td>
+                                <td class="cell-actions" style="text-align:right;">
+                                    <div class="row-actions">
+                                        <a href="/servers/<%= server.id %>/worlds/download/<%= encodeURIComponent(name) %>"
+                                           class="admin-btn"
+                                           title="Download">
+                                            <i class="fas fa-download"></i>
+                                        </a>
+                                        <% if (!isActive) { %>
+                                            <button type="button"
+                                                    class="admin-btn is-success"
+                                                    onclick="switchWorld('<%= safeName %>')"
+                                                    title="Activate world">
+                                                <i class="fas fa-play"></i>
+                                            </button>
+                                            <button type="button"
+                                                    class="admin-btn is-danger"
+                                                    onclick="deleteWorld('<%= safeName %>')"
+                                                    title="Delete world">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        <% } %>
+                                        <button type="button"
+                                                class="admin-btn is-warning"
+                                                onclick="renameWorld('<%= safeName %>')"
+                                                title="Rename world">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+</div>
+
+<!-- Hidden file input -->
+<input type="file" id="worldFile" accept=".zip,.rar,.7z,.tar,.tar.gz,.tgz,.tar.bz2,.tbz2,.tbz" style="display:none;" onchange="handleWorldUpload(event)">
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Escape helpers
+       ================================================ */
+    function escapeHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+    }
+
+    /* ================================================
+       Upload world modal
+       ================================================ */
+    window.showUploadWorld = function () {
+        Modal.custom({
+            title: 'Upload World',
+            icon: 'fas fa-upload',
+            iconColor: 'info',
+            message: 'Upload a .zip, .rar, .7z or .tar archive containing a Minecraft world (must include level.dat)',
+            content: `
+                <div class="admin-form-group" style="margin-bottom:16px;">
+                    <label>World Name</label>
+                    <input type="text" id="worldNameInput" class="admin-form-control"
+                           placeholder="MyWorld (leave blank for auto-name)">
+                </div>
+                <div id="worldDropzone" class="upload-dropzone">
+                    <i class="fas fa-cloud-upload-alt dz-icon"></i>
+                    <div class="dz-title">Drop a .zip, .rar, .7z or .tar world file or click to browse</div>
+                    <div class="dz-sub">Must contain level.dat</div>
+                </div>
+                <div id="worldUploadProgress" class="upload-progress-wrap" style="display:none;">
+                    <div class="upload-progress-bar">
+                        <div class="upload-progress-fill" id="worldProgressFill"></div>
+                    </div>
+                    <div class="upload-status" id="worldUploadStatus">Preparing…</div>
+                </div>
+            `,
+            buttons: [
+                { text: 'Cancel', color: 'secondary' },
+                { text: 'Browse Files', color: 'primary', icon: 'fas fa-folder-open', callback: () => {
+                    const fi = document.getElementById('worldFile');
+                    if (fi) fi.click();
+                }}
+            ]
+        });
+
+        setTimeout(() => {
+            const dz = document.getElementById('worldDropzone');
+            const fi = document.getElementById('worldFile');
+            if (!dz || !fi) return;
+
+            ['dragenter', 'dragover'].forEach(ev => {
+                dz.addEventListener(ev, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dz.classList.add('is-dragover');
+                });
+            });
+            ['dragleave', 'drop'].forEach(ev => {
+                dz.addEventListener(ev, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dz.classList.remove('is-dragover');
+                });
+            });
+            dz.addEventListener('drop', e => {
+                const files = e.dataTransfer && e.dataTransfer.files;
+                if (files && files.length) {
+                    fi.files = files;
+                    window.handleWorldUpload({ target: { files } });
+                }
+            });
+            dz.addEventListener('click', () => fi.click());
+        }, 100);
+    };
+
+    /* ================================================
+       Upload handler — real progress + proper error handling
+       ================================================ */
+    window.handleWorldUpload = async function (event) {
+        const file = event.target && event.target.files && event.target.files[0];
+        if (!file) return;
+
+        if (!/\.(zip|rar|7z|tar|tar\.gz|tgz|tar\.bz2|tbz2|tbz)$/i.test(file.name)) {
+            safeToast('Only .zip, .rar, .7z or .tar archives are accepted', 'warning');
+            return;
+        }
+        if (file.size > 500 * 1024 * 1024) {
+            safeToast('File too large (max 500 MB)', 'warning');
+            return;
+        }
+
+        const nameInput = document.getElementById('worldNameInput');
+        const customName = nameInput ? nameInput.value.trim() : '';
+
+        const fd = new FormData();
+        fd.append('worldFile', file);
+        if (customName) fd.append('name', customName);
+
+        const progressDiv = document.getElementById('worldUploadProgress');
+        const progressFill = document.getElementById('worldProgressFill');
+        const statusText = document.getElementById('worldUploadStatus');
+        if (progressDiv) progressDiv.style.display = 'block';
+        if (progressFill) progressFill.style.width = '0%';
+        if (statusText) statusText.textContent = 'Uploading…';
+
+        try {
+            const result = await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', `/servers/${SERVER_ID}/worlds/upload`);
+
+                xhr.upload.addEventListener('progress', (e) => {
+                    if (e.lengthComputable && progressFill && statusText) {
+                        const pct = Math.round((e.loaded / e.total) * 100);
+                        progressFill.style.width = pct + '%';
+                        statusText.textContent = `Uploading… ${pct}%`;
+                    }
+                });
+
+                xhr.addEventListener('load', () => {
+                    try {
+                        const result = JSON.parse(xhr.responseText);
+                        if (xhr.status >= 200 && xhr.status < 300 && result.success) {
+                            resolve(result);
+                        } else {
+                            reject(new Error((result && result.error) || 'Upload failed'));
+                        }
+                    } catch (e) {
+                        reject(new Error('Invalid response from server'));
+                    }
+                });
+
+                xhr.addEventListener('error', () => reject(new Error('Network error')));
+                xhr.addEventListener('abort', () => reject(new Error('Upload cancelled')));
+
+                xhr.send(fd);
+            });
+
+            if (progressFill) progressFill.style.width = '100%';
+            if (statusText) statusText.textContent = 'Upload complete!';
+            safeToast(result.message || 'World uploaded successfully', 'success');
+            setTimeout(() => window.location.reload(), 800);
+        } catch (err) {
+            safeToast('Upload error: ' + err.message, 'error');
+            if (progressDiv) progressDiv.style.display = 'none';
+        }
+    };
+
+    /* ================================================
+       World actions
+       ================================================ */
+    window.switchWorld = async function (worldName) {
+        const confirmed = await Modal.confirm(
+            `Switch to world "${worldName}"? The current world will be backed up automatically.`,
+            {
+                title: 'Switch World',
+                confirmText: 'Switch',
+                cancelText: 'Cancel'
+            }
+        );
+        if (!confirmed) return;
+        await performAction('switch', { worldName }, `Switched to ${worldName}`);
+    };
+
+    window.deleteWorld = async function (worldName) {
+        const confirmed = await Modal.confirm(
+            `Delete world "${worldName}"? This cannot be undone.`,
+            {
+                title: 'Delete World',
+                confirmText: 'Delete',
+                cancelText: 'Cancel',
+                isDangerous: true
+            }
+        );
+        if (!confirmed) return;
+        await performAction('delete', { worldName }, `Deleted ${worldName}`);
+    };
+
+    window.renameWorld = async function (oldName) {
+        const newName = await Modal.prompt('Enter new world name:', oldName, {
+            title: 'Rename World',
+            placeholder: 'New world name…'
+        });
+        if (!newName || newName === oldName) return;
+
+        if (!/^[a-zA-Z0-9_\-]+$/.test(newName)) {
+            safeToast('World name can only contain letters, numbers, dashes, and underscores', 'warning');
+            return;
+        }
+
+        await performAction('rename', { oldName, newName }, `Renamed to ${newName}`);
+    };
+
+    /* ================================================
+       Common action handler
+       ================================================ */
+    async function performAction(action, body, successMsg) {
+        const loading = Modal.showLoading('Processing…', 'Please wait');
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/worlds/${action}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (res.ok && data && data.success) {
+                safeToast(data.message || successMsg || 'Done', 'success');
+                setTimeout(() => window.location.reload(), 600);
+            } else {
+                safeToast((data && data.error) || 'Operation failed', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    }
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

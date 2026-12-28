@@ -1,0 +1,810 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+/* ================================================
+   EDIT SERVER — matches Black & White theme
+   ================================================ */
+
+.edit-server-page { padding: 20px; max-width: 1280px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.edit-server-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+}
+.edit-server-back {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+    margin-top: 4px;
+}
+.edit-server-back:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+    color: var(--text-white);
+}
+.edit-server-back:active { transform: scale(0.96); }
+
+.edit-server-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.edit-server-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.edit-server-title .server-name-tag {
+    color: var(--text-white);
+    font-weight: 700;
+}
+.edit-server-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.edit-server-subtitle .meta-mono {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+}
+.edit-server-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+
+/* ---------- Layout ---------- */
+.edit-server-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 900px) {
+    .edit-server-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section header ---------- */
+.edit-server-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.edit-server-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.edit-server-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Field rows ---------- */
+.field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+.field-row.cols-2 { grid-template-columns: 1fr 1fr; }
+.field-row:last-child { margin-bottom: 0; }
+@media (max-width: 640px) {
+    .field-row.cols-2 { grid-template-columns: 1fr; }
+}
+
+/* ---------- Read-only field ---------- */
+.readonly-field {
+    padding: 10px 12px;
+    background: var(--bg-dark);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.readonly-field .ro-hint {
+    font-family: inherit;
+    font-weight: 400;
+    font-size: 10px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+/* ---------- Actions ---------- */
+.edit-server-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+}
+.edit-server-actions .spacer { flex: 1; }
+@media (max-width: 640px) {
+    .edit-server-actions { flex-direction: column-reverse; }
+    .edit-server-actions > * { width: 100%; justify-content: center; }
+}
+
+/* ---------- Sidebar info card ---------- */
+.info-card .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+}
+.info-card .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.info-card .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Info rows ---------- */
+.info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border-light);
+    font-size: 12px;
+}
+.info-row:last-child { border-bottom: none; padding-bottom: 0; }
+.info-row:first-child { padding-top: 0; }
+.info-row .label {
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+.info-row .value {
+    color: var(--text-primary);
+    font-weight: 600;
+    text-align: right;
+    word-break: break-word;
+    min-width: 0;
+}
+.info-row .value.mono {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    font-weight: 600;
+}
+.info-row .value.section-title {
+    color: var(--text-white);
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+.info-row .copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px; height: 22px;
+    border-radius: 4px;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 10px;
+    margin-left: 6px;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+}
+.info-row .copy-btn:hover {
+    border-color: var(--border-hover);
+    color: var(--text-white);
+    background: var(--bg-card-hover);
+}
+
+/* ---------- Available ports ---------- */
+.ports-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 140px;
+    overflow-y: auto;
+    padding: 10px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    margin-top: 8px;
+}
+.port-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 8px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 10px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-weight: 600;
+    color: var(--text-primary);
+    transition: all var(--transition-fast);
+}
+.port-chip.is-current {
+    background: var(--success-bg);
+    border-color: var(--success-border);
+    color: var(--success);
+}
+
+/* ---------- Status indicator ---------- */
+.status-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+.status-indicator.online,
+.status-indicator.running {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.status-indicator.offline,
+.status-indicator.stopped {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+.status-indicator.starting,
+.status-indicator.stopping,
+.status-indicator.suspended {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.status-indicator::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.status-indicator.online::before,
+.status-indicator.running::before {
+    animation: pulse 2s infinite;
+}
+
+/* ---------- Danger zone ---------- */
+.danger-zone {
+    padding-top: 16px;
+    margin-top: 4px;
+    border-top: 1px solid var(--danger-border);
+}
+.danger-zone .dz-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--danger);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.danger-zone .dz-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.5;
+    margin-bottom: 10px;
+}
+
+/* ---------- Submit button in loading state ---------- */
+.btn-loading {
+    opacity: 0.6;
+    pointer-events: none;
+}
+</style>
+
+<div class="edit-server-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="edit-server-header">
+        <a href="/admin/servers" class="edit-server-back" title="Back to servers">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+        <div style="min-width:0;">
+            <h1 class="edit-server-title">
+                <i class="fas fa-sliders-h"></i>
+                Edit Server:
+                <span class="server-name-tag"><%= editServer.name %></span>
+            </h1>
+            <p class="edit-server-subtitle">
+                <span class="meta-mono">#<%= editServer.id %></span>
+                <span class="divider-dot"></span>
+                <span class="status-indicator <%= editServer.status %>"><%= editServer.status %></span>
+                <span class="divider-dot"></span>
+                <span class="meta-mono"><%= editServer.server_ip || '0.0.0.0' %>:<%= editServer.port %></span>
+            </p>
+        </div>
+    </div>
+
+    <form method="POST" action="/admin/servers/<%= editServer.id %>/update" id="editForm">
+        <div class="edit-server-grid">
+
+            <!-- ========== FORM COLUMN ========== -->
+            <div>
+
+                <!-- Basic information -->
+                <div class="admin-card edit-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-info-circle"></i> Basic Information</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Server Name <span class="required">*</span></label>
+                            <input type="text" name="name" class="admin-form-control"
+                                   value="<%= editServer.name %>" required minlength="3" maxlength="64">
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:16px;">
+                            <label>Description <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                            <textarea name="description" class="admin-form-control" rows="2" maxlength="500"
+                                      placeholder="Describe this server..." style="resize:vertical;"><%= editServer.description || '' %></textarea>
+                            <div class="admin-form-hint">Up to 500 characters</div>
+                        </div>
+
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Owner</label>
+                            <select name="owner_id" class="admin-form-control">
+                                <% users.forEach(function(u) { %>
+                                <option value="<%= u.id %>" <%= editServer.owner_id === u.id ? 'selected' : '' %>><%= u.username %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Network -->
+                <div class="admin-card edit-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-network-wired"></i> Network</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Port <span class="required">*</span></label>
+                                <select name="port" id="portSelect" class="admin-form-control" required>
+                                    <option value="<%= editServer.port %>">Port <%= editServer.port %> (Current)</option>
+                                </select>
+                                <div class="admin-form-hint" id="portHint">Available ports shown below.</div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Server IP <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                                <input type="text" name="server_ip" class="admin-form-control"
+                                       value="<%= editServer.server_ip || '' %>" placeholder="0.0.0.0">
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Software (read-only) -->
+                <div class="admin-card edit-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-cube"></i> Software</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Type</label>
+                                <div class="readonly-field">
+                                    <span><%= editServer.server_type %></span>
+                                    <span class="ro-hint">Read only</span>
+                                </div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Version</label>
+                                <div class="readonly-field">
+                                    <span><%= editServer.version %></span>
+                                    <span class="ro-hint">Read only</span>
+                                </div>
+                                <div class="admin-form-hint">
+                                    Change from <a href="/servers/<%= editServer.id %>/dashboard" style="color:var(--text-white);text-decoration:underline;">server dashboard</a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Resources -->
+                <div class="admin-card edit-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-microchip"></i> Resources</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="field-row cols-2">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>RAM (MB) <span class="required">*</span></label>
+                                <input type="number" name="ram" class="admin-form-control"
+                                       value="<%= editServer.ram %>" min="512" step="256" required>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>CPU Cores <span class="required">*</span></label>
+                                <input type="number" name="cpu" class="admin-form-control"
+                                       value="<%= editServer.cpu || 1 %>" min="1" max="16" required>
+                            </div>
+                        </div>
+
+                        <div class="field-row cols-2" style="margin-top:16px;">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Disk (MB) <span class="required">*</span></label>
+                                <input type="number" name="disk" class="admin-form-control"
+                                       value="<%= editServer.disk || 10240 %>" min="1024" step="1024" required>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Backup Limit</label>
+                                <input type="number" name="backup_limit" class="admin-form-control"
+                                       value="<%= editServer.backup_limit || 10 %>" min="1" max="100">
+                                <div class="admin-form-hint">Older backups auto-deleted</div>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Allocation Limit</label>
+                                <input type="number" name="allocation_limit" class="admin-form-control"
+                                       value="<%= editServer.allocation_limit || 5 %>" min="1" max="100">
+                                <div class="admin-form-hint">Max network ports server can assign</div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Advanced -->
+                <div class="admin-card edit-server-section" style="margin-bottom:24px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-terminal"></i> Advanced</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label>Java Startup Command <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                            <textarea name="startup_command" class="admin-form-control" rows="2"
+                                      style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;"
+                                      placeholder="java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui"><%= editServer.startup_command || '' %></textarea>
+                            <div class="admin-form-hint">
+                                Placeholders: <code style="color:var(--text-primary);">{xms}</code>,
+                                <code style="color:var(--text-primary);">{ram}</code>,
+                                <code style="color:var(--text-primary);">{jar}</code> — leave empty for default
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="edit-server-actions">
+                    <a href="/admin/servers" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-arrow-left"></i> Back
+                    </a>
+                    <button type="submit" class="admin-btn admin-btn-primary" id="submitBtn">
+                        <i class="fas fa-save"></i> Save Changes
+                    </button>
+                    <div class="spacer"></div>
+                    <a href="/servers/<%= editServer.id %>/dashboard" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-cog"></i> Manage Server
+                    </a>
+                </div>
+
+            </div>
+
+            <!-- ========== SIDEBAR ========== -->
+            <div>
+
+                <!-- Server info -->
+                <div class="admin-card info-card" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-info-circle"></i> Server Info</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="info-row">
+                            <span class="label">Server ID</span>
+                            <span class="value mono">#<%= editServer.id %></span>
+                        </div>
+
+                        <div class="info-row">
+                            <span class="label">Status</span>
+                            <span class="status-indicator <%= editServer.status %>"><%= editServer.status %></span>
+                        </div>
+
+                        <div class="info-row">
+                            <span class="label">Address</span>
+                            <span class="value mono">
+                                <%= editServer.server_ip || '0.0.0.0' %>:<%= editServer.port %>
+                                <button type="button" class="copy-btn" title="Copy address"
+                                        onclick="copyText('<%= editServer.server_ip || '0.0.0.0' %>:<%= editServer.port %>')">
+                                    <i class="fas fa-copy"></i>
+                                </button>
+                            </span>
+                        </div>
+
+                        <div class="info-row">
+                            <span class="label">Created</span>
+                            <span class="value"><%= new Date(editServer.created_at).toLocaleString() %></span>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Node info -->
+                <div class="admin-card info-card" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-server"></i> Hosting Node</h6>
+                    </div>
+                    <div class="admin-card-body">
+
+                        <div class="info-row">
+                            <span class="label">Node</span>
+                            <span class="value section-title"><%= editServer.node_name || 'N/A' %></span>
+                        </div>
+
+                        <% if (editServer.node_name) { %>
+                        <div class="info-row">
+                            <span class="label">Node Address</span>
+                            <span class="value mono">
+                                <%= editServer.node_ip %>:<%= editServer.node_daemon_port %>
+                            </span>
+                        </div>
+                        <% } %>
+
+                        <div class="info-row" style="align-items:flex-start;flex-direction:column;gap:8px;padding-top:12px;margin-top:8px;border-top:1px solid var(--border-light);">
+                            <span class="label" style="font-weight:600;color:var(--text-primary);text-transform:uppercase;font-size:10px;letter-spacing:0.4px;">Available Ports</span>
+                            <div id="availablePortsContainer" style="width:100%;">
+                                <div id="portsLoading" style="color:var(--text-muted);font-size:11px;padding:8px 0;">
+                                    <i class="fas fa-spinner fa-spin"></i> Loading…
+                                </div>
+                                <div class="ports-list" id="portsList" style="display:none;"></div>
+                                <div id="portsError" style="display:none;color:var(--warning);font-size:11px;padding:4px 0;">
+                                    <i class="fas fa-exclamation-triangle"></i> Unable to load available ports
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="info-row" style="padding-top:12px;margin-top:8px;border-top:1px solid var(--border-light);">
+                            <a href="/servers/<%= editServer.id %>/network" class="admin-btn" style="width:100%;justify-content:center;font-size:12px;">
+                                <i class="fas fa-network-wired"></i> Manage Network Allocations
+                            </a>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Danger zone -->
+                <div class="admin-card info-card">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-exclamation-triangle" style="color:var(--danger);opacity:1;"></i> Danger Zone</h6>
+                    </div>
+                    <div class="admin-card-body">
+                        <div class="danger-zone" style="border-top:none;padding-top:0;">
+                            <div class="dz-label"><i class="fas fa-trash-alt"></i> Delete Server</div>
+                            <div class="dz-desc">
+                                Permanently delete this server and all its files. This cannot be undone.
+                            </div>
+                            <button type="button" class="admin-btn admin-btn-danger"
+                                    style="width:100%;"
+                                    onclick="deleteServerFinal(<%= editServer.id %>, '<%= editServer.name.replace(/'/g, "\\'") %>')">
+                                <i class="fas fa-trash-alt"></i> Delete Server
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+    </form>
+</div>
+
+<script>
+/* ============================================
+   Utilities
+   ============================================ */
+function copyText(text) {
+    navigator.clipboard.writeText(text)
+        .then(() => showToast('Copied to clipboard', 'success'))
+        .catch(() => showToast('Failed to copy', 'error'));
+}
+
+/* ============================================
+   Port loading
+   ============================================ */
+async function loadAvailablePorts(nodeId, currentPort) {
+    const portsLoading = document.getElementById('portsLoading');
+    const portsList    = document.getElementById('portsList');
+    const portsError   = document.getElementById('portsError');
+    const portSelect   = document.getElementById('portSelect');
+    const portHint     = document.getElementById('portHint');
+
+    try {
+        const res = await fetch('/api/nodes/' + nodeId + '/ports');
+        if (!res.ok) throw new Error('Failed to fetch ports');
+        const data = await res.json();
+        const available = data.available || [];
+
+        // Hide loader
+        portsLoading.style.display = 'none';
+
+        // Rebuild dropdown: current port first, then available (excluding duplicates)
+        portSelect.innerHTML = `<option value="${currentPort}">Port ${currentPort} (Current)</option>`;
+        available
+            .filter(p => p !== currentPort)
+            .slice(0, 50)
+            .forEach(port => {
+                const opt = document.createElement('option');
+                opt.value = port;
+                opt.textContent = 'Port ' + port;
+                portSelect.appendChild(opt);
+            });
+
+        if (available.length === 0) {
+            portHint.textContent = 'No additional free ports on this node.';
+        } else {
+            portHint.textContent = `${available.length} ports available — showing first 50.`;
+        }
+
+        // Show ports in sidebar
+        if (available.length === 0) {
+            portsList.innerHTML = '<span style="color:var(--warning);font-size:11px;">No additional free ports available</span>';
+        } else {
+            portsList.innerHTML = available.slice(0, 30).map(port => {
+                const isCurrent = port === currentPort;
+                return `<span class="port-chip${isCurrent ? ' is-current' : ''}">${port}</span>`;
+            }).join('') + (available.length > 30
+                ? `<span style="color:var(--text-muted);font-size:10px;align-self:center;padding-left:4px;">+${available.length - 30} more</span>`
+                : '');
+        }
+        portsList.style.display = 'flex';
+
+    } catch (err) {
+        console.debug('[loadAvailablePorts]', err);
+        portsLoading.style.display = 'none';
+        portsError.style.display = 'block';
+        portHint.textContent = 'Unable to load available ports.';
+    }
+}
+
+/* ============================================
+   Submit
+   ============================================ */
+document.getElementById('editForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+    const form = e.target;
+    const data = Object.fromEntries(new FormData(form));
+
+    try {
+        const res = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        const result = await res.json();
+
+        if (result.success) {
+            showToast(result.message || 'Server updated successfully', 'success');
+            setTimeout(() => { window.location.href = '/admin/servers'; }, 1200);
+        } else {
+            showToast(result.error || 'Failed to update server', 'error');
+            btn.disabled = false;
+            btn.classList.remove('btn-loading');
+            btn.innerHTML = '<i class="fas fa-save"></i> Save Changes';
+        }
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = '<i class="fas fa-save"></i> Save Changes';
+    }
+});
+
+/* ============================================
+   Delete
+   ============================================ */
+async function deleteServerFinal(serverId, serverName) {
+    const confirmed = await Modal.confirm(
+        `Permanently delete "${serverName}"? All files, backups, and data will be removed. This cannot be undone.`,
+        {
+            title: 'Delete Server',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            isDangerous: true
+        }
+    );
+    if (!confirmed) return;
+
+    try {
+        const res = await fetch(`/admin/servers/${serverId}/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await res.json();
+
+        if (data.success) {
+            showToast('Server deleted', 'success');
+            setTimeout(() => { window.location.href = '/admin/servers'; }, 500);
+        } else {
+            showToast(data.error || 'Failed to delete server', 'error');
+        }
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+    }
+}
+
+/* ============================================
+   Boot
+   ============================================ */
+document.addEventListener('DOMContentLoaded', () => {
+    const nodeId = <%= editServer.node_id || 'null' %>;
+    const currentPort = <%= editServer.port || 0 %>;
+    if (nodeId) {
+        loadAvailablePorts(nodeId, currentPort);
+    } else {
+        document.getElementById('portsLoading').style.display = 'none';
+        document.getElementById('portsError').style.display = 'block';
+    }
+});
+</script>
+
+<%- include('../partials/admin-footer') %>

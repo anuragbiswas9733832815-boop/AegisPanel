@@ -1,0 +1,748 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+/* ================================================
+   USER MANAGEMENT — matches Black & White theme
+   Consistent with Node & Server Management pages
+   ================================================ */
+
+.users-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.users-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.users-header-left { min-width: 0; }
+.users-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.users-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.users-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.users-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+
+/* ---------- Stat cards ---------- */
+.users-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.users-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.users-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.users-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.users-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.users-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+.users-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.users-stat:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+.users-stat:hover::before { opacity: 1; }
+
+.users-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.users-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.users-stat-label i { font-size: 11px; opacity: 0.8; }
+.users-stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.users-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.users-stat.is-success .users-stat-value { color: var(--success); }
+.users-stat.is-danger  .users-stat-value { color: var(--danger); }
+.users-stat.is-warning .users-stat-value { color: var(--warning); }
+.users-stat.is-info    .users-stat-value { color: var(--info); }
+
+/* ---------- Filters card ---------- */
+.filters-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+    margin-bottom: 20px;
+}
+.filters-form {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.filter-field { position: relative; }
+.filter-field.search { flex: 1; min-width: 220px; }
+.filter-field.search .fa-search {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+.filter-field.search .admin-form-control { padding-left: 34px; }
+.filter-field select.admin-form-control {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 32px;
+    min-width: 130px;
+    cursor: pointer;
+}
+
+.active-filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-light);
+}
+.filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    font-size: 11px;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+.filter-pill .pill-label { color: var(--text-muted); }
+.filter-pill .pill-value { color: var(--text-white); font-weight: 600; }
+.filter-pill .pill-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 9px;
+    transition: all var(--transition-fast);
+    text-decoration: none;
+}
+.filter-pill .pill-close:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+/* ---------- Table card ---------- */
+.users-table-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.users-table-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.users-table-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.users-table-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.users-table-head .count-badge {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+/* ---------- Table ---------- */
+.users-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.users-table thead th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    white-space: nowrap;
+}
+.users-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+.users-table tbody tr { transition: background var(--transition-fast); }
+.users-table tbody tr:hover td { background: var(--bg-card-hover); }
+.users-table tbody tr:last-child td { border-bottom: none; }
+
+/* ---------- User cell ---------- */
+.user-cell {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.user-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 13px;
+    flex-shrink: 0;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.user-avatar.is-admin {
+    background: var(--warning-bg);
+    border-color: var(--warning-border);
+    color: var(--warning);
+}
+.user-name {
+    font-weight: 600;
+    color: var(--text-white);
+    font-size: 0.88rem;
+    line-height: 1.2;
+}
+.user-id {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    margin-top: 2px;
+}
+
+/* ---------- Role badge ---------- */
+.role-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+.role-badge.is-admin {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.role-badge.is-user {
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+}
+.role-badge i { font-size: 9px; }
+
+/* ---------- Status indicator ---------- */
+.status-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+.status-indicator.active {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.status-indicator.suspended {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.status-indicator::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.status-indicator.active::before {
+    animation: pulse 2s infinite;
+}
+
+/* ---------- Row actions ---------- */
+.row-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+}
+.row-actions .admin-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+}
+.row-actions .admin-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.row-actions .admin-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+.row-actions .admin-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+/* ---------- Empty state ---------- */
+.users-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.users-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--text-muted);
+    opacity: 0.5;
+}
+.users-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.users-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 360px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+    .users-table .col-email,
+    .users-table .col-date { display: none; }
+}
+@media (max-width: 768px) {
+    .users-page { padding: 14px; }
+    .users-title { font-size: 20px; }
+    .users-header { flex-direction: column; align-items: stretch; }
+    .users-header .admin-btn { width: 100%; justify-content: center; }
+    .filters-form { flex-direction: column; align-items: stretch; }
+    .filter-field.search { min-width: 0; }
+    .filter-field select.admin-form-control { width: 100%; }
+
+    /* Table → cards */
+    .users-table thead { display: none; }
+    .users-table,
+    .users-table tbody,
+    .users-table tr,
+    .users-table td { display: block; width: 100%; }
+    .users-table tr {
+        border-bottom: 1px solid var(--border);
+        padding: 14px;
+        position: relative;
+    }
+    .users-table tr:last-child { border-bottom: none; }
+    .users-table td {
+        padding: 4px 0;
+        border: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+    .users-table td::before {
+        content: attr(data-label);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .users-table td.cell-user {
+        display: block;
+        padding-bottom: 12px;
+        margin-bottom: 4px;
+        border-bottom: 1px solid var(--border-light);
+    }
+    .users-table td.cell-user::before { display: none; }
+    .users-table td.cell-actions {
+        padding-top: 12px;
+        margin-top: 8px;
+        border-top: 1px solid var(--border-light);
+    }
+    .users-table td.cell-actions::before { display: none; }
+    .row-actions { width: 100%; justify-content: flex-end; }
+    .row-actions .admin-btn { width: auto; min-width: 44px; padding: 0 10px; }
+}
+</style>
+
+<div class="users-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="users-header">
+        <div class="users-header-left">
+            <h1 class="users-title">
+                <i class="fas fa-users"></i>
+                User Management
+            </h1>
+            <p class="users-subtitle">
+                <span>Manage all registered users</span>
+                <span class="divider-dot"></span>
+                <span><strong style="color:var(--text-primary);"><%= users.length %></strong> total</span>
+            </p>
+        </div>
+        <a href="/admin/users/create" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+            <i class="fas fa-user-plus"></i> New User
+        </a>
+    </div>
+
+    <!-- ========== STAT CARDS ========== -->
+    <%
+        const adminCount     = users.filter(u => u.role === 'admin').length;
+        const activeCount    = users.filter(u => u.status === 'active').length;
+        const suspendedCount = users.filter(u => u.status === 'suspended').length;
+    %>
+    <div class="users-stat-grid">
+        <div class="users-stat">
+            <div class="users-stat-head">
+                <span class="users-stat-label"><i class="fas fa-users"></i> Total Users</span>
+            </div>
+            <div class="users-stat-value"><%= users.length %></div>
+            <div class="users-stat-sub">registered in the panel</div>
+        </div>
+        <div class="users-stat is-warning">
+            <div class="users-stat-head">
+                <span class="users-stat-label"><i class="fas fa-shield-halved"></i> Admins</span>
+            </div>
+            <div class="users-stat-value"><%= adminCount %></div>
+            <div class="users-stat-sub">with elevated access</div>
+        </div>
+        <div class="users-stat is-success">
+            <div class="users-stat-head">
+                <span class="users-stat-label"><i class="fas fa-check-circle"></i> Active</span>
+            </div>
+            <div class="users-stat-value"><%= activeCount %></div>
+            <div class="users-stat-sub">can log in normally</div>
+        </div>
+        <div class="users-stat is-danger">
+            <div class="users-stat-head">
+                <span class="users-stat-label"><i class="fas fa-ban"></i> Suspended</span>
+            </div>
+            <div class="users-stat-value"><%= suspendedCount %></div>
+            <div class="users-stat-sub">restricted accounts</div>
+        </div>
+    </div>
+
+    <!-- ========== FILTERS ========== -->
+    <div class="filters-card">
+        <form method="GET" class="filters-form">
+            <div class="filter-field search">
+                <i class="fas fa-search"></i>
+                <input type="text" name="search" value="<%= search %>" class="admin-form-control" placeholder="Search by username or email...">
+            </div>
+            <div class="filter-field">
+                <select name="role" class="admin-form-control">
+                    <option value="">All Roles</option>
+                    <option value="admin" <%= role==='admin' ? 'selected' : '' %>>Admin</option>
+                    <option value="user"  <%= role==='user'  ? 'selected' : '' %>>User</option>
+                </select>
+            </div>
+            <div class="filter-field">
+                <select name="status" class="admin-form-control">
+                    <option value="">All Status</option>
+                    <option value="active"    <%= status==='active'    ? 'selected' : '' %>>Active</option>
+                    <option value="suspended" <%= status==='suspended' ? 'selected' : '' %>>Suspended</option>
+                </select>
+            </div>
+            <button class="admin-btn admin-btn-primary" type="submit">
+                <i class="fas fa-filter"></i> Filter
+            </button>
+        </form>
+
+        <% if (search || role || status) { %>
+        <div class="active-filters">
+            <% if (search) { %>
+            <span class="filter-pill">
+                <span class="pill-label">Search:</span>
+                <span class="pill-value"><%= search %></span>
+                <a href="?<%= role ? 'role=' + role + '&' : '' %><%= status ? 'status=' + status : '' %>" class="pill-close" title="Clear search">
+                    <i class="fas fa-times"></i>
+                </a>
+            </span>
+            <% } %>
+            <% if (role) { %>
+            <span class="filter-pill">
+                <span class="pill-label">Role:</span>
+                <span class="pill-value"><%= role %></span>
+                <a href="?<%= search ? 'search=' + encodeURIComponent(search) + '&' : '' %><%= status ? 'status=' + status : '' %>" class="pill-close" title="Clear role">
+                    <i class="fas fa-times"></i>
+                </a>
+            </span>
+            <% } %>
+            <% if (status) { %>
+            <span class="filter-pill">
+                <span class="pill-label">Status:</span>
+                <span class="pill-value"><%= status %></span>
+                <a href="?<%= search ? 'search=' + encodeURIComponent(search) + '&' : '' %><%= role ? 'role=' + role : '' %>" class="pill-close" title="Clear status">
+                    <i class="fas fa-times"></i>
+                </a>
+            </span>
+            <% } %>
+            <a href="/admin/users" class="admin-btn" style="padding:3px 10px;font-size:11px;text-decoration:none;">
+                <i class="fas fa-times"></i> Clear all
+            </a>
+        </div>
+        <% } %>
+    </div>
+
+    <!-- ========== TABLE CARD ========== -->
+    <div class="users-table-card">
+
+        <div class="users-table-head">
+            <h6><i class="fas fa-users-gear"></i> All Users</h6>
+            <span class="count-badge"><%= users.length %> shown</span>
+        </div>
+
+        <% if (users.length === 0) { %>
+            <div class="users-empty">
+                <% if (search || role || status) { %>
+                    <div class="empty-icon"><i class="fas fa-search"></i></div>
+                    <div class="empty-title">No matching users</div>
+                    <div class="empty-desc">Try adjusting your filters or search terms to find what you're looking for.</div>
+                    <a href="/admin/users" class="admin-btn" style="text-decoration:none;">
+                        <i class="fas fa-times"></i> Clear Filters
+                    </a>
+                <% } else { %>
+                    <div class="empty-icon"><i class="fas fa-users"></i></div>
+                    <div class="empty-title">No users yet</div>
+                    <div class="empty-desc">Get started by creating the first user account for your panel.</div>
+                    <a href="/admin/users/create" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                        <i class="fas fa-user-plus"></i> Create First User
+                    </a>
+                <% } %>
+            </div>
+        <% } else { %>
+            <div style="overflow-x:auto;">
+                <table class="users-table">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th class="col-email">Email</th>
+                            <th>Role</th>
+                            <th>Status</th>
+                            <th class="col-date">Registered</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% users.forEach(function(u) {
+                            const initial = (u.username || '?').charAt(0).toUpperCase();
+                            const isAdmin = u.role === 'admin';
+                            const isDefaultAdmin = u.username === 'admin';
+                        %>
+                        <tr>
+                            <td class="cell-user" data-label="User">
+                                <div class="user-cell">
+                                    <div class="user-avatar <%= isAdmin ? 'is-admin' : '' %>"><%= initial %></div>
+                                    <div style="min-width:0;">
+                                        <div class="user-name"><%= u.username %></div>
+                                        <div class="user-id">ID: <%= u.id %></div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="col-email" data-label="Email" style="font-size:0.82rem;"><%= u.email %></td>
+                            <td data-label="Role">
+                                <% if (isAdmin) { %>
+                                    <span class="role-badge is-admin"><i class="fas fa-shield-halved"></i> Admin</span>
+                                <% } else { %>
+                                    <span class="role-badge is-user">User</span>
+                                <% } %>
+                            </td>
+                            <td data-label="Status">
+                                <span class="status-indicator <%= u.status %>"><%= u.status %></span>
+                            </td>
+                            <td class="col-date" data-label="Registered" style="font-size:0.8rem;">
+                                <%= new Date(u.created_at).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' }) %>
+                            </td>
+                            <td class="cell-actions">
+                                <div class="row-actions">
+                                    <a href="/admin/users/<%= u.id %>/edit" class="admin-btn" title="Edit">
+                                        <i class="fas fa-edit"></i>
+                                    </a>
+                                    <button type="button"
+                                            class="admin-btn is-danger delete-user-btn"
+                                            data-user-id="<%= u.id %>"
+                                            data-user-name="<%= u.username %>"
+                                            title="<%= isDefaultAdmin ? 'Cannot delete default admin' : 'Delete' %>"
+                                            <%= isDefaultAdmin ? 'disabled' : '' %>>
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+</div>
+
+<script>
+/* ============================================
+   Delete user
+   ============================================ */
+async function deleteAdminUser(userId, username) {
+    const confirmed = await Modal.confirm(
+        `Delete user "${username}"? This will fail if they own any servers.`,
+        {
+            title: 'Delete User',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            isDangerous: true
+        }
+    );
+    if (!confirmed) return;
+
+    const loading = Modal.showLoading('Deleting user…', 'Please wait');
+
+    try {
+        const res = await fetch(`/admin/users/${userId}/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await res.json().catch(() => ({}));
+        loading.close();
+
+        if (data.success) {
+            showToast('User deleted successfully', 'success');
+            setTimeout(() => window.location.reload(), 500);
+        } else {
+            showToast(data.error || 'Failed to delete user', 'error');
+        }
+    } catch (err) {
+        loading.close();
+        showToast('Error: ' + err.message, 'error');
+    }
+}
+
+/* ============================================
+   Bind delete handlers (event delegation — safer than inline onclick)
+   ============================================ */
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.delete-user-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.userId;
+            const name = btn.dataset.userName;
+            deleteAdminUser(id, name);
+        });
+    });
+});
+</script>
+
+<%- include('../partials/admin-footer') %>

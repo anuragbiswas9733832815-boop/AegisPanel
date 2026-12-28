@@ -1,0 +1,1304 @@
+<%- include('../partials/header') %>
+
+<%
+  function escHtml(s) {
+    if (s == null) return '';
+    return String(s).replace(/[&<>"']/g, function(m) {
+      return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[m];
+    });
+  }
+  function escAttr(s) {
+    if (s == null) return '';
+    return String(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  const _allocations = Array.isArray(allocations) ? allocations : [];
+  const _primary = primaryAllocation || _allocations.find(a => a.is_primary === 1) || null;
+  const _available = Array.isArray(availablePorts) ? availablePorts : [];
+  const _node = node || null;
+  const _limit = Number(allocationLimit) > 0 ? Number(allocationLimit) : 5;
+  const _count = _allocations.length;
+  const _isFull = _count >= _limit;
+  const _canManage = !!canManage;
+%>
+
+<style>
+/* ================================================
+   SERVER NETWORK ALLOCATIONS — matches Panel Theme
+   ================================================ */
+
+.network-page {
+    padding: 20px;
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+/* ---------- Header ---------- */
+.network-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.network-header-left { min-width: 0; }
+.network-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.network-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.network-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.network-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+.network-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+.network-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* ---------- Sub-nav bar (matches other server pages) ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+    font-weight: 600;
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Stat cards (matches backups.ejs) ---------- */
+.network-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.network-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.network-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+}
+.network-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.network-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.network-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+.network-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+
+.network-stat:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+.network-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.network-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.network-stat-label i { font-size: 11px; opacity: 0.8; }
+.network-stat-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.network-stat.is-success .network-stat-icon { background: var(--success-bg); color: var(--success); }
+.network-stat.is-danger  .network-stat-icon { background: var(--danger-bg);  color: var(--danger); }
+.network-stat.is-info    .network-stat-icon { background: var(--info-bg);    color: var(--info); }
+.network-stat.is-warning .network-stat-icon { background: var(--warning-bg); color: var(--warning); }
+
+.network-stat-value {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.network-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.network-stat.is-success .network-stat-value { color: var(--success); }
+.network-stat.is-warning .network-stat-value { color: var(--warning); }
+
+/* Progress bar */
+.network-limit-bar {
+    height: 4px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 8px;
+}
+.network-limit-fill {
+    height: 100%;
+    background: var(--info);
+    border-radius: 2px;
+    transition: width 0.4s ease;
+}
+.network-limit-fill.is-warning { background: var(--warning); }
+.network-limit-fill.is-full    { background: var(--danger); }
+
+/* ---------- Main Card & Table ---------- */
+.network-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.network-card-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.network-card-head h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.network-card-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.count-badge {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.05);
+}
+
+/* Table */
+.network-table-wrapper { overflow-x: auto; }
+.network-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.network-table th {
+    background: var(--bg-dark);
+    padding: 12px 16px;
+    text-align: left;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+}
+.network-table td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-light);
+    vertical-align: middle;
+}
+.network-table tbody tr:last-child td { border-bottom: none; }
+.network-table tbody tr { transition: background var(--transition-fast); }
+.network-table tbody tr:hover { background: var(--bg-card-hover); }
+.network-table tr.is-primary-row { background: rgba(34, 197, 94, 0.03); }
+
+/* Badges & typography */
+.meta-mono {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    color: var(--text-primary);
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.badge-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+.badge-status.is-primary {
+    background: var(--success-bg);
+    color: var(--success);
+    border: 1px solid var(--success-border);
+}
+.badge-status.is-additional {
+    background: rgba(255,255,255,0.05);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+}
+.badge-proto {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    background: var(--bg-dark);
+    color: var(--text-muted);
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    text-transform: uppercase;
+}
+
+/* Copy button */
+.copy-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    padding: 3px 5px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 11px;
+    transition: all var(--transition-fast);
+}
+.copy-btn:hover {
+    color: var(--text-white);
+    background: rgba(255,255,255,0.08);
+}
+
+/* Notes cell */
+.note-clickable {
+    cursor: pointer;
+    padding: 3px 8px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    transition: all var(--transition-fast);
+}
+.note-clickable:hover {
+    background: var(--bg-dark);
+    color: var(--text-white);
+}
+.note-clickable i {
+    font-size: 10px;
+    opacity: 0.5;
+}
+
+/* Empty state */
+.network-empty {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--text-muted);
+}
+.network-empty i {
+    font-size: 32px;
+    opacity: 0.35;
+    margin-bottom: 10px;
+    display: block;
+}
+
+/* Info help banner */
+.network-help-banner {
+    margin-top: 20px;
+    padding: 14px 18px;
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.55;
+}
+.network-help-banner i {
+    color: var(--text-secondary);
+    font-size: 14px;
+    margin-top: 2px;
+}
+.network-help-banner strong {
+    color: var(--text-white);
+}
+
+/* ================================================
+   MODAL OVERRIDES (Middle/Center Screen Positioning)
+   ================================================ */
+.modal-backdrop,
+body .modal-backdrop,
+body:has(.admin-btn) .modal-backdrop {
+    position: fixed !important;
+    inset: 0 !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    display: none !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 16px !important;
+    background: rgba(0, 0, 0, 0.75) !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+    z-index: 99999 !important;
+    overflow-y: auto !important;
+    box-sizing: border-box !important;
+}
+
+.modal-backdrop.active,
+.modal-backdrop.show,
+body .modal-backdrop.active,
+body .modal-backdrop.show,
+body:has(.admin-btn) .modal-backdrop.active,
+body:has(.admin-btn) .modal-backdrop.show {
+    display: flex !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+}
+
+/* Modal container spans the entire backdrop and centers the dialog box */
+.modal-backdrop .modal-container,
+body .modal-backdrop .modal-container,
+body:has(.admin-btn) .modal-backdrop .modal-container {
+    position: relative !important;
+    inset: auto !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    margin: auto !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    pointer-events: auto !important;
+    z-index: 100000 !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    transform: none !important;
+}
+
+.modal-dialog-box {
+    background: var(--bg-card) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-md) !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+    overflow: hidden;
+    width: 100% !important;
+    max-width: 520px;
+    margin: auto !important;
+    position: relative !important;
+    pointer-events: auto !important;
+    box-sizing: border-box !important;
+    animation: modalCenterIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes modalCenterIn {
+    0% {
+        opacity: 0;
+        transform: scale(0.96) translateY(-8px);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+.modal-dialog-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.modal-dialog-header h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.modal-dialog-body {
+    padding: 20px;
+}
+.modal-dialog-footer {
+    padding: 14px 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    background: rgba(0,0,0,0.15);
+}
+
+/* Suggestion tag chips */
+.tag-chip {
+    font-size: 11px;
+    padding: 3px 8px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+.tag-chip:hover {
+    color: var(--text-white);
+    border-color: var(--border-hover);
+}
+
+/* Toast */
+.net-toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    padding: 12px 18px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    color: #fff;
+    background: #111;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 999999;
+    transform: translateY(80px);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.net-toast.show {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+}
+.net-toast.is-success { border-color: var(--success); }
+.net-toast.is-success i { color: var(--success); }
+.net-toast.is-error   { border-color: var(--danger); }
+.net-toast.is-error i { color: var(--danger); }
+.net-toast.is-info    { border-color: var(--info); }
+.net-toast.is-info i  { color: var(--info); }
+
+@media (max-width: 768px) {
+    .network-page { padding: 14px; }
+    .network-title { font-size: 20px; }
+    .network-header-right { width: 100%; }
+    .network-header-right .admin-btn { width: 100%; justify-content: center; }
+    .network-stat-grid { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="network-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="network-header">
+        <div class="network-header-left">
+            <h1 class="network-title">
+                <i class="fas fa-network-wired"></i>
+                Network Allocations
+            </h1>
+            <p class="network-subtitle">
+                <span>Manage IP addresses and port allocations for</span>
+                <span class="server-name"><%= escHtml(server.name) %></span>
+                <span class="divider-dot"></span>
+                <span>Node: <%= escHtml(_node ? (_node.name + ' (' + _node.ip_address + ')') : 'Default Node') %></span>
+            </p>
+        </div>
+
+        <div class="network-actions">
+            <% if (_canManage) { %>
+                <button type="button"
+                        class="admin-btn admin-btn-primary"
+                        id="openAssignModalBtn"
+                        onclick="showAssignModal()"
+                        <%= _isFull ? 'disabled title="Allocation limit reached"' : '' %>>
+                    <i class="fas fa-plus"></i> Assign Allocation
+                </button>
+            <% } %>
+        </div>
+    </div>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="network-stat-grid">
+
+        <!-- Stat 1: Allocations Used -->
+        <div class="network-stat <%= _isFull ? 'is-warning' : 'is-info' %>">
+            <div class="network-stat-head">
+                <span class="network-stat-label">
+                    <i class="fas fa-chart-pie"></i> Allocations Used
+                </span>
+                <div class="network-stat-icon">
+                    <i class="fas fa-ethernet"></i>
+                </div>
+            </div>
+            <div class="network-stat-value">
+                <span><%= _count %> / <%= _limit %></span>
+                <% if (_isFull) { %>
+                    <span class="badge-status is-additional" style="color:var(--warning);border-color:var(--warning-border);">
+                        Limit Reached
+                    </span>
+                <% } %>
+            </div>
+            <% const pct = Math.min(100, Math.round((_count / _limit) * 100)); %>
+            <div class="network-limit-bar">
+                <div class="network-limit-fill <%= _isFull ? 'is-full' : (pct >= 80 ? 'is-warning' : '') %>" style="width:<%= pct %>%;"></div>
+            </div>
+            <div class="network-stat-sub">
+                <%= _isFull ? 'Maximum allowed allocations reached' : (_limit - _count) + ' additional port slots available' %>
+            </div>
+        </div>
+
+        <!-- Stat 2: Primary Allocation -->
+        <div class="network-stat is-success">
+            <div class="network-stat-head">
+                <span class="network-stat-label">
+                    <i class="fas fa-star" style="color:var(--success);"></i> Primary Allocation
+                </span>
+                <div class="network-stat-icon">
+                    <i class="fas fa-link"></i>
+                </div>
+            </div>
+            <div class="network-stat-value" style="font-size:17px;">
+                <% if (_primary) { %>
+                    <span><%= escHtml(_primary.connection_string) %></span>
+                    <button type="button" class="copy-btn" title="Copy primary address" onclick="copyAddress('<%= escAttr(_primary.connection_string) %>', this)">
+                        <i class="fas fa-copy"></i>
+                    </button>
+                <% } else { %>
+                    <span><%= escHtml(server.server_ip || '0.0.0.0') %>:<%= server.port %></span>
+                <% } %>
+            </div>
+            <div class="network-stat-sub">
+                Default connection address for Minecraft clients
+            </div>
+        </div>
+
+        <!-- Stat 3: Node Info -->
+        <div class="network-stat">
+            <div class="network-stat-head">
+                <span class="network-stat-label">
+                    <i class="fas fa-server"></i> Hosting Node
+                </span>
+                <div class="network-stat-icon">
+                    <i class="fas fa-globe"></i>
+                </div>
+            </div>
+            <div class="network-stat-value" style="font-size:15px;">
+                <%= escHtml(_node ? (_node.ip_alias || _node.ip_address) : '127.0.0.1') %>
+            </div>
+            <div class="network-stat-sub">
+                <% 
+                    let prText = 'Standard range';
+                    if (_node && _node.port_ranges) {
+                        try {
+                            const pr = JSON.parse(_node.port_ranges);
+                            if (Array.isArray(pr) && pr.length > 0) {
+                                prText = 'Ranges: ' + pr.map(r => r.start + '-' + r.end).join(', ');
+                            }
+                        } catch (_) {}
+                    }
+                %>
+                <%= prText %>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ========== MAIN ALLOCATIONS CARD ========== -->
+    <div class="network-card">
+        <div class="network-card-head">
+            <h6><i class="fas fa-list-ul"></i> Assigned Port Allocations</h6>
+            <span class="count-badge"><%= _count %> of <%= _limit %> allocated</span>
+        </div>
+
+        <div class="network-table-wrapper">
+            <% if (_allocations.length === 0) { %>
+                <div class="network-empty">
+                    <i class="fas fa-network-wired"></i>
+                    <p>No network port allocations found for this server.</p>
+                </div>
+            <% } else { %>
+                <table class="network-table">
+                    <thead>
+                        <tr>
+                            <th>Connection Address</th>
+                            <th>Port</th>
+                            <th>Protocol</th>
+                            <th>Notes / Description</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% _allocations.forEach(function(alloc) { %>
+                            <tr class="<%= alloc.is_primary ? 'is-primary-row' : '' %>" id="alloc-row-<%= alloc.id %>">
+                                
+                                <!-- Connection Address -->
+                                <td>
+                                    <div style="display:flex;align-items:center;gap:6px;">
+                                        <span class="meta-mono">
+                                            <%= escHtml(alloc.connection_string) %>
+                                        </span>
+                                        <button type="button" class="copy-btn" title="Copy connection address" onclick="copyAddress('<%= escAttr(alloc.connection_string) %>', this)">
+                                            <i class="fas fa-copy"></i>
+                                        </button>
+                                    </div>
+                                    <% if (alloc.ip_alias && alloc.ip_address && alloc.ip_alias !== alloc.ip_address) { %>
+                                        <div style="font-size:10px;color:var(--text-muted);font-family:monospace;margin-top:2px;">
+                                            Raw: <%= escHtml(alloc.raw_string) %>
+                                        </div>
+                                    <% } %>
+                                </td>
+
+                                <!-- Port -->
+                                <td>
+                                    <span style="font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--text-white);">
+                                        <%= alloc.port %>
+                                    </span>
+                                </td>
+
+                                <!-- Protocol -->
+                                <td>
+                                    <% const proto = String(alloc.protocol || 'both').toLowerCase(); %>
+                                    <span class="badge-proto">
+                                        <%= (proto === 'both' || proto === 'tcp+udp') ? 'TCP + UDP' : proto.toUpperCase() %>
+                                    </span>
+                                </td>
+
+                                <!-- Notes with click to edit -->
+                                <td>
+                                    <span class="note-clickable"
+                                          <% if (_canManage) { %>
+                                              onclick="promptEditNote('<%= alloc.id %>', '<%= alloc.port %>', `<%= escAttr(alloc.notes || '') %>`)"
+                                              title="Click to edit note"
+                                          <% } %>>
+                                        <span id="alloc-note-<%= alloc.id %>"><%= escHtml(alloc.notes || '—') %></span>
+                                        <% if (_canManage) { %>
+                                            <i class="fas fa-pencil-alt"></i>
+                                        <% } %>
+                                    </span>
+                                </td>
+
+                                <!-- Status Badge -->
+                                <td>
+                                    <% if (alloc.is_primary) { %>
+                                        <span class="badge-status is-primary">
+                                            <i class="fas fa-star"></i> Primary
+                                        </span>
+                                    <% } else { %>
+                                        <span class="badge-status is-additional">
+                                            Additional
+                                        </span>
+                                    <% } %>
+                                </td>
+
+                                <!-- Actions -->
+                                <td style="text-align:right;">
+                                    <div style="display:inline-flex;align-items:center;gap:6px;">
+                                        <% if (_canManage) { %>
+                                            <% if (!alloc.is_primary) { %>
+                                                <!-- Make Primary Button -->
+                                                <button type="button"
+                                                        class="admin-btn admin-btn-sm"
+                                                        title="Switch primary allocation to this port"
+                                                        onclick="promptMakePrimary('<%= alloc.id %>', '<%= alloc.port %>', '<%= escAttr(alloc.connection_string) %>')">
+                                                    <i class="fas fa-star" style="color:var(--warning);"></i>
+                                                    <span>Make Primary</span>
+                                                </button>
+
+                                                <!-- Delete Button -->
+                                                <button type="button"
+                                                        class="admin-btn admin-btn-sm admin-btn-danger"
+                                                        title="Remove port from server"
+                                                        onclick="promptRemovePort('<%= alloc.id %>', '<%= alloc.port %>', '<%= escAttr(alloc.connection_string) %>')">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                            <% } else { %>
+                                                <span style="font-size:11px;color:var(--text-muted);padding-right:6px;" title="Cannot remove the primary port">
+                                                    <i class="fas fa-lock" style="font-size:10px;"></i> Primary
+                                                </span>
+                                            <% } %>
+
+                                            <!-- Edit Note Button -->
+                                            <button type="button"
+                                                    class="admin-btn admin-btn-sm"
+                                                    title="Edit note"
+                                                    onclick="promptEditNote('<%= alloc.id %>', '<%= alloc.port %>', `<%= escAttr(alloc.notes || '') %>`)">
+                                                <i class="fas fa-pencil-alt"></i>
+                                            </button>
+                                        <% } else { %>
+                                            <span style="font-size:11px;color:var(--text-muted);">View Only</span>
+                                        <% } %>
+                                    </div>
+                                </td>
+
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            <% } %>
+        </div>
+    </div>
+
+    
+
+<!-- ================================================
+     MODAL 1: ASSIGN PORT ALLOCATION
+     ================================================ -->
+<div class="modal-backdrop" id="assignModal">
+    <div class="modal-container">
+        <div class="modal-dialog-box" style="max-width:520px;">
+            <div class="modal-dialog-header">
+                <h3><i class="fas fa-plus-circle" style="color:var(--info);"></i> Assign Port Allocation</h3>
+                <button type="button" class="copy-btn" onclick="hideModal('assignModal')" style="font-size:16px;">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-dialog-body">
+                <form id="assignForm" onsubmit="handleAssignSubmit(event)">
+                    
+                    <!-- Mode selection -->
+                    <div class="admin-form-group" style="margin-bottom:14px;">
+                        <label style="font-size:11px;text-transform:uppercase;color:var(--text-muted);font-weight:600;display:block;margin-bottom:6px;">Assignment Mode</label>
+                        <div style="display:flex;gap:10px;">
+                            <label style="flex:1;background:var(--bg-dark);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:12px;">
+                                <input type="radio" name="assignMode" value="select" checked onchange="handleModeChange()">
+                                <span>Select Port</span>
+                            </label>
+                            <label style="flex:1;background:var(--bg-dark);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:12px;">
+                                <input type="radio" name="assignMode" value="auto" onchange="handleModeChange()">
+                                <span>Auto-Assign Port</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Port dropdown -->
+                    <div class="admin-form-group" id="portSelectWrap" style="margin-bottom:14px;">
+                        <label style="font-size:11px;text-transform:uppercase;color:var(--text-muted);font-weight:600;display:block;margin-bottom:6px;">
+                            Available Node Port <span style="color:var(--danger);">*</span>
+                        </label>
+                        <select id="assignPortSelect" class="admin-form-control" style="font-family:'JetBrains Mono',monospace;">
+                            <% if (_available.length > 0) { %>
+                                <% _available.slice(0, 100).forEach(function(p) { %>
+                                    <option value="<%= p %>">Port <%= p %></option>
+                                <% }); %>
+                            <% } else { %>
+                                <option value="" disabled selected>No free ports on this node</option>
+                            <% } %>
+                        </select>
+                        <div style="font-size:10px;color:var(--text-muted);margin-top:4px;">
+                            <%= _available.length %> ports available on node <%= _node ? _node.name : '' %>.
+                        </div>
+                    </div>
+
+                    <!-- Protocol -->
+                    <div class="admin-form-group" style="margin-bottom:14px;">
+                        <label style="font-size:11px;text-transform:uppercase;color:var(--text-muted);font-weight:600;display:block;margin-bottom:6px;">Protocol</label>
+                        <select id="assignProtocolSelect" class="admin-form-control">
+                            <option value="both" selected>TCP + UDP (Recommended - Default for all ports)</option>
+                            <option value="tcp">TCP Only</option>
+                            <option value="udp">UDP Only</option>
+                        </select>
+                    </div>
+
+                    <!-- Note / Label -->
+                    <div class="admin-form-group" style="margin-bottom:14px;">
+                        <label style="font-size:11px;text-transform:uppercase;color:var(--text-muted);font-weight:600;display:block;margin-bottom:6px;">
+                            Notes / Label <span style="font-weight:400;text-transform:none;">(Optional)</span>
+                        </label>
+                        <input type="text"
+                               id="assignNotesInput"
+                               class="admin-form-control"
+                               placeholder="e.g. Simple Voice Chat, Dynmap, Geyser"
+                               maxlength="100">
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+                            <span class="tag-chip" onclick="setPreset('Voice Chat (UDP)')">Voice Chat</span>
+                            <span class="tag-chip" onclick="setPreset('Dynmap (Web)')">Dynmap Web</span>
+                            <span class="tag-chip" onclick="setPreset('Geyser Bedrock (UDP)')">Geyser Bedrock</span>
+                            <span class="tag-chip" onclick="setPreset('Votifier')">Votifier</span>
+                        </div>
+                    </div>
+
+                    <!-- IP Address if node has alias -->
+                    <% if (_node) { %>
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label style="font-size:11px;text-transform:uppercase;color:var(--text-muted);font-weight:600;display:block;margin-bottom:6px;">IP Address / Alias</label>
+                            <select id="assignIpSelect" class="admin-form-control" style="font-family:'JetBrains Mono',monospace;">
+                                <option value="<%= _node.ip_address %>" selected><%= _node.ip_address %> (Primary IP)</option>
+                                <% if (_node.ip_alias) { %>
+                                    <option value="<%= _node.ip_alias %>"><%= _node.ip_alias %> (Alias Hostname)</option>
+                                <% } %>
+                            </select>
+                        </div>
+                    <% } %>
+
+                </form>
+            </div>
+            <div class="modal-dialog-footer">
+                <button type="button" class="admin-btn" onclick="hideModal('assignModal')">Cancel</button>
+                <button type="submit" form="assignForm" class="admin-btn admin-btn-primary" id="assignSubmitBtn">
+                    <i class="fas fa-plus"></i> Assign Port
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================
+     MODAL 2: CONFIRM MAKE PRIMARY
+     ================================================ -->
+<div class="modal-backdrop" id="primaryConfirmModal">
+    <div class="modal-container">
+        <div class="modal-dialog-box" style="max-width:460px;">
+            <div class="modal-dialog-header">
+                <h3><i class="fas fa-star" style="color:var(--warning);"></i> Switch Primary Allocation</h3>
+                <button type="button" class="copy-btn" onclick="hideModal('primaryConfirmModal')" style="font-size:16px;">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-dialog-body">
+                <input type="hidden" id="primaryTargetAllocId">
+                <input type="hidden" id="primaryTargetPort">
+                <p style="font-size:13px;line-height:1.6;margin:0 0 12px 0;color:var(--text-primary);">
+                    Are you sure you want to make <strong id="primaryTargetAddrText" style="color:var(--text-white);font-family:monospace;"></strong> the primary allocation for this server?
+                </p>
+                <div style="background:rgba(234,179,8,0.08);border:1px solid rgba(234,179,8,0.25);border-radius:var(--radius-sm);padding:10px 14px;color:var(--warning);font-size:12px;line-height:1.5;">
+                    <i class="fas fa-info-circle"></i> This will update the server's <code>server-port</code> property. You may need to restart the server for changes to take effect.
+                </div>
+            </div>
+            <div class="modal-dialog-footer">
+                <button type="button" class="admin-btn" onclick="hideModal('primaryConfirmModal')">Cancel</button>
+                <button type="button" class="admin-btn admin-btn-primary" id="btnExecuteMakePrimary" onclick="executeMakePrimary()">
+                    <i class="fas fa-star"></i> Make Primary
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================
+     MODAL 3: CONFIRM REMOVE PORT
+     ================================================ -->
+<div class="modal-backdrop" id="deleteConfirmModal">
+    <div class="modal-container">
+        <div class="modal-dialog-box" style="max-width:460px;">
+            <div class="modal-dialog-header">
+                <h3 style="color:var(--danger);"><i class="fas fa-exclamation-triangle"></i> Remove Port Allocation</h3>
+                <button type="button" class="copy-btn" onclick="hideModal('deleteConfirmModal')" style="font-size:16px;">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-dialog-body">
+                <input type="hidden" id="deleteTargetAllocId">
+                <p style="font-size:13px;line-height:1.6;margin:0 0 12px 0;color:var(--text-primary);">
+                    Are you sure you want to remove port <strong id="deleteTargetAddrText" style="color:var(--text-white);font-family:monospace;"></strong> from this server?
+                </p>
+                <div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.25);border-radius:var(--radius-sm);padding:10px 14px;color:var(--danger);font-size:12px;line-height:1.5;">
+                    <i class="fas fa-info-circle"></i> This port will be returned to the node's available pool immediately. Any plugins or services configured to listen on this port will no longer receive connections.
+                </div>
+            </div>
+            <div class="modal-dialog-footer">
+                <button type="button" class="admin-btn" onclick="hideModal('deleteConfirmModal')">Cancel</button>
+                <button type="button" class="admin-btn admin-btn-danger" id="btnExecuteRemovePort" onclick="executeRemovePort()">
+                    <i class="fas fa-trash"></i> Remove Port
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================
+     MODAL 4: EDIT NOTE
+     ================================================ -->
+<div class="modal-backdrop" id="editNoteModal">
+    <div class="modal-container">
+        <div class="modal-dialog-box" style="max-width:440px;">
+            <div class="modal-dialog-header">
+                <h3><i class="fas fa-pencil-alt" style="color:var(--info);"></i> Edit Allocation Note</h3>
+                <button type="button" class="copy-btn" onclick="hideModal('editNoteModal')" style="font-size:16px;">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-dialog-body">
+                <form id="noteForm" onsubmit="handleNoteSubmit(event)">
+                    <input type="hidden" id="noteTargetAllocId">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label style="font-size:11px;text-transform:uppercase;color:var(--text-muted);font-weight:600;display:block;margin-bottom:6px;">
+                            Port Label / Description
+                        </label>
+                        <input type="text"
+                               id="noteTextInput"
+                               class="admin-form-control"
+                               placeholder="e.g. Simple Voice Chat, Dynmap, Geyser"
+                               maxlength="100">
+                        <div style="font-size:11px;color:var(--text-muted);margin-top:6px;">
+                            Identifies what service or plugin this port is used for.
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-dialog-footer">
+                <button type="button" class="admin-btn" onclick="hideModal('editNoteModal')">Cancel</button>
+                <button type="submit" form="noteForm" class="admin-btn admin-btn-primary" id="btnSaveNote">Save Note</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast element -->
+<div class="net-toast" id="networkToast">
+    <i class="fas fa-check-circle" id="netToastIcon"></i>
+    <span id="netToastMsg"></span>
+</div>
+
+<script>
+(function() {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+
+    /* Toast Notification */
+    function showToast(msg, type) {
+        type = type || 'info';
+        const toast = document.getElementById('networkToast');
+        const icon = document.getElementById('netToastIcon');
+        const text = document.getElementById('netToastMsg');
+        if (!toast || !icon || !text) return;
+
+        toast.className = 'net-toast is-' + type;
+        if (type === 'success') icon.className = 'fas fa-check-circle';
+        else if (type === 'error') icon.className = 'fas fa-exclamation-circle';
+        else icon.className = 'fas fa-info-circle';
+
+        text.textContent = msg;
+        toast.classList.add('show');
+        setTimeout(function() { toast.classList.remove('show'); }, 4000);
+    }
+
+    /* Modal Open & Close Helpers */
+    window.showModal = function(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.add('active', 'show');
+        const c = el.querySelector('.modal-container');
+        if (c) c.classList.add('active', 'show');
+        document.body.style.overflow = 'hidden';
+    };
+
+    window.hideModal = function(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('active', 'show');
+        const c = el.querySelector('.modal-container');
+        if (c) c.classList.remove('active', 'show');
+        document.body.style.overflow = '';
+    };
+
+    /* Clipboard Copy */
+    window.copyAddress = function(text, btn) {
+        if (!navigator.clipboard) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        } else {
+            navigator.clipboard.writeText(text);
+        }
+
+        if (btn) {
+            const icon = btn.querySelector('i');
+            if (icon) {
+                const orig = icon.className;
+                icon.className = 'fas fa-check';
+                setTimeout(function() { icon.className = orig; }, 1500);
+            }
+        }
+        showToast('Copied: ' + text, 'success');
+    };
+
+    /* Assign Modal */
+    window.showAssignModal = function() {
+        showModal('assignModal');
+    };
+    window.handleModeChange = function() {
+        const mode = document.querySelector('input[name="assignMode"]:checked').value;
+        const wrap = document.getElementById('portSelectWrap');
+        if (wrap) {
+            wrap.style.opacity = mode === 'auto' ? '0.4' : '1';
+            wrap.style.pointerEvents = mode === 'auto' ? 'none' : 'auto';
+        }
+    };
+    window.setPreset = function(text) {
+        const input = document.getElementById('assignNotesInput');
+        if (input) input.value = text;
+    };
+
+    window.handleAssignSubmit = async function(e) {
+        e.preventDefault();
+        const btn = document.getElementById('assignSubmitBtn');
+        const origText = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Assigning…';
+
+        const mode = document.querySelector('input[name="assignMode"]:checked').value;
+        const port = mode === 'auto' ? 'auto' : document.getElementById('assignPortSelect').value;
+        const protocol = document.getElementById('assignProtocolSelect').value;
+        const notes = document.getElementById('assignNotesInput').value;
+        const ipSelect = document.getElementById('assignIpSelect');
+        const ipAddress = ipSelect ? ipSelect.value : '';
+
+        try {
+            const res = await fetch('/api/servers/' + SERVER_ID + '/network/assign', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ port, protocol, notes, ip_address: ipAddress })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || 'Failed to assign port');
+            }
+
+            showToast(data.message || 'Port assigned successfully!', 'success');
+            hideModal('assignModal');
+            setTimeout(function() { window.location.reload(); }, 600);
+        } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+            btn.innerHTML = origText;
+        }
+    };
+
+    /* Make Primary Confirmation Modal */
+    window.promptMakePrimary = function(allocId, port, addr) {
+        document.getElementById('primaryTargetAllocId').value = allocId;
+        document.getElementById('primaryTargetPort').value = port;
+        document.getElementById('primaryTargetAddrText').textContent = addr || ('Port ' + port);
+        showModal('primaryConfirmModal');
+    };
+
+    window.executeMakePrimary = async function() {
+        const allocId = document.getElementById('primaryTargetAllocId').value;
+        const port = document.getElementById('primaryTargetPort').value;
+        const btn = document.getElementById('btnExecuteMakePrimary');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating…';
+
+        try {
+            const res = await fetch('/api/servers/' + SERVER_ID + '/network/primary', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ allocationId: allocId, port: port })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) throw new Error(data.error || 'Failed to switch primary allocation');
+
+            showToast(data.message || 'Primary allocation updated!', 'success');
+            hideModal('primaryConfirmModal');
+            setTimeout(function() { window.location.reload(); }, 600);
+        } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-star"></i> Make Primary';
+        }
+    };
+
+    /* Remove Port Confirmation Modal */
+    window.promptRemovePort = function(allocId, port, addr) {
+        document.getElementById('deleteTargetAllocId').value = allocId;
+        document.getElementById('deleteTargetAddrText').textContent = addr || ('Port ' + port);
+        showModal('deleteConfirmModal');
+    };
+
+    window.executeRemovePort = async function() {
+        const allocId = document.getElementById('deleteTargetAllocId').value;
+        const btn = document.getElementById('btnExecuteRemovePort');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Removing…';
+
+        try {
+            const res = await fetch('/api/servers/' + SERVER_ID + '/network/allocations/' + allocId, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' }
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) throw new Error(data.error || 'Failed to remove allocation');
+
+            showToast(data.message || 'Port allocation removed!', 'success');
+            hideModal('deleteConfirmModal');
+            setTimeout(function() { window.location.reload(); }, 600);
+        } catch (err) {
+            showToast(err.message, 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-trash"></i> Remove Port';
+        }
+    };
+
+    /* Edit Note Modal */
+    window.promptEditNote = function(allocId, port, currentNote) {
+        document.getElementById('noteTargetAllocId').value = allocId;
+        document.getElementById('noteTextInput').value = currentNote || '';
+        showModal('editNoteModal');
+        setTimeout(function() {
+            const input = document.getElementById('noteTextInput');
+            if (input) input.focus();
+        }, 100);
+    };
+
+    window.handleNoteSubmit = async function(e) {
+        e.preventDefault();
+        const allocId = document.getElementById('noteTargetAllocId').value;
+        const notes = document.getElementById('noteTextInput').value;
+        const btn = document.getElementById('btnSaveNote');
+        btn.disabled = true;
+
+        try {
+            const res = await fetch('/api/servers/' + SERVER_ID + '/network/allocations/' + allocId + '/notes', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ notes })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) throw new Error(data.error || 'Failed to update note');
+
+            const textEl = document.getElementById('alloc-note-' + allocId);
+            if (textEl) textEl.textContent = notes || '—';
+
+            showToast('Note updated successfully!', 'success');
+            hideModal('editNoteModal');
+        } catch (err) {
+            showToast(err.message, 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    };
+
+    // Close on backdrop click (click outside dialog box)
+    document.querySelectorAll('.modal-backdrop').forEach(function(m) {
+        m.addEventListener('click', function(e) {
+            if (e.target === m || e.target.classList.contains('modal-container')) hideModal(m.id);
+        });
+    });
+
+    // Close on Escape key
+    window.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.modal-backdrop.active, .modal-backdrop.show').forEach(function(m) {
+                hideModal(m.id);
+            });
+        }
+    });
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

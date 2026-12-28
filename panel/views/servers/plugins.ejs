@@ -1,0 +1,905 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   PLUGINS — matches Black & White theme
+   ================================================ */
+
+.plugins-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.plugins-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.plugins-header-left { min-width: 0; }
+.plugins-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.plugins-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.plugins-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.plugins-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+.plugins-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+
+.plugins-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Server sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Flash alerts ---------- */
+.plugins-alert {
+    padding: 12px 16px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    border: 1px solid;
+    line-height: 1.5;
+}
+.plugins-alert i { font-size: 14px; margin-top: 1px; flex-shrink: 0; }
+.plugins-alert.is-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.plugins-alert.is-danger  { background: var(--danger-bg);  border-color: var(--danger-border);  color: var(--danger); }
+.plugins-alert.is-warning { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+
+/* ---------- Stat cards ---------- */
+.plugins-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.plugins-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.plugins-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.plugins-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+.plugins-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.plugins-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+
+.plugins-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.plugins-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.plugins-stat-label i { font-size: 11px; opacity: 0.8; }
+.plugins-stat-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.plugins-stat.is-info    .plugins-stat-icon { background: var(--info-bg);    color: var(--info); }
+.plugins-stat.is-success .plugins-stat-icon { background: var(--success-bg); color: var(--success); }
+.plugins-stat.is-warning .plugins-stat-icon { background: var(--warning-bg); color: var(--warning); }
+
+.plugins-stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.plugins-stat-value .unit {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+    margin-left: 2px;
+}
+.plugins-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+
+/* ---------- Plugins card ---------- */
+.plugins-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.plugins-card-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.plugins-card-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.plugins-card-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.plugins-card-head .count-badge {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+.plugins-card-head .status-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.plugins-card-head .status-note i {
+    font-size: 10px;
+    opacity: 0.8;
+}
+
+/* ---------- Plugins table ---------- */
+.plugins-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.plugins-table thead th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    white-space: nowrap;
+}
+.plugins-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+.plugins-table tbody tr { transition: background var(--transition-fast); }
+.plugins-table tbody tr:hover td { background: var(--bg-card-hover); }
+.plugins-table tbody tr:last-child td { border-bottom: none; }
+
+/* ---------- Plugin cell ---------- */
+.plugin-cell {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.plugin-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-dark);
+    border: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+.plugin-icon.is-jar {
+    background: var(--info-bg);
+    border-color: var(--info-border);
+    color: var(--info);
+}
+.plugin-info { min-width: 0; flex: 1; }
+.plugin-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-white);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.plugin-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 420px;
+}
+.plugin-author {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+.plugin-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+.plugin-size {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+/* ---------- Row actions ---------- */
+.row-actions {
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+}
+.row-actions .admin-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+}
+.row-actions .admin-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.row-actions .admin-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+.row-actions .admin-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+/* ---------- Empty state ---------- */
+.plugins-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.plugins-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    opacity: 0.5;
+}
+.plugins-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.plugins-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+.plugins-empty .empty-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+/* ---------- Upload dropzone (in Modal) ---------- */
+.upload-dropzone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius-sm);
+    padding: 32px 20px;
+    text-align: center;
+    background: var(--bg-dark);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    min-height: 130px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+.upload-dropzone:hover,
+.upload-dropzone.is-dragover {
+    border-color: var(--text-white);
+    background: var(--bg-card-hover);
+}
+.upload-dropzone .dz-icon {
+    font-size: 28px;
+    color: var(--text-muted);
+    opacity: 0.5;
+    margin-bottom: 4px;
+}
+.upload-dropzone .dz-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.upload-dropzone .dz-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+/* ---------- Upload progress ---------- */
+.upload-progress-wrap { margin-top: 14px; }
+.upload-progress-bar {
+    height: 8px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 4px;
+    overflow: hidden;
+}
+.upload-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--primary), #7ab5ff);
+    border-radius: 4px;
+    transition: width 0.2s ease;
+}
+.upload-status {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 8px;
+    text-align: center;
+    word-break: break-all;
+}
+.upload-percent {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-white);
+    text-align: center;
+    margin-top: 4px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .plugins-page { padding: 14px; }
+    .plugins-title { font-size: 20px; }
+    .plugins-header { flex-direction: column; align-items: stretch; }
+    .plugins-actions { width: 100%; }
+    .plugins-actions .admin-btn { flex: 1; justify-content: center; }
+
+    .plugins-table thead { display: none; }
+    .plugins-table,
+    .plugins-table tbody,
+    .plugins-table tr,
+    .plugins-table td { display: block; width: 100%; }
+    .plugins-table tr {
+        border-bottom: 1px solid var(--border);
+        padding: 12px;
+    }
+    .plugins-table td {
+        padding: 4px 0;
+        border: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+    .plugins-table td::before {
+        content: attr(data-label);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .plugins-table td.cell-plugin { display: block; padding-bottom: 10px; }
+    .plugins-table td.cell-plugin::before { display: none; }
+    .plugins-table td.cell-actions {
+        padding-top: 10px;
+        margin-top: 6px;
+        border-top: 1px solid var(--border-light);
+    }
+    .plugins-table td.cell-actions::before { display: none; }
+    .row-actions { width: 100%; justify-content: flex-end; }
+    .row-actions .admin-btn { width: auto; min-width: 44px; padding: 0 10px; }
+}
+</style>
+
+<%
+  /* Safe defaults */
+  const _plugins = Array.isArray(plugins) ? plugins : [];
+  const _isRunning = server.status === 'running';
+  const _totalSize = _plugins.reduce((s, p) => s + (Number(p.size) || 0), 0);
+  const _totalSizeMB = (_totalSize / (1024 * 1024)).toFixed(1);
+%>
+
+<div class="plugins-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="plugins-header">
+        <div class="plugins-header-left">
+            <h1 class="plugins-title">
+                <i class="fas fa-plug"></i>
+                Plugins
+            </h1>
+            <p class="plugins-subtitle">
+                <span>Manage plugins for</span>
+                <span class="server-name"><%= server.name %></span>
+            </p>
+        </div>
+        <div class="plugins-actions">
+            <a href="/servers/<%= server.id %>/plugins/marketplace" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                <i class="fas fa-store"></i> Marketplace
+            </a>
+            <button type="button" class="admin-btn" onclick="showUploadPlugin()">
+                <i class="fas fa-upload"></i> Upload
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== FLASH MESSAGES ========== -->
+    <% if (typeof success !== 'undefined' && success) { %>
+        <div class="plugins-alert is-success">
+            <i class="fas fa-check-circle"></i>
+            <span><%= success %></span>
+        </div>
+    <% } %>
+    <% if (typeof error !== 'undefined' && error) { %>
+        <div class="plugins-alert is-danger">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><%= error %></span>
+        </div>
+    <% } %>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="plugins-stat-grid">
+        <div class="plugins-stat is-info">
+            <div class="plugins-stat-head">
+                <span class="plugins-stat-label"><i class="fas fa-plug"></i> Installed Plugins</span>
+                <div class="plugins-stat-icon"><i class="fas fa-plug"></i></div>
+            </div>
+            <div class="plugins-stat-value"><%= _plugins.length %></div>
+            <div class="plugins-stat-sub">active on this server</div>
+        </div>
+
+        <div class="plugins-stat">
+            <div class="plugins-stat-head">
+                <span class="plugins-stat-label"><i class="fas fa-hdd"></i> Total Size</span>
+                <div class="plugins-stat-icon"><i class="fas fa-hdd"></i></div>
+            </div>
+            <div class="plugins-stat-value"><%= _totalSizeMB %><span class="unit">MB</span></div>
+            <div class="plugins-stat-sub">across all plugins</div>
+        </div>
+
+        <div class="plugins-stat <%= _isRunning ? 'is-warning' : 'is-success' %>">
+            <div class="plugins-stat-head">
+                <span class="plugins-stat-label"><i class="fas fa-shield-halved"></i> Server Status</span>
+                <div class="plugins-stat-icon"><i class="fas fa-circle" style="font-size:8px;"></i></div>
+            </div>
+            <div class="plugins-stat-value" style="font-size:14px;">
+                <span style="color: var(--<%= _isRunning ? 'warning' : 'success' %>); text-transform:capitalize;">
+                    <%= server.status %>
+                </span>
+            </div>
+            <div class="plugins-stat-sub">
+                <%= _isRunning ? 'Stop server to delete plugins' : 'Safe to manage plugins' %>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== PLUGINS TABLE ========== -->
+    <div class="plugins-card">
+
+        <div class="plugins-card-head">
+            <h6><i class="fas fa-list"></i> Installed Plugins</h6>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span class="count-badge"><%= _plugins.length %> total</span>
+                <span class="status-note">
+                    <i class="fas fa-<%= _isRunning ? 'lock' : 'unlock' %>"></i>
+                    <%= _isRunning ? 'Delete locked (server running)' : 'Manage enabled' %>
+                </span>
+            </div>
+        </div>
+
+        <% if (_plugins.length === 0) { %>
+            <div class="plugins-empty">
+                <div class="empty-icon"><i class="fas fa-plug"></i></div>
+                <div class="empty-title">No plugins installed</div>
+                <div class="empty-desc">
+                    Browse the marketplace to install popular plugins, or upload your own .jar files to extend your server.
+                </div>
+                <div class="empty-actions">
+                    <a href="/servers/<%= server.id %>/plugins/marketplace" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                        <i class="fas fa-store"></i> Browse Marketplace
+                    </a>
+                    <button type="button" class="admin-btn" onclick="showUploadPlugin()">
+                        <i class="fas fa-upload"></i> Upload Plugin
+                    </button>
+                </div>
+            </div>
+        <% } else { %>
+            <div style="overflow-x:auto;">
+                <table class="plugins-table">
+                    <thead>
+                        <tr>
+                            <th>Plugin</th>
+                            <th>Version</th>
+                            <th>Size</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% _plugins.forEach(function(p) {
+                            const fileName = String(p.filename || '');
+                            const safeFileName = fileName.replace(/'/g, "\\'");
+                        %>
+                            <tr>
+                                <td class="cell-plugin" data-label="Plugin">
+                                    <div class="plugin-cell">
+                                        <div class="plugin-icon is-jar"><i class="fas fa-puzzle-piece"></i></div>
+                                        <div class="plugin-info">
+                                            <div class="plugin-name"><%= p.name %></div>
+                                            <% if (p.description) { %>
+                                                <div class="plugin-desc"><%= p.description %></div>
+                                            <% } %>
+                                            <% if (p.author) { %>
+                                                <div class="plugin-author">by <%= p.author %></div>
+                                            <% } %>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td data-label="Version">
+                                    <span class="plugin-badge"><%= p.version || '—' %></span>
+                                </td>
+                                <td data-label="Size">
+                                    <span class="plugin-size"><%= p.formattedSize || '—' %></span>
+                                </td>
+                                <td class="cell-actions" style="text-align:right;">
+                                    <div class="row-actions">
+                                        <button type="button"
+                                                class="admin-btn is-danger"
+                                                onclick="deletePlugin('<%= safeFileName %>')"
+                                                title="<%= _isRunning ? 'Stop server first to delete plugins' : 'Delete plugin' %>"
+                                                <%= _isRunning ? 'disabled' : '' %>>
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+</div>
+
+<!-- Hidden file input for upload -->
+<input type="file" id="pluginFile" accept=".jar" style="display:none;" onchange="handlePluginUpload(event)">
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_ID = String('<%= server.id %>');
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Upload modal
+       ================================================ */
+    window.showUploadPlugin = function () {
+        Modal.custom({
+            title: 'Upload Plugin',
+            icon: 'fas fa-upload',
+            iconColor: 'info',
+            message: 'Select a .jar plugin file to upload (max 100 MB)',
+            content: `
+                <div id="pluginDropzone" class="upload-dropzone">
+                    <i class="fas fa-cloud-upload-alt dz-icon"></i>
+                    <div class="dz-title">Drop a .jar file or click to browse</div>
+                    <div class="dz-sub">Only Java .jar plugin files are accepted</div>
+                </div>
+                <div id="pluginUploadProgress" class="upload-progress-wrap" style="display:none;">
+                    <div class="upload-progress-bar">
+                        <div class="upload-progress-fill" id="pluginProgressFill"></div>
+                    </div>
+                    <div class="upload-status" id="pluginUploadStatus">Preparing…</div>
+                    <div class="upload-percent" id="pluginUploadPercent">0%</div>
+                </div>
+            `,
+            buttons: [
+                { text: 'Cancel', color: 'secondary' },
+                { text: 'Browse Files', color: 'primary', icon: 'fas fa-folder-open', callback: () => {
+                    const fi = document.getElementById('pluginFile');
+                    if (fi) fi.click();
+                    return false; // Keep modal open to show live upload progress
+                }}
+            ]
+        });
+
+        // Attach dropzone handlers after modal renders
+        setTimeout(() => {
+            const dz = document.getElementById('pluginDropzone');
+            const fi = document.getElementById('pluginFile');
+            if (!dz || !fi) return;
+
+            ['dragenter', 'dragover'].forEach(ev => {
+                dz.addEventListener(ev, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dz.classList.add('is-dragover');
+                });
+            });
+            ['dragleave', 'drop'].forEach(ev => {
+                dz.addEventListener(ev, e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dz.classList.remove('is-dragover');
+                });
+            });
+            dz.addEventListener('drop', e => {
+                const files = e.dataTransfer && e.dataTransfer.files;
+                if (files && files.length) {
+                    fi.files = files;
+                    window.handlePluginUpload({ target: { files } });
+                }
+            });
+            dz.addEventListener('click', () => fi.click());
+        }, 100);
+    };
+
+    /* ================================================
+       Upload handler
+       ================================================ */
+    window.handlePluginUpload = async function (event) {
+        const file = event.target && event.target.files && event.target.files[0];
+        if (!file) return;
+
+        // Validate extension
+        if (!/\.jar$/i.test(file.name)) {
+            safeToast('Only .jar plugin files are accepted', 'warning');
+            return;
+        }
+
+        // Validate size (100 MB)
+        if (file.size > 100 * 1024 * 1024) {
+            safeToast('File too large (max 100 MB)', 'warning');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('plugin', file);
+
+        const progressDiv = document.getElementById('pluginUploadProgress');
+        const progressFill = document.getElementById('pluginProgressFill');
+        const statusText = document.getElementById('pluginUploadStatus');
+        const percentText = document.getElementById('pluginUploadPercent');
+        if (progressDiv) progressDiv.style.display = 'block';
+        if (progressFill) progressFill.style.width = '0%';
+        if (percentText) percentText.textContent = '0%';
+        if (statusText) statusText.textContent = `${file.name} — Starting upload…`;
+
+        try {
+            await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', `/servers/${SERVER_ID}/plugins/upload`);
+
+                xhr.upload.addEventListener('progress', (e) => {
+                    if (progressFill && statusText) {
+                        if (e.lengthComputable) {
+                            const pct = Math.round((e.loaded / e.total) * 100);
+                            const mb = (n) => (n / 1048576).toFixed(1);
+                            progressFill.style.width = pct + '%';
+                            if (percentText) percentText.textContent = pct + '%';
+                            statusText.textContent = `${file.name} — ${mb(e.loaded)} MB / ${mb(e.total)} MB`;
+                        } else {
+                            statusText.textContent = `${file.name} — Uploading…`;
+                        }
+                    }
+                });
+
+                xhr.addEventListener('load', () => {
+                    try {
+                        const result = JSON.parse(xhr.responseText);
+                        if (xhr.status >= 200 && xhr.status < 300 && result.success) {
+                            resolve(result);
+                        } else {
+                            reject(new Error(result.error || 'Upload failed'));
+                        }
+                    } catch (e) {
+                        reject(new Error('Invalid response'));
+                    }
+                });
+
+                xhr.addEventListener('error', () => reject(new Error('Network error')));
+                xhr.addEventListener('abort', () => reject(new Error('Upload cancelled')));
+
+                xhr.send(formData);
+            });
+
+            if (progressFill) progressFill.style.width = '100%';
+            if (percentText) percentText.textContent = '100%';
+            if (statusText) statusText.textContent = 'Upload complete!';
+            safeToast('Plugin uploaded successfully', 'success');
+            setTimeout(() => window.location.reload(), 1000);
+        } catch (err) {
+            safeToast('Upload error: ' + err.message, 'error');
+            if (progressDiv) progressDiv.style.display = 'none';
+        }
+    };
+
+    /* ================================================
+       Delete plugin
+       ================================================ */
+    window.deletePlugin = async function (filename) {
+        const confirmed = await Modal.confirm(
+            `Delete plugin "${filename}"? This cannot be undone.`,
+            {
+                title: 'Delete Plugin',
+                confirmText: 'Delete',
+                cancelText: 'Cancel',
+                isDangerous: true
+            }
+        );
+        if (!confirmed) return;
+
+        const loading = Modal.showLoading('Deleting plugin…', 'Please wait');
+
+        try {
+            const res = await fetch(`/servers/${SERVER_ID}/plugins/delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ filename })
+            });
+            const data = await res.json().catch(() => ({}));
+
+            if (data.success) {
+                safeToast('Plugin deleted successfully', 'success');
+                setTimeout(() => window.location.reload(), 500);
+            } else {
+                safeToast(data.error || 'Failed to delete plugin', 'error');
+            }
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+        } finally {
+            loading.close();
+        }
+    };
+
+})();
+</script>
+
+<%- include('../partials/footer') %>

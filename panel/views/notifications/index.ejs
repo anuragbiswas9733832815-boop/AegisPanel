@@ -1,0 +1,713 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   NOTIFICATIONS — matches Black & White theme
+   ================================================ */
+
+.notif-page { padding: 20px; max-width: 1200px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.notif-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.notif-header-left { min-width: 0; }
+.notif-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.notif-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.notif-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.notif-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+.notif-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Stat cards ---------- */
+.notif-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.notif-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.notif-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.notif-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.notif-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.notif-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+.notif-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.notif-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.notif-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.notif-stat-label i { font-size: 11px; opacity: 0.8; }
+.notif-stat-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.notif-stat.is-success .notif-stat-icon { background: var(--success-bg); color: var(--success); }
+.notif-stat.is-danger  .notif-stat-icon { background: var(--danger-bg);  color: var(--danger); }
+.notif-stat.is-warning .notif-stat-icon { background: var(--warning-bg); color: var(--warning); }
+.notif-stat.is-info    .notif-stat-icon { background: var(--info-bg);    color: var(--info); }
+
+.notif-stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.notif-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.notif-stat.is-success .notif-stat-value { color: var(--success); }
+.notif-stat.is-danger  .notif-stat-value { color: var(--danger); }
+.notif-stat.is-warning .notif-stat-value { color: var(--warning); }
+.notif-stat.is-info    .notif-stat-value { color: var(--info); }
+
+/* ---------- Notifications card ---------- */
+.notif-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.notif-card-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.notif-card-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.notif-card-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.notif-filter-tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 2px;
+}
+.notif-filter-tab {
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    font-family: inherit;
+}
+.notif-filter-tab:hover { color: var(--text-primary); }
+.notif-filter-tab.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+
+/* ---------- Notification row ---------- */
+.notif-list { padding: 8px; }
+
+.notif-row {
+    display: flex;
+    gap: 12px;
+    padding: 14px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 4px;
+    transition: background var(--transition-fast);
+    position: relative;
+    border: 1px solid transparent;
+}
+.notif-row:last-child { margin-bottom: 0; }
+.notif-row:hover { background: var(--bg-card-hover); }
+.notif-row.is-unread {
+    background: rgba(255,255,255,0.03);
+    border-color: var(--border-light);
+}
+.notif-row.is-unread:hover { background: var(--bg-card-hover); }
+
+.notif-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 13px;
+    background: var(--bg-dark);
+    color: var(--text-secondary);
+}
+.notif-icon.type-success { background: var(--success-bg); color: var(--success); }
+.notif-icon.type-error,
+.notif-icon.type-danger  { background: var(--danger-bg);  color: var(--danger); }
+.notif-icon.type-warning { background: var(--warning-bg); color: var(--warning); }
+.notif-icon.type-info    { background: var(--info-bg);    color: var(--info); }
+
+.notif-body { flex: 1; min-width: 0; }
+.notif-header-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    flex-wrap: wrap;
+}
+.notif-title-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-white);
+    line-height: 1.3;
+    word-break: break-word;
+}
+.notif-row:not(.is-unread) .notif-title-text {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+.notif-unread-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--info);
+    flex-shrink: 0;
+}
+.notif-message-text {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+    word-break: break-word;
+    margin-bottom: 6px;
+}
+.notif-time-text {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.notif-row-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+    align-self: flex-start;
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+}
+.notif-row:hover .notif-row-actions { opacity: 1; }
+.notif-row-actions .admin-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+}
+.notif-row-actions .admin-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.notif-row-actions .admin-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+/* ---------- Empty state ---------- */
+.notif-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.notif-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--text-muted);
+    opacity: 0.5;
+}
+.notif-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.notif-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 360px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+
+/* ---------- Pagination ---------- */
+.notif-pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    margin-top: 20px;
+    flex-wrap: wrap;
+}
+.notif-pagination .admin-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+    min-width: 36px;
+    justify-content: center;
+}
+.notif-pagination .admin-btn.is-current {
+    background: var(--text-white);
+    border-color: var(--text-white);
+    color: var(--bg-black);
+}
+.notif-pagination .admin-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.notif-pagination .page-info {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    padding: 0 8px;
+}
+
+/* ---------- Button loading ---------- */
+.btn-loading { opacity: 0.6; pointer-events: none; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .notif-page { padding: 14px; }
+    .notif-title { font-size: 20px; }
+    .notif-header { flex-direction: column; align-items: stretch; }
+    .notif-actions { width: 100%; }
+    .notif-actions .admin-btn { flex: 1; justify-content: center; }
+    .notif-row { flex-wrap: wrap; }
+    .notif-row-actions { opacity: 1; width: 100%; padding-top: 10px; border-top: 1px solid var(--border-light); margin-top: 6px; justify-content: flex-end; }
+}
+</style>
+
+<div class="notif-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="notif-header">
+        <div class="notif-header-left">
+            <h1 class="notif-title">
+                <i class="fas fa-bell"></i>
+                Notifications
+            </h1>
+            <p class="notif-subtitle">
+                <span><%= stats.unread || 0 %> unread</span>
+                <span class="divider-dot"></span>
+                <span><%= stats.total || 0 %> total</span>
+                <% if (stats.today > 0) { %>
+                    <span class="divider-dot"></span>
+                    <span><%= stats.today %> today</span>
+                <% } %>
+            </p>
+        </div>
+        <div class="notif-actions">
+            <button type="button" class="admin-btn" id="markAllReadBtn" onclick="markAllRead()"
+                    <%= (stats.unread === 0) ? 'disabled' : '' %>>
+                <i class="fas fa-check-double"></i> Mark All Read
+            </button>
+            <button type="button" class="admin-btn is-danger" id="clearAllBtn" onclick="clearAll()"
+                    <%= (notifications.length === 0) ? 'disabled' : '' %>>
+                <i class="fas fa-trash"></i> Clear All
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="notif-stat-grid">
+        <div class="notif-stat is-info">
+            <div class="notif-stat-head">
+                <span class="notif-stat-label"><i class="fas fa-inbox"></i> Total</span>
+                <div class="notif-stat-icon"><i class="fas fa-inbox"></i></div>
+            </div>
+            <div class="notif-stat-value"><%= stats.total || 0 %></div>
+            <div class="notif-stat-sub">all notifications</div>
+        </div>
+
+        <div class="notif-stat is-warning">
+            <div class="notif-stat-head">
+                <span class="notif-stat-label"><i class="fas fa-envelope"></i> Unread</span>
+                <div class="notif-stat-icon"><i class="fas fa-envelope"></i></div>
+            </div>
+            <div class="notif-stat-value"><%= stats.unread || 0 %></div>
+            <div class="notif-stat-sub">need your attention</div>
+        </div>
+
+        <div class="notif-stat is-success">
+            <div class="notif-stat-head">
+                <span class="notif-stat-label"><i class="fas fa-calendar-day"></i> Today</span>
+                <div class="notif-stat-icon"><i class="fas fa-calendar-day"></i></div>
+            </div>
+            <div class="notif-stat-value"><%= stats.today || 0 %></div>
+            <div class="notif-stat-sub">received today</div>
+        </div>
+    </div>
+
+    <!-- ========== NOTIFICATIONS CARD ========== -->
+    <div class="notif-card">
+
+        <div class="notif-card-head">
+            <h6><i class="fas fa-list"></i> All Notifications</h6>
+
+            <% if (notifications.length > 0) { %>
+            <div class="notif-filter-tabs">
+                <button type="button" class="notif-filter-tab is-active" data-filter="all">All</button>
+                <button type="button" class="notif-filter-tab" data-filter="unread">Unread</button>
+                <button type="button" class="notif-filter-tab" data-filter="read">Read</button>
+            </div>
+            <% } %>
+        </div>
+
+        <% if (notifications.length === 0) { %>
+            <div class="notif-empty">
+                <div class="empty-icon"><i class="fas fa-bell-slash"></i></div>
+                <div class="empty-title">No notifications</div>
+                <div class="empty-desc">You're all caught up! New notifications about your servers, backups, and account will appear here.</div>
+                <a href="/dashboard" class="admin-btn" style="text-decoration:none;">
+                    <i class="fas fa-arrow-left"></i> Back to Dashboard
+                </a>
+            </div>
+        <% } else { %>
+            <div class="notif-list" id="notifList">
+                <% notifications.forEach(function(n) {
+                    const rawType = n.type || 'info';
+                    const safeType = ['success','error','danger','warning','info'].includes(rawType)
+                        ? (rawType === 'danger' ? 'error' : rawType)
+                        : 'info';
+                    const safeIcon = (n.icon || 'info-circle').replace(/^fa-/, '');
+                    const timeStr = new Date(n.created_at).toLocaleString(undefined, {
+                        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+                    });
+                %>
+                    <div class="notif-row <%= !n.is_read ? 'is-unread' : '' %>"
+                         data-notif-id="<%= n.id %>"
+                         data-notif-read="<%= n.is_read ? '1' : '0' %>">
+
+                        <div class="notif-icon type-<%= safeType %>">
+                            <i class="fas fa-<%= safeIcon %>"></i>
+                        </div>
+
+                        <div class="notif-body">
+                            <div class="notif-header-row">
+                                <% if (!n.is_read) { %><span class="notif-unread-dot"></span><% } %>
+                                <span class="notif-title-text"><%= n.title %></span>
+                            </div>
+                            <div class="notif-message-text"><%= n.message %></div>
+                            <div class="notif-time-text"><i class="fas fa-clock" style="margin-right:4px;opacity:0.6;"></i><%= timeStr %></div>
+                        </div>
+
+                        <div class="notif-row-actions">
+                            <% if (!n.is_read) { %>
+                                <button type="button" class="admin-btn" title="Mark as read"
+                                        onclick="markRead(<%= n.id %>, this)">
+                                    <i class="fas fa-check"></i>
+                                </button>
+                            <% } %>
+                            <button type="button" class="admin-btn is-danger" title="Delete"
+                                    onclick="deleteNotif(<%= n.id %>, this)">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                <% }); %>
+            </div>
+        <% } %>
+    </div>
+
+    <!-- ========== PAGINATION ========== -->
+    <% if (pagination && pagination.pages > 1) { %>
+        <%
+            const curPage = pagination.page;
+            const totalPages = pagination.pages;
+            // Show up to 5 page numbers around current
+            const pageNumbers = [];
+            const start = Math.max(1, curPage - 2);
+            const end = Math.min(totalPages, start + 4);
+            for (let p = start; p <= end; p++) pageNumbers.push(p);
+        %>
+        <div class="notif-pagination">
+            <a href="?page=<%= curPage - 1 %>"
+               class="admin-btn"
+               <%= !pagination.hasPrev ? 'style="pointer-events:none;opacity:0.4;"' : '' %>>
+                <i class="fas fa-chevron-left"></i>
+            </a>
+
+            <% if (start > 1) { %>
+                <a href="?page=1" class="admin-btn">1</a>
+                <% if (start > 2) { %><span class="page-info">…</span><% } %>
+            <% } %>
+
+            <% pageNumbers.forEach(function(p) { %>
+                <a href="?page=<%= p %>" class="admin-btn <%= p === curPage ? 'is-current' : '' %>"><%= p %></a>
+            <% }); %>
+
+            <% if (end < totalPages) { %>
+                <% if (end < totalPages - 1) { %><span class="page-info">…</span><% } %>
+                <a href="?page=<%= totalPages %>" class="admin-btn"><%= totalPages %></a>
+            <% } %>
+
+            <a href="?page=<%= curPage + 1 %>"
+               class="admin-btn"
+               <%= !pagination.hasNext ? 'style="pointer-events:none;opacity:0.4;"' : '' %>>
+                <i class="fas fa-chevron-right"></i>
+            </a>
+
+            <span class="page-info"><%= curPage %> / <%= totalPages %></span>
+        </div>
+    <% } %>
+
+</div>
+
+<script>
+/* ============================================
+   Toast helper
+   ============================================ */
+function toastSafe(msg, type) {
+    const allowed = ['success', 'error', 'warning', 'info'];
+    const t = allowed.includes(type) ? type : 'info';
+    showToast(msg, t);
+}
+
+/* ============================================
+   Filter tabs (client-side)
+   ============================================ */
+document.querySelectorAll('.notif-filter-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        const filter = tab.dataset.filter;
+
+        document.querySelectorAll('.notif-filter-tab').forEach(t => {
+            t.classList.toggle('is-active', t.dataset.filter === filter);
+        });
+
+        document.querySelectorAll('.notif-row').forEach(row => {
+            const isRead = row.dataset.notifRead === '1';
+            let show = true;
+            if (filter === 'unread') show = !isRead;
+            else if (filter === 'read') show = isRead;
+            row.style.display = show ? '' : 'none';
+        });
+    });
+});
+
+/* ============================================
+   Mark single notification as read
+   ============================================ */
+async function markRead(id, btnEl) {
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.classList.add('btn-loading');
+    }
+
+    try {
+        const res = await fetch(`/notifications/${id}/read`, { method: 'POST' });
+        if (!res.ok) throw new Error('Request failed');
+        toastSafe('Marked as read', 'success');
+        setTimeout(() => window.location.reload(), 400);
+    } catch (err) {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.classList.remove('btn-loading');
+        }
+        toastSafe('Error: ' + err.message, 'error');
+    }
+}
+
+/* ============================================
+   Mark all as read
+   ============================================ */
+async function markAllRead() {
+    const confirmed = await Modal.confirm(
+        'Mark all notifications as read? This affects every unread notification.',
+        {
+            title: 'Mark All as Read',
+            confirmText: 'Mark All',
+            cancelText: 'Cancel'
+        }
+    );
+    if (!confirmed) return;
+
+    const btn = document.getElementById('markAllReadBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Marking…';
+
+    try {
+        const res = await fetch('/notifications/mark-all-read', { method: 'POST' });
+        if (!res.ok) throw new Error('Request failed');
+        toastSafe('All notifications marked as read', 'success');
+        setTimeout(() => window.location.reload(), 500);
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Delete single notification
+   ============================================ */
+async function deleteNotif(id, btnEl) {
+    const confirmed = await Modal.confirm(
+        'Delete this notification? This cannot be undone.',
+        {
+            title: 'Delete Notification',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            isDangerous: true
+        }
+    );
+    if (!confirmed) return;
+
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.classList.add('btn-loading');
+    }
+
+    try {
+        const res = await fetch(`/notifications/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Request failed');
+        toastSafe('Notification deleted', 'success');
+        setTimeout(() => window.location.reload(), 400);
+    } catch (err) {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.classList.remove('btn-loading');
+        }
+        toastSafe('Error: ' + err.message, 'error');
+    }
+}
+
+/* ============================================
+   Clear all notifications
+   ============================================ */
+async function clearAll() {
+    const confirmed = await Modal.confirm(
+        'Delete ALL notifications? This cannot be undone and will remove your entire notification history.',
+        {
+            title: 'Delete All Notifications',
+            confirmText: 'Delete All',
+            cancelText: 'Cancel',
+            isDangerous: true
+        }
+    );
+    if (!confirmed) return;
+
+    const btn = document.getElementById('clearAllBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Clearing…';
+
+    try {
+        const res = await fetch('/notifications/clear-all', { method: 'DELETE' });
+        if (!res.ok) throw new Error('Request failed');
+        toastSafe('All notifications cleared', 'success');
+        setTimeout(() => window.location.reload(), 500);
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+</script>
+
+<%- include('../partials/footer') %>

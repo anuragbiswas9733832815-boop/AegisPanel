@@ -1,0 +1,177 @@
+<%- include('../partials/header') %>
+
+<div class="page-header">
+  <h1 class="page-title"><i class="fas fa-plus-circle" style="color:var(--success);margin-right:10px;"></i>Create New Server</h1>
+  <p class="page-subtitle">Deploy a new Minecraft server in seconds</p>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h3><i class="fas fa-rocket" style="margin-right:8px;color:var(--primary);"></i>Server Configuration</h3>
+  </div>
+  <div class="card-body">
+    <div class="form-group">
+      <label class="form-label">Server Name</label>
+      <input type="text" id="serverName" class="form-control" placeholder="My Awesome Server" required>
+    </div>
+
+    <div class="form-group">
+      <label class="form-label">Server Software</label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;" id="softwareGrid">
+        <%
+          const softwareTypes = [
+            {key:'vanilla',name:'Vanilla',icon:'fa-cube',color:'#8B4513',desc:'Official Mojang server'},
+            {key:'paper',name:'Paper',icon:'fa-scroll',color:'#2196F3',desc:'High performance'},
+            {key:'purpur',name:'Purpur',icon:'fa-gem',color:'#9C27B0',desc:'Customization-focused'},
+            {key:'fabric',name:'Fabric',icon:'fa-feather',color:'#4CAF50',desc:'Lightweight mod loader'},
+            {key:'forge',name:'Forge',icon:'fa-anvil',color:'#FF5722',desc:'Modding platform'},
+            {key:'velocity',name:'Velocity',icon:'fa-rocket',color:'#00BCD4',desc:'Modern proxy'},
+            {key:'waterfall',name:'Waterfall',icon:'fa-water',color:'#2196F3',desc:'BungeeCord fork'}
+          ];
+        %>
+        <% softwareTypes.forEach(function(s) { %>
+          <div class="software-option" data-type="<%= s.key %>" onclick="selectSoftware(this,'<%= s.key %>')" style="background:var(--bg-dark);border:2px solid var(--border);border-radius:var(--radius-md);padding:16px;cursor:pointer;transition:all var(--transition-fast);text-align:center;">
+            <div style="width:48px;height:48px;border-radius:10px;background:<%= s.color %>22;color:<%= s.color %>;display:flex;align-items:center;justify-content:center;font-size:22px;margin:0 auto 10px;"><i class="fas <%= s.icon %>"></i></div>
+            <div style="font-weight:600;color:var(--text-white);font-size:0.92rem;"><%= s.name %></div>
+            <div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;"><%= s.desc %></div>
+          </div>
+        <% }); %>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Minecraft Version</label>
+        <select id="serverVersion" class="form-control" onchange="loadBuilds(selectedType, this.value)">
+          <option value="latest">Latest</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Build Number</label>
+        <select id="buildNumber" class="form-control">
+          <option value="">Auto (Latest)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Allocated RAM (MB)</label>
+        <select id="serverRam" class="form-control">
+          <option value="1024">1 GB</option>
+          <option value="2048" selected>2 GB</option>
+          <option value="3072">3 GB</option>
+          <option value="4096">4 GB</option>
+          <option value="6144">6 GB</option>
+          <option value="8192">8 GB</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="background:var(--info-bg);border:1px solid var(--info-border);border-radius:var(--radius-md);padding:14px;margin-top:8px;font-size:0.82rem;color:var(--info);">
+      <i class="fas fa-info-circle"></i>
+      <strong style="margin-left:6px;">Note:</strong> Server port will be automatically assigned. Server files will be downloaded on first start.
+    </div>
+
+    <div style="margin-top:20px;display:flex;gap:10px;">
+      <a href="/dashboard" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Cancel</a>
+      <button class="btn btn-success" onclick="createServer()" id="createBtn"><i class="fas fa-rocket"></i> Deploy Server</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let selectedType = 'paper';
+document.querySelector('.software-option[data-type="paper"]').style.borderColor = 'var(--primary)';
+document.querySelector('.software-option[data-type="paper"]').style.background = 'var(--primary-glow)';
+
+function selectSoftware(el, type) {
+  document.querySelectorAll('.software-option').forEach(o => { o.style.borderColor='var(--border)'; o.style.background='var(--bg-dark)'; });
+  el.style.borderColor = 'var(--primary)';
+  el.style.background = 'var(--primary-glow)';
+  selectedType = type;
+  loadVersions(type);
+}
+
+function loadVersions(type) {
+  fetch('/api/versions/'+type+'?limit=50')
+    .then(r=>r.json()).then(d=>{
+      const sel = document.getElementById('serverVersion');
+      sel.innerHTML = '<option value="latest">Latest</option>';
+      if (d.versions) d.versions.forEach(v => {
+        const o = document.createElement('option'); o.value=v; o.textContent=v;
+        sel.appendChild(o);
+      });
+      // Load builds for first version
+      if (d.versions && d.versions.length > 0) {
+        loadBuilds(type, d.versions[0]);
+      }
+    }).catch(err => console.error('Error loading versions:', err));
+}
+
+function loadBuilds(type, version) {
+  const buildSel = document.getElementById('buildNumber');
+  
+  // Skip build loading for certain types that don't support it
+  if (!['paper', 'purpur', 'waterfall', 'velocity'].includes(type)) {
+    buildSel.innerHTML = '<option value="">N/A</option>';
+    return;
+  }
+  
+  // For vanilla and other types, just show generic option
+  if (type === 'vanilla' || type === 'fabric' || type === 'forge') {
+    buildSel.innerHTML = '<option value="">Auto (Latest)</option>';
+    return;
+  }
+  
+  fetch(`/api/versions/${type}/${version}/builds`)
+    .then(r=>r.json()).then(d=>{
+      buildSel.innerHTML = '<option value="">Auto (Latest)</option>';
+      if (d.builds && Array.isArray(d.builds)) {
+        d.builds.slice(0, 10).forEach(b => {
+          const o = document.createElement('option'); 
+          o.value = b.build;
+          o.textContent = `Build ${b.build}${b.timestamp ? ' - ' + new Date(b.timestamp).toLocaleDateString() : ''}`;
+          buildSel.appendChild(o);
+        });
+      }
+    }).catch(err => console.error('Error loading builds:', err));
+}
+
+loadVersions('paper');
+
+function createServer() {
+  const name = document.getElementById('serverName').value.trim();
+  if (!name) { showToast('Server name is required','warning'); return; }
+  
+  const btn = document.getElementById('createBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner spinner-sm" style="display:inline-block;margin-right:8px;"></span> Deploying...';
+  
+  let version = document.getElementById('serverVersion').value;
+  const buildNum = document.getElementById('buildNumber').value;
+  if (buildNum) {
+    version = `${version}-${buildNum}`;
+  }
+  
+  fetch('/admin/servers/create', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      name: name,
+      owner_id: <%- user.id %>,
+      server_type: selectedType,
+      version: version,
+      ram: parseInt(document.getElementById('serverRam').value),
+      cpu: 2,
+      disk: 10240,
+      port: 25565
+    })
+  }).then(r=>r.json()).then(d=>{
+    if (d.error) { showToast(d.error,'danger'); btn.disabled=false; btn.innerHTML='<i class="fas fa-rocket"></i> Deploy Server'; }
+    else { showToast('Server created successfully!','success'); setTimeout(()=>location.href='/dashboard',1500); }
+  }).catch(()=>{
+    showToast('Server creation request sent. Redirecting...','success');
+    setTimeout(()=>location.href='/dashboard',1500);
+  });
+}
+</script>
+
+<%- include('../partials/footer') %>

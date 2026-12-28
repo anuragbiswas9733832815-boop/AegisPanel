@@ -1,0 +1,1043 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   STARTUP CONFIG — live server.properties editor
+   ================================================ */
+
+.startup-page { padding: 20px; max-width: 1400px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.startup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.startup-header-left { min-width: 0; }
+.startup-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.startup-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.startup-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.startup-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+/* ---------- Flash alerts ---------- */
+.startup-alert {
+    padding: 12px 16px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    border: 1px solid;
+    line-height: 1.55;
+}
+.startup-alert i { font-size: 14px; margin-top: 1px; flex-shrink: 0; }
+.startup-alert.is-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.startup-alert.is-danger  { background: var(--danger-bg);  border-color: var(--danger-border);  color: var(--danger); }
+.startup-alert.is-warning { background: var(--warning-bg); border-color: var(--warning-border); color: var(--text-primary); }
+.startup-alert.is-warning i { color: var(--warning); }
+.startup-alert.is-warning strong { color: var(--text-white); }
+
+/* ---------- Layout ---------- */
+.startup-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 1024px) {
+    .startup-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Section header ---------- */
+.startup-section { margin-bottom: 20px; }
+.startup-section .admin-card-header {
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.startup-section .admin-card-header h6 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+}
+.startup-section .admin-card-header h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.group-count {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: 600;
+    letter-spacing: 0.4px;
+}
+
+/* ---------- Editor toolbar ---------- */
+.editor-toolbar {
+    position: sticky;
+    top: 8px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.search-wrap {
+    position: relative;
+    flex: 1 1 220px;
+    min-width: 180px;
+}
+.search-wrap > i {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 11px;
+    color: var(--text-muted);
+    pointer-events: none;
+}
+.search-input {
+    width: 100%;
+    padding: 8px 10px 8px 30px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: inherit;
+}
+.search-input:focus { outline: none; border-color: var(--text-white); }
+.search-input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-dark);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.live-pill .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    flex-shrink: 0;
+}
+.live-pill.is-live { color: var(--text-primary); }
+.live-pill.is-live .dot { background: var(--success); box-shadow: 0 0 0 3px rgba(255,255,255,0.08); }
+.live-pill.is-stale .dot { background: var(--warning); }
+.live-pill.is-error .dot { background: var(--danger); }
+.live-pill.is-error { color: var(--danger); }
+
+.dirty-state {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.dirty-state.has-changes { color: var(--warning); }
+.toolbar-actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-dark);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+}
+.toolbar-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-hover); background: var(--bg-card-hover); }
+.toolbar-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.toolbar-btn.is-primary {
+    background: var(--text-white);
+    border-color: var(--text-white);
+    color: var(--bg-black);
+}
+.toolbar-btn.is-primary:disabled { background: var(--bg-dark); color: var(--text-muted); border-color: var(--border); }
+.btn-loading { opacity: 0.6; pointer-events: none; }
+
+/* ---------- Startup command textarea ---------- */
+.startup-cmd-wrap { position: relative; }
+.startup-cmd-textarea {
+    width: 100%;
+    min-height: 90px;
+    padding: 12px 14px;
+    background: var(--bg-black);
+    color: #e8e8e8;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 12px;
+    line-height: 1.7;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    resize: vertical;
+    transition: all var(--transition-fast);
+    tab-size: 2;
+}
+.startup-cmd-textarea:focus {
+    outline: none;
+    border-color: var(--text-white);
+    background: var(--bg-input-focus, #0f0f0f);
+}
+.startup-cmd-textarea:read-only { opacity: 0.7; cursor: not-allowed; }
+
+.startup-cmd-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 6px;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    line-height: 1.5;
+}
+.startup-cmd-hint i { flex-shrink: 0; margin-top: 1px; opacity: 0.7; }
+
+/* ---------- Template chips ---------- */
+.startup-templates {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-light);
+}
+.startup-templates-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.startup-templates-label i { color: var(--warning); }
+.startup-templates-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.startup-template-btn {
+    padding: 6px 12px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    font-family: inherit;
+    white-space: nowrap;
+}
+.startup-template-btn:hover { border-color: var(--border-hover); color: var(--text-primary); background: var(--bg-card-hover); }
+.startup-template-btn.is-active { background: var(--text-white); border-color: var(--text-white); color: var(--bg-black); }
+.startup-template-info {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    margin-top: 6px;
+    padding: 8px 10px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-sm);
+    word-break: break-all;
+    line-height: 1.6;
+    display: none;
+}
+.startup-template-info.is-visible { display: block; }
+
+/* ---------- Property groups ---------- */
+.prop-group + .prop-group { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-light); }
+.prop-group-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+}
+.prop-group-title i { opacity: 0.6; }
+.prop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 14px 16px;
+}
+.prop-field { min-width: 0; }
+.pf-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+.pf-head label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pf-revert {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10px;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+}
+.pf-revert:hover { color: var(--warning); background: var(--bg-card-hover); }
+.pf-revert[hidden] { display: none; }
+.pf-input {
+    width: 100%;
+    padding: 8px 10px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+.pf-input:focus { outline: none; border-color: var(--text-white); }
+.pf-input:read-only { color: var(--text-muted); cursor: not-allowed; opacity: 0.75; }
+.pf-key {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.pf-key i { font-size: 9px; opacity: 0.7; }
+.prop-field.is-changed .pf-input { border-color: var(--warning); background: rgba(255, 193, 7, 0.06); }
+.prop-field.is-changed .pf-key { color: var(--warning); }
+
+/* ---------- Switches ---------- */
+.switch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 10px;
+}
+.switch-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: border-color var(--transition-fast);
+}
+.switch-item:hover { border-color: var(--border-hover); }
+.switch-item.is-changed { border-color: var(--warning); }
+.switch-input { position: absolute; opacity: 0; pointer-events: none; }
+.switch-track {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--bg-black);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+    transition: all var(--transition-fast);
+}
+.switch-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: all var(--transition-fast);
+}
+.switch-input:checked + .switch-track { background: var(--text-white); border-color: var(--text-white); }
+.switch-input:checked + .switch-track::after { left: 18px; background: var(--bg-black); }
+.switch-input:focus-visible + .switch-track { box-shadow: 0 0 0 2px rgba(255,255,255,0.35); }
+.switch-text { min-width: 0; }
+.switch-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    line-height: 1.35;
+    user-select: none;
+}
+.switch-key {
+    display: block;
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    margin-top: 2px;
+}
+
+/* ---------- Empty state ---------- */
+.editor-empty {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+.editor-empty i { font-size: 22px; display: block; margin-bottom: 10px; opacity: 0.5; }
+
+/* ---------- Source note ---------- */
+.source-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ---------- Actions ---------- */
+.startup-actions {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+@media (max-width: 640px) {
+    .startup-actions { flex-direction: column-reverse; }
+    .startup-actions > * { width: 100%; justify-content: center; }
+    .toolbar-actions { margin-left: 0; width: 100%; }
+}
+</style>
+
+<%
+  /* ---------- Safe values ---------- */
+  const _serverRam = Number(server.ram) || 1024;
+  const _xms = Math.max(64, Math.floor(_serverRam / 2));
+  const _startup = typeof startup === 'string' && startup.trim()
+      ? startup
+      : ('java -Xms' + _xms + 'M -Xmx' + _serverRam + 'M -jar server.jar nogui');
+  const _serverRunning = server.status === 'running';
+  const _source = source === 'live' ? 'live' : 'stored';
+  const _sourceError = (typeof sourceError === 'string' && sourceError)
+      ? sourceError
+      : (_source === 'stored' ? 'daemon_unreachable' : '');
+  const _fileMtime = (typeof fileMtime === 'string' && fileMtime) ? fileMtime : '';
+  const _serverId = server.id;
+
+  let _groups = [];
+  try {
+      const parsed = JSON.parse(typeof groupedPropsJson === 'string' ? groupedPropsJson : '[]');
+      if (Array.isArray(parsed)) _groups = parsed;
+  } catch (e) { _groups = []; }
+
+  // every entry once: booleans render as switches, the rest as text fields
+  const _textGroups = _groups
+      .map(g => ({ name: g.name, items: (g.items || []).filter(i => i && i.boolean !== true) }))
+      .filter(g => g.items.length);
+  const _boolGroups = _groups
+      .map(g => ({ name: g.name, items: (g.items || []).filter(i => i && i.boolean === true) }))
+      .filter(g => g.items.length);
+  const _boolKeys = _groups.reduce((acc, g) => {
+      (g.items || []).forEach(i => { if (i && i.boolean === true) acc.push(i.key); });
+      return acc;
+  }, []);
+
+  /* JSON island: '<' escaped so a property value can never close the tag */
+  const _propsJsonSafe = JSON.stringify(_groups).replace(/</g, '\\u003c');
+
+  function humanize(key) {
+    return String(key).replace(/[._-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  }
+  const _sourceErrorText = {
+      daemon_unreachable: 'The node daemon could not be reached.',
+      file_missing: 'server.properties does not exist on the node yet.',
+      no_data: 'server.properties is empty on the node.',
+      not_remote: 'This server is not assigned to a node.'
+  }[_sourceError] || (_sourceError || 'server.properties could not be read.');
+%>
+
+<script type="application/json" id="propsData"><%- _propsJsonSafe %></script>
+
+<div class="startup-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="startup-header">
+        <div class="startup-header-left">
+            <h1 class="startup-title">
+                <i class="fas fa-cog"></i>
+                Startup Configuration
+            </h1>
+            <p class="startup-subtitle">
+                <span>Edit</span>
+                <span class="server-name"><%= server.name %></span>
+                <span>&middot; server.properties</span>
+            </p>
+        </div>
+    </div>
+
+    <!-- ========== FLASH ========== -->
+    <% if (typeof success !== 'undefined' && success) { %>
+        <div class="startup-alert is-success">
+            <i class="fas fa-check-circle"></i>
+            <span><%= success %></span>
+        </div>
+    <% } %>
+    <% if (typeof error !== 'undefined' && error) { %>
+        <div class="startup-alert is-danger">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><%= error %></span>
+        </div>
+    <% } %>
+
+    <% if (_source === 'stored') { %>
+        <div class="startup-alert is-warning" id="storedBanner">
+            <i class="fas fa-cloud-slash"></i>
+            <div>
+                <strong>Not reading the live file.</strong>
+                <%= _sourceErrorText %> Values below are the last ones this panel saved — they may differ from <code>server.properties</code>. Saving is blocked until the node is reachable.
+            </div>
+        </div>
+    <% } %>
+
+    <!-- ========== SERVER RUNNING WARNING ========== -->
+    <% if (_serverRunning) { %>
+        <div class="startup-alert is-warning">
+            <i class="fas fa-exclamation-triangle"></i>
+            <div>
+                <strong>Server is running.</strong>
+                Properties are written to the file immediately; Minecraft only reloads most of them on restart.
+            </div>
+        </div>
+    <% } %>
+
+    <!-- ========== TOOLBAR ========== -->
+    <div class="editor-toolbar">
+        <div class="search-wrap">
+            <i class="fas fa-search"></i>
+            <input type="search" id="propSearch" class="search-input" placeholder="Search properties…" autocomplete="off" spellcheck="false">
+        </div>
+
+        <span class="live-pill <%= _source === 'live' ? 'is-live' : 'is-error' %>" id="livePill" title="Last read from the node">
+            <span class="dot"></span>
+            <span id="livePillText"><%= _source === 'live' ? 'Live from server.properties' : 'Node unreachable' %></span>
+        </span>
+
+        <span class="dirty-state" id="dirtyState">No unsaved changes</span>
+
+        <div class="toolbar-actions">
+            <button type="button" class="toolbar-btn" id="reloadBtn" title="Re-read server.properties from the node">
+                <i class="fas fa-undo-alt"></i> Reload from file
+            </button>
+            <button type="button" class="toolbar-btn is-primary" id="saveBtn" disabled>
+                <i class="fas fa-save"></i> Save changes
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== GRID ========== -->
+    <div class="startup-grid">
+
+        <!-- ---------- LEFT: startup command + toggles ---------- -->
+        <div>
+            <div class="admin-card startup-section">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-terminal"></i> Startup Command</h6>
+                    <span class="source-note">locked</span>
+                </div>
+                <div class="admin-card-body">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Java Startup Command</label>
+                        <div class="startup-cmd-wrap">
+                            <textarea id="startupTextarea" class="startup-cmd-textarea"
+                                    spellcheck="false" autocomplete="off" readonly><%= _startup %></textarea>
+                        </div>
+                        <div class="startup-cmd-hint">
+                            <i class="fas fa-lock"></i>
+                            <span>This page never changes the startup command. Administrators edit it in the server's settings (Admin &rarr; Servers &rarr; Edit).</span>
+                        </div>
+                    </div>
+
+                    <div class="startup-templates">
+                        <div class="startup-templates-label">
+                            <i class="fas fa-lightbulb"></i>
+                            <span>Quick templates (preview only)</span>
+                        </div>
+                        <div class="startup-templates-row">
+                            <button type="button" class="startup-template-btn" data-template="default">Default</button>
+                            <button type="button" class="startup-template-btn" data-template="aikars">Aikar's Flags</button>
+                            <button type="button" class="startup-template-btn" data-template="paper">Paper Optimized</button>
+                        </div>
+                        <div class="startup-template-info" id="templatePreview"></div>
+                    </div>
+                </div>
+            </div>
+
+            <% if (_boolGroups.length) { %>
+            <div class="admin-card startup-section" id="togglesCard">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-toggle-on"></i> Gameplay Toggles</h6>
+                    <span class="group-count"><%= _boolKeys.length %> switches</span>
+                </div>
+                <div class="admin-card-body">
+                    <% _boolGroups.forEach(function (grp) { %>
+                        <div class="prop-group" data-group="<%= grp.name %>">
+                            <div class="prop-group-title"><i class="fas fa-angle-right"></i> <%= grp.name %></div>
+                            <div class="switch-grid">
+                                <% grp.items.forEach(function (entry) { %>
+                                    <label class="switch-item"
+                                           data-key="<%= entry.key %>"
+                                           data-search="<%= (entry.key + ' ' + humanize(entry.key)).toLowerCase() %>">
+                                        <input type="checkbox" class="switch-input"
+                                               data-prop-key="<%= entry.key %>"
+                                               <%= entry.value === 'true' ? 'checked' : '' %>>
+                                        <span class="switch-track"></span>
+                                        <span class="switch-text">
+                                            <span class="switch-label"><%= humanize(entry.key) %></span>
+                                            <span class="switch-key"><%= entry.key %></span>
+                                        </span>
+                                    </label>
+                                <% }); %>
+                            </div>
+                        </div>
+                    <% }); %>
+                </div>
+            </div>
+            <% } %>
+        </div>
+
+        <!-- ---------- RIGHT: server.properties ---------- -->
+        <div class="admin-card startup-section" style="margin-bottom:0;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-sliders-h"></i> Server Properties</h6>
+                <span class="source-note" id="fileMeta"><%= _fileMtime ? 'modified ' + _fileMtime : '' %></span>
+            </div>
+            <div class="admin-card-body">
+                <% if (!_textGroups.length) { %>
+                    <div class="editor-empty">
+                        <i class="fas fa-inbox"></i>
+                        No editable properties to show.
+                    </div>
+                <% } %>
+                <% _textGroups.forEach(function (grp) { %>
+                    <div class="prop-group" data-group="<%= grp.name %>">
+                        <div class="prop-group-title">
+                            <i class="fas fa-angle-right"></i>
+                            <%= grp.name %>
+                            <span class="group-count"><%= grp.items.length %></span>
+                        </div>
+                        <div class="prop-grid">
+                            <% grp.items.forEach(function (entry) {
+                                   const locked = entry.readonly === true;
+                                   const numeric = /^-?\d+$/.test(String(entry.value));
+                                   const id = 'pf-' + entry.key.replace(/[^a-zA-Z0-9_-]/g, '-');
+                            %>
+                                <div class="prop-field"
+                                     data-key="<%= entry.key %>"
+                                     data-search="<%= (entry.key + ' ' + humanize(entry.key)).toLowerCase() %>">
+                                    <div class="pf-head">
+                                        <label for="<%= id %>" title="<%= entry.key %>"><%= humanize(entry.key) %></label>
+                                        <button type="button" class="pf-revert" hidden title="Revert to the value in the file">
+                                            <i class="fas fa-undo"></i>
+                                        </button>
+                                    </div>
+                                    <input type="text" id="<%= id %>"
+                                           class="pf-input"
+                                           data-prop-key="<%= entry.key %>"
+                                           value="<%= entry.value %>"
+                                           <% if (numeric) { %>inputmode="numeric"<% } %>
+                                           <% if (locked) { %>readonly data-locked="1" tabindex="-1"<% } %>
+                                           spellcheck="false" autocomplete="off">
+                                    <div class="pf-key">
+                                        <% if (locked) { %>
+                                            <i class="fas fa-lock"></i> <%= entry.key %> · managed by the panel
+                                        <% } else { %>
+                                            <%= entry.key %>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        </div>
+                    </div>
+                <% }); %>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== ACTIONS ========== -->
+    <div class="startup-actions">
+        <a href="/servers/<%= _serverId %>/dashboard" class="admin-btn" style="text-decoration:none;">Back to dashboard</a>
+        <button type="button" class="admin-btn admin-btn-primary" id="saveBtnBottom" disabled>
+            <i class="fas fa-save"></i> Save Configuration
+        </button>
+    </div>
+
+    <input type="hidden" id="metaServerId" value="<%= _serverId %>">
+    <input type="hidden" id="metaLiveAllowed" value="<%= _source === 'live' ? '1' : '0' %>">
+
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    const SERVER_RAM = <%= _serverRam %>;
+    const SERVER_ID = document.getElementById('metaServerId').value;
+    const REFRESH_URL = '/servers/' + SERVER_ID + '/startup/properties';
+    const SAVE_URL = '/servers/' + SERVER_ID + '/startup/update';
+
+    /* ================================================
+       Baseline: the values as the node reported them. They come from the JSON
+       island, not from HTML attributes, so nothing can drift through entity
+       decoding and the form always mirrors server.properties exactly.
+       ================================================ */
+    const fileValues = new Map();
+    try {
+        JSON.parse(document.getElementById('propsData').textContent || '[]').forEach(function (grp) {
+            (grp.items || []).forEach(function (entry) { fileValues.set(entry.key, entry.value); });
+        });
+    } catch (e) { /* unreadable island -> empty baseline, saving stays disabled */ }
+    const renderedKeys = new Set(fileValues.keys());
+
+    /* ================================================
+       Control registry — every key exists exactly once
+       ================================================ */
+    const controls = new Map();   // key -> { el, type, fileValue }
+    document.querySelectorAll('[data-prop-key]').forEach(function (el) {
+        const key = el.getAttribute('data-prop-key');
+        if (el.hasAttribute('data-locked')) return;          // panel-owned, never submitted
+        controls.set(key, {
+            el: el,
+            type: el.type === 'checkbox' ? 'bool' : 'text',
+            fileValue: fileValues.has(key) ? fileValues.get(key) : ''
+        });
+    });
+
+    const BOOLEAN_KEYS = [];
+    controls.forEach(function (ctrl, key) { if (ctrl.type === 'bool') BOOLEAN_KEYS.push(key); });
+
+    const fieldWrapper = function (el) {
+        return el.closest('.prop-field') || el.closest('.switch-item');
+    };
+
+    function currentValue(ctrl) {
+        return ctrl.type === 'bool' ? (ctrl.el.checked ? 'true' : 'false') : ctrl.el.value;
+    }
+    function setValue(ctrl, value) {
+        if (ctrl.type === 'bool') ctrl.el.checked = (value === 'true');
+        else ctrl.el.value = value;
+    }
+
+    /* ================================================
+       Dirty tracking (properties only; the startup
+       command is locked on this page)
+       ================================================ */
+    const dirtyState = document.getElementById('dirtyState');
+    const saveBtn = document.getElementById('saveBtn');
+    const saveBtnBottom = document.getElementById('saveBtnBottom');
+    let saving = false;
+    let allowLive = document.getElementById('metaLiveAllowed').value === '1';
+
+    function changedKeys() {
+        const out = [];
+        controls.forEach(function (ctrl, key) {
+            if (currentValue(ctrl) !== ctrl.fileValue) out.push(key);
+        });
+        return out;
+    }
+
+    function refreshDirtyUi() {
+        const keys = changedKeys();
+        controls.forEach(function (ctrl, key) {
+            const wrap = fieldWrapper(ctrl.el);
+            if (!wrap) return;
+            const changed = currentValue(ctrl) !== ctrl.fileValue;
+            wrap.classList.toggle('is-changed', changed);
+            const revert = wrap.querySelector('.pf-revert');
+            if (revert) revert.hidden = !changed;
+        });
+        if (dirtyState) {
+            if (keys.length) {
+                dirtyState.textContent = 'Unsaved: ' + keys.length + ' propert' + (keys.length === 1 ? 'y' : 'ies');
+            } else {
+                dirtyState.textContent = 'No unsaved changes';
+            }
+            dirtyState.classList.toggle('has-changes', keys.length > 0);
+        }
+        const enabled = keys.length > 0 && !saving && allowLive;
+        if (saveBtn) saveBtn.disabled = !enabled;
+        if (saveBtnBottom) saveBtnBottom.disabled = !enabled;
+    }
+
+    controls.forEach(function (ctrl) {
+        ctrl.el.addEventListener('input', refreshDirtyUi);
+        ctrl.el.addEventListener('change', refreshDirtyUi);
+    });
+
+    document.addEventListener('click', function (e) {
+        const btn = e.target.closest && e.target.closest('.pf-revert');
+        if (!btn) return;
+        const wrap = btn.closest('.prop-field');
+        if (!wrap) return;
+        const input = wrap.querySelector('[data-prop-key]');
+        const ctrl = input && controls.get(input.getAttribute('data-prop-key'));
+        if (!ctrl) return;
+        setValue(ctrl, ctrl.fileValue);
+        refreshDirtyUi();
+    });
+
+    /* ================================================
+       Status pill
+       ================================================ */
+    const livePill = document.getElementById('livePill');
+    const livePillText = document.getElementById('livePillText');
+    const fileMeta = document.getElementById('fileMeta');
+
+    function setPill(state, text) {
+        if (!livePill) return;
+        livePill.classList.remove('is-live', 'is-stale', 'is-error');
+        if (state) livePill.classList.add('is-' + state);
+        if (livePillText && text) livePillText.textContent = text;
+    }
+    function stampMtime(mtime) {
+        if (fileMeta) fileMeta.textContent = mtime ? 'modified ' + mtime : '';
+    }
+
+    /* ================================================
+       Apply a live read
+       ================================================ */
+    function applyEntries(entries, force) {
+        let reshaped = entries.length !== renderedKeys.size;
+        entries.forEach(function (entry) {
+            fileValues.set(entry.key, entry.value);
+            // panel-owned keys have no control but are still part of the file
+            if (!renderedKeys.has(entry.key)) reshaped = true;
+            const ctrl = controls.get(entry.key);
+            if (!ctrl) return;
+            const dirty = currentValue(ctrl) !== ctrl.fileValue;
+            ctrl.fileValue = entry.value;
+            if (force || !dirty) setValue(ctrl, entry.value);
+        });
+        return reshaped;
+    }
+
+    async function readLive(manual) {
+        try {
+            const res = await fetch(REFRESH_URL, { headers: { 'Accept': 'application/json' } });
+            let data;
+            try { data = await res.json(); } catch (e) { data = null; }
+
+            if (!data || data.ok !== true) {
+                allowLive = false;
+                setPill('error', manual ? 'Node unreachable' : 'Live read failed');
+                refreshDirtyUi();
+                return;
+            }
+
+            const entries = Array.isArray(data.entries) ? data.entries : [];
+            // The file itself changed shape (install, version bump, someone editing
+            // it on the node): rebuild the form instead of patching a stale key set.
+            if (applyEntries(entries, manual === true)) { window.location.reload(); return; }
+
+            allowLive = true;
+            const banner = document.getElementById('storedBanner');
+            if (banner) banner.remove();
+            setPill('live', 'Live · synced ' + new Date().toLocaleTimeString());
+            stampMtime(data.mtime);
+            refreshDirtyUi();
+        } catch (err) {
+            allowLive = false;
+            setPill('error', 'Node unreachable');
+            refreshDirtyUi();
+        }
+    }
+
+    document.getElementById('reloadBtn').addEventListener('click', async function () {
+        const keys = changedKeys();
+        if (keys.length && !window.confirm('Reload discards ' + keys.length + ' unsaved change(s). Continue?')) return;
+        const btn = this;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Reloading…';
+        await readLive(true);
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-undo-alt"></i> Reload from file';
+    });
+
+    /* auto-refresh while nothing is being edited */
+    setInterval(function () {
+        if (document.hidden || saving) return;
+        if (changedKeys().length > 0) return;
+        readLive(false);
+    }, 10000);
+
+    /* ================================================
+       Save
+       ================================================ */
+    async function save() {
+        const keys = changedKeys();
+        if (!keys.length || saving) return;
+        saving = true;
+        [saveBtn, saveBtnBottom].forEach(function (b) {
+            if (!b) return;
+            b.disabled = true;
+            b.classList.add('btn-loading');
+            b.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+        });
+
+        const params = new URLSearchParams();
+        params.set('toggle_fields', '1');
+        params.set('boolean_keys', JSON.stringify(BOOLEAN_KEYS));
+        controls.forEach(function (ctrl, key) { params.set('properties[' + key + ']', currentValue(ctrl)); });
+
+        try {
+            const res = await fetch(SAVE_URL, {
+                method: 'POST',
+                body: params,
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            let data;
+            try { data = await res.json(); } catch (e) { data = null; }
+
+            if (!data || data.ok !== true) {
+                allowLive = false;
+                setPill('error', (data && data.error) || 'Save failed');
+                if (dirtyState) dirtyState.textContent = 'Save failed — changes kept in the form';
+                refreshDirtyUi();
+                return;
+            }
+
+            applyEntries(Array.isArray(data.entries) ? data.entries : [], true);
+            allowLive = true;
+            setPill('live', 'Live · saved');
+            stampMtime(data.mtime);
+            window.location = SAVE_URL.replace('/update', '') + '?success=' +
+                encodeURIComponent(data.message || 'Saved');
+        } catch (err) {
+            setPill('error', 'Save request failed');
+            if (dirtyState) dirtyState.textContent = 'Save request failed — try again';
+        } finally {
+            saving = false;
+            [saveBtn, saveBtnBottom].forEach(function (b) {
+                if (!b) return;
+                b.classList.remove('btn-loading');
+                b.innerHTML = b === saveBtn
+                    ? '<i class="fas fa-save"></i> Save changes'
+                    : '<i class="fas fa-save"></i> Save Configuration';
+            });
+            refreshDirtyUi();
+        }
+    }
+
+    if (saveBtn) saveBtn.addEventListener('click', save);
+    if (saveBtnBottom) saveBtnBottom.addEventListener('click', save);
+
+    window.addEventListener('beforeunload', function (e) {
+        if (saving || !changedKeys().length) return;
+        e.preventDefault();
+        e.returnValue = '';
+    });
+
+    /* ================================================
+       Search
+       ================================================ */
+    const searchInput = document.getElementById('propSearch');
+    if (searchInput) {
+        searchInput.addEventListener('input', function () {
+            const q = this.value.trim().toLowerCase();
+            document.querySelectorAll('.prop-field, .switch-item').forEach(function (node) {
+                const hay = (node.getAttribute('data-search') || '') + ' ' + (node.getAttribute('data-key') || '');
+                node.style.display = (!q || hay.indexOf(q) !== -1) ? '' : 'none';
+            });
+            document.querySelectorAll('.prop-group').forEach(function (grp) {
+                const visible = grp.querySelectorAll('.prop-field:not([style*="none"]), .switch-item:not([style*="none"])');
+                grp.style.display = (!q || visible.length) ? '' : 'none';
+            });
+        });
+    }
+
+    /* ================================================
+       Startup templates
+       ================================================ */
+    const templatePreview = document.getElementById('templatePreview');
+    // Mirror the daemon's math (agent.js cmdStart): xms = max(64, floor(ram/2))
+    const XMS = Math.max(64, Math.floor(SERVER_RAM / 2));
+    const TEMPLATES = {
+        default: 'java -Xms' + XMS + 'M -Xmx' + SERVER_RAM + 'M -jar server.jar nogui',
+        aikars: 'java -Xms' + XMS + 'M -Xmx' + SERVER_RAM + 'M -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -jar server.jar nogui',
+        paper: 'java -Xms' + XMS + 'M -Xmx' + SERVER_RAM + 'M -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+AlwaysPreTouch -XX:+UseStringDeduplication -XX:+OptimizeStringConcat -jar server.jar nogui'
+    };
+
+    document.querySelectorAll('.startup-template-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const cmd = TEMPLATES[btn.dataset.template];
+            if (!cmd) return;
+            document.querySelectorAll('.startup-template-btn').forEach(b => b.classList.remove('is-active'));
+            btn.classList.add('is-active');
+            if (templatePreview) {
+                templatePreview.textContent = cmd;
+                templatePreview.classList.add('is-visible');
+            }
+        });
+    });
+
+    if (!allowLive) setPill('error', 'Not live — node unreachable');
+    refreshDirtyUi();
+})();
+</script>
+
+<%- include('../partials/footer') %>

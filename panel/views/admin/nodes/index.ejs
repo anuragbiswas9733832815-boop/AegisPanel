@@ -1,0 +1,839 @@
+<%- include('../../partials/admin-header') %>
+
+<style>
+/* ================================================
+   NODE MANAGEMENT — matches Black & White theme
+   ================================================ */
+
+.nodes-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.nodes-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.nodes-header-left { min-width: 0; }
+.nodes-title {
+    margin: 0 0 6px 0;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+}
+.nodes-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 22px;
+}
+.nodes-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.nodes-subtitle .divider-dot {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    display: inline-block;
+}
+
+/* ---------- Stat cards ---------- */
+.nodes-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.nodes-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.nodes-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+    transition: opacity var(--transition);
+}
+.nodes-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.nodes-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.nodes-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+.nodes-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.nodes-stat:hover {
+    border-color: var(--border-hover);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+.nodes-stat:hover::before { opacity: 1; }
+
+.nodes-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.nodes-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.nodes-stat-label i { font-size: 11px; opacity: 0.8; }
+.nodes-stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.nodes-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.nodes-stat.is-success .nodes-stat-value { color: var(--success); }
+.nodes-stat.is-danger  .nodes-stat-value { color: var(--danger); }
+.nodes-stat.is-warning .nodes-stat-value { color: var(--warning); }
+.nodes-stat.is-info    .nodes-stat-value { color: var(--info); }
+
+/* ---------- Table card ---------- */
+.nodes-table-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.nodes-table-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.nodes-table-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.nodes-table-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+/* ---------- Table ---------- */
+.nodes-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.nodes-table thead th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    white-space: nowrap;
+}
+.nodes-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+.nodes-table tbody tr { transition: background var(--transition-fast); }
+.nodes-table tbody tr:hover td { background: var(--bg-card-hover); }
+.nodes-table tbody tr:last-child td { border-bottom: none; }
+
+.nodes-table .cell-id {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+.nodes-table .cell-name {
+    font-weight: 600;
+    color: var(--text-white);
+    font-size: 0.88rem;
+    line-height: 1.3;
+}
+.nodes-table .cell-name .desc {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-muted);
+    margin-top: 3px;
+    white-space: normal;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+}
+.nodes-table .cell-address {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.nodes-table .cell-address .alias {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'Inter', sans-serif;
+    margin-top: 2px;
+}
+.nodes-table .cell-heartbeat {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.nodes-table .cell-country {
+    text-align: center;
+}
+.country-flag-wrap {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 44px;
+}
+.country-flag-wrap img {
+    width: 36px;
+    height: 24px;
+    object-fit: cover;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+}
+.country-flag-wrap .flag-placeholder {
+    width: 36px;
+    height: 24px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    font-size: 10px;
+}
+.country-flag-wrap .country-code {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    text-transform: uppercase;
+}
+
+/* ---------- Status indicator ---------- */
+.status-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+.status-indicator.online {
+    background: var(--success-bg);
+    color: var(--success);
+}
+.status-indicator.offline {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+.status-indicator.starting,
+.status-indicator.stopping {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+.status-indicator::before {
+    content: '';
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.status-indicator.online::before {
+    animation: pulse 2s infinite;
+}
+
+/* ---------- Row actions ---------- */
+.row-actions {
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+}
+.row-actions .admin-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+}
+.row-actions .admin-btn.is-danger {
+    border-color: var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+}
+.row-actions .admin-btn.is-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+/* ---------- Refresh button state ---------- */
+.refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all var(--transition-fast);
+}
+.refresh-btn.is-loading {
+    opacity: 0.6;
+    pointer-events: none;
+}
+.refresh-btn.is-loading .fa-sync-alt {
+    animation: spin 1s linear infinite;
+}
+
+/* ---------- Empty / loading / error states ---------- */
+.nodes-empty {
+    padding: 60px 20px;
+    text-align: center;
+}
+.nodes-empty .empty-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--text-muted);
+    opacity: 0.5;
+}
+.nodes-empty .empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+.nodes-empty .empty-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+    max-width: 360px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.5;
+}
+
+.nodes-loading {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+.nodes-loading i {
+    margin-right: 8px;
+    animation: spin 1s linear infinite;
+}
+
+.nodes-error {
+    padding: 40px 20px;
+    text-align: center;
+}
+.nodes-error .err-icon {
+    font-size: 32px;
+    color: var(--danger);
+    opacity: 0.7;
+    display: block;
+    margin-bottom: 12px;
+}
+.nodes-error .err-title {
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+.nodes-error .err-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 16px;
+    max-width: 420px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* ---------- Mobile card layout ---------- */
+@media (max-width: 1024px) {
+    .nodes-table .col-address,
+    .nodes-table .col-heartbeat { display: none; }
+}
+@media (max-width: 768px) {
+    .nodes-page { padding: 14px; }
+    .nodes-title { font-size: 20px; }
+    .nodes-header { flex-direction: column; align-items: stretch; }
+    .nodes-header .admin-btn { width: 100%; justify-content: center; }
+
+    /* table → cards */
+    .nodes-table thead { display: none; }
+    .nodes-table,
+    .nodes-table tbody,
+    .nodes-table tr,
+    .nodes-table td { display: block; width: 100%; }
+    .nodes-table tr {
+        border-bottom: 1px solid var(--border);
+        padding: 14px;
+        position: relative;
+    }
+    .nodes-table tr:last-child { border-bottom: none; }
+    .nodes-table td {
+        padding: 4px 0;
+        border: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+    .nodes-table td::before {
+        content: attr(data-label);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .nodes-table td.cell-actions {
+        padding-top: 12px;
+        margin-top: 8px;
+        border-top: 1px solid var(--border-light);
+    }
+    .nodes-table td.cell-actions::before { display: none; }
+    .row-actions { width: 100%; justify-content: flex-end; }
+    .row-actions .admin-btn { width: auto; min-width: 44px; padding: 0 10px; }
+    .nodes-table .cell-name .desc { display: none; }
+}
+</style>
+
+<div class="nodes-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="nodes-header">
+        <div class="nodes-header-left">
+            <h1 class="nodes-title">
+                <i class="fas fa-network-wired"></i>
+                Node Management
+            </h1>
+            <p class="nodes-subtitle">
+                <span>Manage remote daemon nodes for distributed hosting</span>
+                <span class="divider-dot"></span>
+                <span><strong style="color:var(--text-primary);" id="headerCount">—</strong> total</span>
+            </p>
+        </div>
+        <a href="/admin/nodes/create" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+            <i class="fas fa-plus"></i> Create Node
+        </a>
+    </div>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="nodes-stat-grid">
+        <div class="nodes-stat">
+            <div class="nodes-stat-head">
+                <span class="nodes-stat-label"><i class="fas fa-server"></i> Total Nodes</span>
+            </div>
+            <div class="nodes-stat-value" id="statTotal">0</div>
+            <div class="nodes-stat-sub">registered in the panel</div>
+        </div>
+        <div class="nodes-stat is-success">
+            <div class="nodes-stat-head">
+                <span class="nodes-stat-label"><i class="fas fa-check-circle"></i> Online</span>
+            </div>
+            <div class="nodes-stat-value" id="statOnline">0</div>
+            <div class="nodes-stat-sub">reporting heartbeats</div>
+        </div>
+        <div class="nodes-stat is-danger">
+            <div class="nodes-stat-head">
+                <span class="nodes-stat-label"><i class="fas fa-times-circle"></i> Offline</span>
+            </div>
+            <div class="nodes-stat-value" id="statOffline">0</div>
+            <div class="nodes-stat-sub">not reachable</div>
+        </div>
+        <div class="nodes-stat is-info">
+            <div class="nodes-stat-head">
+                <span class="nodes-stat-label"><i class="fas fa-cube"></i> Total Servers</span>
+            </div>
+            <div class="nodes-stat-value" id="statServers">0</div>
+            <div class="nodes-stat-sub">across all nodes</div>
+        </div>
+    </div>
+
+    <!-- ========== TABLE CARD ========== -->
+    <div class="nodes-table-card">
+        <div class="nodes-table-head">
+            <h6><i class="fas fa-list"></i> All Nodes</h6>
+            <button class="admin-btn refresh-btn" id="refreshBtn" onclick="loadNodes(true)">
+                <i class="fas fa-sync-alt"></i> Refresh
+            </button>
+        </div>
+
+        <div id="tableWrapper">
+            <div class="nodes-loading">
+                <i class="fas fa-spinner"></i> Loading nodes…
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+/* ============================================
+   State
+   ============================================ */
+let allNodes = [];
+let isLoadedOnce = false;
+let inFlight = null;
+let lastFetchAt = 0;
+const MIN_FETCH_INTERVAL = 3000; // debounce protection
+
+/* ============================================
+   Utilities
+   ============================================ */
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/[&<>"']/g, m => ({
+        '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+    }[m]));
+}
+
+function timeAgo(dateStr) {
+    if (!dateStr) return 'Never';
+    const sec = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+    if (sec < 60) return sec + 's ago';
+    const min = Math.floor(sec / 60); if (min < 60) return min + 'm ago';
+    const hr = Math.floor(min / 60);  if (hr < 24) return hr + 'h ago';
+    return Math.floor(hr / 24) + 'd ago';
+}
+
+function getFlagUrl(code) {
+    return code ? 'https://flagcdn.com/w40/' + code.toLowerCase() + '.png' : null;
+}
+
+/* ============================================
+   Load
+   ============================================ */
+async function loadNodes(userInitiated = false) {
+    // Debounce repeated calls (e.g. from polling + interval)
+    const now = Date.now();
+    if (!userInitiated && now - lastFetchAt < MIN_FETCH_INTERVAL) return;
+    if (inFlight) return;
+
+    lastFetchAt = now;
+
+    const refreshBtn = document.getElementById('refreshBtn');
+    if (userInitiated && refreshBtn) {
+        refreshBtn.classList.add('is-loading');
+    }
+
+    const wrapper = document.getElementById('tableWrapper');
+    // Only show skeleton on first load; later updates keep current table visible
+    if (!isLoadedOnce) {
+        wrapper.innerHTML = `
+            <div class="nodes-loading">
+                <i class="fas fa-spinner"></i> Loading nodes…
+            </div>`;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    inFlight = controller;
+
+    try {
+        const res = await fetch('/api/nodes', {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+            credentials: 'include',
+            signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+            throw new Error('Unexpected response (not JSON)');
+        }
+        if (!res.ok) {
+            let body = '';
+            try { body = await res.text(); } catch (_) {}
+            throw new Error(`HTTP ${res.status}${body ? ': ' + body.substring(0, 80) : ''}`);
+        }
+
+        const data = await res.json();
+        allNodes = Array.isArray(data.nodes) ? data.nodes : [];
+        isLoadedOnce = true;
+
+        renderNodes();
+        updateStats();
+    } catch (err) {
+        clearTimeout(timeoutId);
+        if (err.name === 'AbortError') {
+            renderError('Request timeout', 'Server did not respond within 10 seconds.');
+        } else {
+            console.error('[nodes] load error:', err);
+            renderError('Failed to load nodes', err.message || 'Unknown error');
+        }
+    } finally {
+        inFlight = null;
+        if (refreshBtn) refreshBtn.classList.remove('is-loading');
+    }
+}
+
+/* ============================================
+   Render table
+   ============================================ */
+function renderNodes() {
+    const wrapper = document.getElementById('tableWrapper');
+
+    if (allNodes.length === 0) {
+        wrapper.innerHTML = `
+            <div class="nodes-empty">
+                <div class="empty-icon"><i class="fas fa-server"></i></div>
+                <div class="empty-title">No nodes yet</div>
+                <div class="empty-desc">Nodes are the machines that run your servers. Create one to get started with distributed hosting.</div>
+                <a href="/admin/nodes/create" class="admin-btn admin-btn-primary" style="text-decoration:none;">
+                    <i class="fas fa-plus"></i> Create your first node
+                </a>
+            </div>`;
+        return;
+    }
+
+    const rows = allNodes.map(node => {
+        const id = node.id;
+        const name = escapeHtml(node.name);
+        const desc = node.description ? escapeHtml(node.description) : '';
+        const ip = escapeHtml(node.ip_address || '—');
+        const port = node.daemon_port || '—';
+        const alias = node.ip_alias ? escapeHtml(node.ip_alias) : '';
+        const hb = node.last_heartbeat ? timeAgo(node.last_heartbeat) : 'Never';
+        const status = node.status || 'offline';
+        const serverCount = node.server_count || 0;
+        const countryCode = (node.country_code || '').toUpperCase();
+        const flagUrl = getFlagUrl(countryCode);
+
+        const countryCell = flagUrl
+            ? `<img src="${flagUrl}" alt="${countryCode}" loading="lazy">`
+            : `<div class="flag-placeholder"><i class="fas fa-flag" style="opacity:0.4;"></i></div>`;
+
+        return `
+        <tr>
+            <td class="cell-id" data-label="ID">#${id}</td>
+            <td class="cell-name" data-label="Name">
+                ${name}
+                ${desc ? `<div class="desc">${desc}</div>` : ''}
+            </td>
+            <td class="cell-address col-address" data-label="Address">
+                ${ip}:${port}
+                ${alias ? `<div class="alias">${alias}</div>` : ''}
+            </td>
+            <td data-label="Status">
+                <span class="status-indicator ${status}">${status}</span>
+            </td>
+            <td data-label="Servers">
+                <span class="admin-badge admin-badge-secondary">${serverCount}</span>
+            </td>
+            <td class="cell-heartbeat col-heartbeat" data-label="Last Heartbeat">
+                ${hb}
+            </td>
+            <td class="cell-country" data-label="Country">
+                <div class="country-flag-wrap">
+                    ${countryCell}
+                    <span class="country-code">${countryCode || '—'}</span>
+                </div>
+            </td>
+            <td class="cell-actions" style="text-align:right;">
+                <div class="row-actions">
+                    <a href="/admin/nodes/${id}" class="admin-btn" title="View">
+                        <i class="fas fa-eye"></i>
+                    </a>
+                    <a href="/admin/nodes/${id}/edit" class="admin-btn" title="Edit">
+                        <i class="fas fa-edit"></i>
+                    </a>
+                    <button type="button" class="admin-btn is-danger delete-node-btn"
+                            data-node-id="${id}"
+                            data-node-name="${escapeHtml(node.name)}"
+                            title="Delete">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </td>
+        </tr>`;
+    });
+
+    wrapper.innerHTML = `
+        <div style="overflow-x:auto;">
+            <table class="nodes-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th class="col-address">Address</th>
+                        <th>Status</th>
+                        <th>Servers</th>
+                        <th class="col-heartbeat">Last Heartbeat</th>
+                        <th style="text-align:center;">Country</th>
+                        <th style="text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>${rows.join('')}</tbody>
+            </table>
+        </div>`;
+
+    // Bind delete handlers (avoid inline onclick)
+    wrapper.querySelectorAll('.delete-node-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const id = Number(btn.dataset.nodeId);
+            const name = btn.dataset.nodeName;
+            deleteNode(id, name);
+        });
+    });
+}
+
+/* ============================================
+   Error state
+   ============================================ */
+function renderError(title, message) {
+    document.getElementById('tableWrapper').innerHTML = `
+        <div class="nodes-error">
+            <i class="fas fa-exclamation-triangle err-icon"></i>
+            <div class="err-title">${escapeHtml(title)}</div>
+            <div class="err-desc">${escapeHtml(message)}</div>
+            <button type="button" class="admin-btn" onclick="loadNodes(true)">
+                <i class="fas fa-redo"></i> Try again
+            </button>
+        </div>`;
+}
+
+/* ============================================
+   Stats
+   ============================================ */
+function updateStats() {
+    const total = allNodes.length;
+    const online = allNodes.filter(n => n.status === 'online').length;
+    const offline = allNodes.filter(n => n.status === 'offline').length;
+    const other = total - online - offline;
+    const servers = allNodes.reduce((s, n) => s + (Number(n.server_count) || 0), 0);
+
+    document.getElementById('statTotal').textContent = total;
+    document.getElementById('statOnline').textContent = online;
+    document.getElementById('statOffline').textContent = offline;
+    document.getElementById('statServers').textContent = servers;
+
+    const headerCount = document.getElementById('headerCount');
+    if (headerCount) headerCount.textContent = total;
+
+    // If there are "other" statuses, offline tile shows total minus online (accurate)
+    if (other > 0) {
+        document.getElementById('statOffline').textContent = total - online;
+    }
+}
+
+/* ============================================
+   Delete
+   ============================================ */
+async function deleteNode(id, name) {
+    const confirmed = await Modal.confirm(
+        `Delete node "${name}"? This will fail if the node still has servers assigned.`,
+        {
+            title: 'Delete Node',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            isDangerous: true
+        }
+    );
+    if (!confirmed) return;
+
+    const loading = Modal.showLoading('Deleting node…', 'Please wait');
+
+    try {
+        const res = await fetch(`/api/nodes/${id}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await res.json().catch(() => ({}));
+        loading.close();
+
+        if (!res.ok) throw new Error(data.error || 'Delete failed');
+
+        showToast('Node deleted successfully', 'success');
+        loadNodes(true);
+    } catch (err) {
+        loading.close();
+        showToast('Error: ' + err.message, 'error');
+    }
+}
+
+/* ============================================
+   Polling (pause when tab hidden)
+   ============================================ */
+function schedulePoll() {
+    setInterval(() => {
+        if (document.visibilityState === 'visible') loadNodes(false);
+    }, 30000);
+}
+
+/* Also refresh when user returns to tab */
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isLoadedOnce) {
+        loadNodes(false);
+    }
+});
+
+/* ============================================
+   Boot
+   ============================================ */
+document.addEventListener('DOMContentLoaded', () => {
+    loadNodes(true);
+    schedulePoll();
+});
+</script>
+
+<%- include('../../partials/admin-footer') %>

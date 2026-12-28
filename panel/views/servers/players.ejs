@@ -1,0 +1,2943 @@
+<%- include('../partials/header') %>
+
+<style>
+/* ================================================
+   PLAYERS — matches Black & White theme
+   ================================================ */
+
+.players-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.players-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.players-header-left { min-width: 0; }
+.players-title {
+    margin: 0 0 8px 0;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-white);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.2;
+    flex-wrap: wrap;
+}
+.players-title > i {
+    color: var(--text-white);
+    opacity: 0.85;
+    font-size: 20px;
+}
+.players-subtitle {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.players-subtitle .server-name {
+    color: var(--text-white);
+    font-weight: 600;
+}
+
+/* ---------- Sub-nav ---------- */
+.srv-subnav {
+    display: flex;
+    gap: 2px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.srv-subnav::-webkit-scrollbar { display: none; }
+.srv-subnav-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.srv-subnav-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.srv-subnav-item.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.srv-subnav-item i { font-size: 11px; }
+
+/* ---------- Flash alerts ---------- */
+.players-alert {
+    padding: 12px 16px;
+    border-radius: var(--radius-sm);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13px;
+    border: 1px solid;
+    line-height: 1.5;
+}
+.players-alert i { font-size: 14px; margin-top: 1px; flex-shrink: 0; }
+.players-alert.is-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.players-alert.is-danger  { background: var(--danger-bg);  border-color: var(--danger-border);  color: var(--danger); }
+
+/* ---------- Stat cards ---------- */
+.players-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.players-stat {
+    position: relative;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    transition: all var(--transition);
+    overflow: hidden;
+}
+.players-stat::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-white);
+    opacity: 0.12;
+}
+.players-stat.is-success::before { background: var(--success); opacity: 0.7; }
+.players-stat.is-danger::before  { background: var(--danger);  opacity: 0.7; }
+.players-stat.is-warning::before { background: var(--warning); opacity: 0.7; }
+.players-stat.is-info::before    { background: var(--info);    opacity: 0.7; }
+
+.players-stat-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.players-stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    font-weight: 600;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.players-stat-label i { font-size: 11px; opacity: 0.8; }
+.players-stat-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+.players-stat.is-success .players-stat-icon { background: var(--success-bg); color: var(--success); }
+.players-stat.is-danger  .players-stat-icon { background: var(--danger-bg);  color: var(--danger); }
+.players-stat.is-warning .players-stat-icon { background: var(--warning-bg); color: var(--warning); }
+.players-stat.is-info    .players-stat-icon { background: var(--info-bg);    color: var(--info); }
+
+.players-stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-white);
+    line-height: 1.1;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.players-stat-value .unit {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+    margin-left: 2px;
+}
+.players-stat-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+.players-stat.is-success .players-stat-value { color: var(--success); }
+.players-stat.is-danger  .players-stat-value { color: var(--danger); }
+.players-stat.is-warning .players-stat-value { color: var(--warning); }
+.players-stat.is-info    .players-stat-value { color: var(--info); }
+
+/* ---------- Tabs ---------- */
+.players-tabs-wrap {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.players-tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex-wrap: nowrap;
+}
+.players-tabs::-webkit-scrollbar { display: none; }
+.players-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-family: inherit;
+}
+.players-tab-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+}
+.players-tab-btn.is-active {
+    background: var(--text-white);
+    color: var(--bg-black);
+}
+.players-tab-btn .tab-count {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 10px;
+    opacity: 0.75;
+    margin-left: 2px;
+}
+.players-tab-btn.is-active .tab-count { opacity: 0.6; }
+
+/* ---------- Whitelist toggle ---------- */
+.whitelist-toggle-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+.whitelist-toggle-wrap input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: var(--text-white);
+    margin: 0;
+}
+
+/* ---------- Tab content ---------- */
+.players-tab-content { display: none; animation: fadeIn 0.2s ease; }
+.players-tab-content.is-active { display: block; }
+
+/* ---------- Section card ---------- */
+.players-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.players-card-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--bg-dark);
+}
+.players-card-head h6 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.players-card-head h6 i {
+    color: var(--text-primary);
+    opacity: 0.7;
+    font-size: 12px;
+}
+.players-card-body { padding: 14px; }
+
+/* ---------- Players grid ---------- */
+.players-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+}
+
+.player-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-sm);
+    transition: all var(--transition-fast);
+}
+.player-item:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-card-hover);
+}
+
+.player-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+    object-fit: cover;
+}
+
+.player-info { flex: 1; min-width: 0; }
+.player-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-white);
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.player-status-line {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.player-status-line i { font-size: 10px; }
+
+.player-status-line.is-online  { color: var(--success); }
+.player-status-line.is-op      { color: var(--warning); }
+.player-status-line.is-whitelist { color: var(--info); }
+
+.player-remove-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    border: 1px solid var(--danger-border);
+    color: var(--danger);
+    background: transparent;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+}
+.player-remove-btn:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+}
+
+.player-action-menu-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    background: transparent;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+    flex-shrink: 0;
+}
+.player-action-menu-btn:hover {
+    background: var(--bg-dark);
+    border-color: var(--border-hover);
+    color: var(--text-white);
+}
+
+/* Player Action Menu Dropdown */
+.player-action-menu {
+    position: fixed;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    min-width: 170px;
+    z-index: 10001;
+    animation: slideDown 0.15s ease-out;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.player-action-menu-item {
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--text-white);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: all var(--transition-fast);
+    border-bottom: 1px solid var(--border-light);
+}
+
+.player-action-menu-item:last-child {
+    border-bottom: none;
+}
+
+.player-action-menu-item:hover {
+    background: var(--bg-dark);
+    color: var(--info);
+}
+
+.player-action-menu-item.danger:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+.player-action-menu-item i {
+    width: 16px;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+/* ---------- Banned table ---------- */
+.banned-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.banned-table thead th {
+    text-align: left;
+    padding: 11px 14px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    white-space: nowrap;
+}
+.banned-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+.banned-table tbody tr:hover td { background: var(--bg-card-hover); }
+.banned-table tbody tr:last-child td { border-bottom: none; }
+
+.banned-player-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.banned-player-name {
+    font-weight: 600;
+    color: var(--text-white);
+    font-size: 13px;
+}
+.banned-player-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+    object-fit: cover;
+}
+.banned-reason {
+    font-size: 12px;
+    color: var(--text-secondary);
+    word-break: break-word;
+}
+.banned-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ---------- Empty state ---------- */
+.players-empty {
+    padding: 40px 20px;
+    text-align: center;
+}
+.players-empty .empty-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 12px;
+    border-radius: 50%;
+    background: var(--bg-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    opacity: 0.5;
+}
+.players-empty .empty-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+}
+.players-empty .empty-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    max-width: 320px;
+    margin: 0 auto;
+    line-height: 1.5;
+}
+
+/* ---------- Button loading ---------- */
+.btn-loading { opacity: 0.6; pointer-events: none; }
+
+/* ---------- Player data modal ---------- */
+.data-section {
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 12px;
+}
+
+.stat-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-light);
+    font-size: 12px;
+}
+
+.stat-item:last-child {
+    border-bottom: none;
+}
+
+.stat-label {
+    color: var(--text-muted);
+}
+
+.stat-value {
+    color: var(--text-white);
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+    .players-page { padding: 14px; }
+    .players-title { font-size: 20px; }
+    .players-header { flex-direction: column; align-items: stretch; }
+    .players-tabs-wrap { flex-direction: column; align-items: stretch; }
+    .players-tabs { justify-content: flex-start; min-width: 0; flex-wrap: wrap; }
+    .whitelist-toggle-wrap { justify-content: center; }
+    .players-list { grid-template-columns: 1fr; }
+
+    .banned-table thead { display: none; }
+    .banned-table,
+    .banned-table tbody,
+    .banned-table tr,
+    .banned-table td { display: block; width: 100%; }
+    .banned-table tr {
+        padding: 12px;
+        border-bottom: 1px solid var(--border);
+    }
+    .banned-table td {
+        padding: 4px 0;
+        border: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+    }
+    .banned-table td::before {
+        content: attr(data-label);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .banned-table td.cell-player { display: block; padding-bottom: 10px; }
+    .banned-table td.cell-player::before { display: none; }
+    .banned-table td.cell-action {
+        padding-top: 10px;
+        margin-top: 4px;
+        border-top: 1px solid var(--border-light);
+    }
+    .banned-table td.cell-action::before { display: none; }
+}
+</style>
+
+<%
+  /* Safe defaults — defensive against partial data */
+  const _online    = Array.isArray(online)    ? online    : [];
+  const _ops       = Array.isArray(ops)       ? ops       : [];
+  const _whitelist = Array.isArray(whitelist) ? whitelist : [];
+  const _banned    = Array.isArray(banned)    ? banned    : [];
+  const _maxPlayers = Number(maxPlayers) || 20;
+  const _whitelistEnabled = !!whitelistEnabled;
+
+  function normalizePlayer(p) {
+    if (typeof p === 'string') return { name: p };
+    if (p && typeof p === 'object' && p.name) return p;
+    return { name: '' };
+  }
+  function escHtml(s) {
+    if (s == null) return '';
+    return String(s).replace(/[&<>"']/g, m => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[m]));
+  }
+  function escAttr(s) {
+    if (s == null) return '';
+    return String(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+%>
+
+<div class="players-page">
+
+    <!-- ========== HEADER ========== -->
+    <div class="players-header">
+        <div class="players-header-left">
+            <h1 class="players-title">
+                <i class="fas fa-users"></i>
+                Players
+            </h1>
+            <p class="players-subtitle">
+                <span>Manage players for</span>
+                <span class="server-name"><%= escHtml(server.name) %></span>
+            </p>
+        </div>
+    </div>
+
+    <!-- ========== FLASH ========== -->
+    <% if (typeof success !== 'undefined' && success) { %>
+        <div class="players-alert is-success">
+            <i class="fas fa-check-circle"></i>
+            <span><%= escHtml(success) %></span>
+        </div>
+    <% } %>
+    <% if (typeof error !== 'undefined' && error) { %>
+        <div class="players-alert is-danger">
+            <i class="fas fa-exclamation-circle"></i>
+            <span><%= escHtml(error) %></span>
+        </div>
+    <% } %>
+
+    <!-- ========== STAT CARDS ========== -->
+    <div class="players-stat-grid">
+        <div class="players-stat is-success">
+            <div class="players-stat-head">
+                <span class="players-stat-label"><i class="fas fa-user-check"></i> Online Now</span>
+                <div class="players-stat-icon"><i class="fas fa-user-check"></i></div>
+            </div>
+            <div class="players-stat-value">
+                <span id="online-count"><%= _online.length %></span><span class="unit">/ <%= _maxPlayers %></span>
+            </div>
+            <div class="players-stat-sub">currently in-game</div>
+        </div>
+
+        <div class="players-stat is-warning">
+            <div class="players-stat-head">
+                <span class="players-stat-label"><i class="fas fa-crown"></i> Operators</span>
+                <div class="players-stat-icon"><i class="fas fa-crown"></i></div>
+            </div>
+            <div class="players-stat-value"><%= _ops.length %></div>
+            <div class="players-stat-sub">with admin privileges</div>
+        </div>
+
+        <div class="players-stat is-info">
+            <div class="players-stat-head">
+                <span class="players-stat-label"><i class="fas fa-clipboard-list"></i> Whitelisted</span>
+                <div class="players-stat-icon"><i class="fas fa-clipboard-list"></i></div>
+            </div>
+            <div class="players-stat-value"><%= _whitelist.length %></div>
+            <div class="players-stat-sub"><%= _whitelistEnabled ? 'whitelist active' : 'whitelist disabled' %></div>
+        </div>
+
+        <div class="players-stat is-danger">
+            <div class="players-stat-head">
+                <span class="players-stat-label"><i class="fas fa-ban"></i> Banned</span>
+                <div class="players-stat-icon"><i class="fas fa-ban"></i></div>
+            </div>
+            <div class="players-stat-value"><%= _banned.length %></div>
+            <div class="players-stat-sub">restricted accounts</div>
+        </div>
+    </div>
+
+    <!-- ========== TABS ========== -->
+    <div class="players-tabs-wrap">
+        <div class="players-tabs" role="tablist">
+            <button type="button" class="players-tab-btn is-active" data-tab="online">
+                <i class="fas fa-circle" style="font-size:6px;color:var(--success);"></i>
+                Online <span class="tab-count" id="online-tab-count">(<%= _online.length %>)</span>
+            </button>
+            <button type="button" class="players-tab-btn" data-tab="ops">
+                Operators <span class="tab-count">(<%= _ops.length %>)</span>
+            </button>
+            <button type="button" class="players-tab-btn" data-tab="whitelist">
+                Whitelist <span class="tab-count">(<%= _whitelist.length %>)</span>
+            </button>
+            <button type="button" class="players-tab-btn" data-tab="banned">
+                Banned <span class="tab-count">(<%= _banned.length %>)</span>
+            </button>
+            <button type="button" class="players-tab-btn" data-tab="lifetime">
+                <i class="fas fa-history"></i>
+                Lifetime <span class="tab-count" id="lifetime-tab-count">(—)</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ========== ONLINE TAB ========== -->
+    <div class="players-tab-content is-active" id="tab-online">
+        <div class="players-card">
+            <div class="players-card-head">
+                <h6><i class="fas fa-circle" style="font-size:6px;color:var(--success);"></i> Online Players</h6>
+                <span style="font-size:10px;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">
+                    Auto-updates live
+                </span>
+            </div>
+            <div class="players-card-body" id="online-card-body">
+                <% if (_online.length === 0) { %>
+                    <div class="players-empty">
+                        <div class="empty-icon"><i class="fas fa-user-slash"></i></div>
+                        <div class="empty-title">No players online</div>
+                        <div class="empty-desc">When players join the server, they'll appear here in real time.</div>
+                    </div>
+                <% } else { %>
+                    <div class="players-list">
+                        <% _online.map(normalizePlayer).forEach(function(p) {
+                            const name = String(p.name || '');
+                        %>
+                            <div class="player-item" data-player-name="<%= escAttr(name) %>">
+                                <img src="https://mc-heads.net/avatar/<%= encodeURIComponent(name) %>/64"
+                                     alt="<%= escAttr(name) %>"
+                                     class="player-avatar"
+                                     loading="lazy"
+                                     onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://minotar.net/avatar/'+encodeURIComponent(this.alt||'')+'/64.png';}else{this.style.opacity='0.25';}">
+                                <div class="player-info">
+                                    <div class="player-name"><%= escHtml(name) %></div>
+                                    <div class="player-status-line is-online">
+                                        <i class="fas fa-circle" style="font-size:6px;"></i> In-game
+                                    </div>
+                                </div>
+                                <button type="button"
+                                        class="player-action-menu-btn"
+                                        data-name="<%= escAttr(name) %>"
+                                        title="Player actions"
+                                        onclick="showPlayerActionMenu(event, '<%= escAttr(name) %>')">
+                                    <i class="fas fa-ellipsis-v"></i>
+                                </button>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== OPS TAB ========== -->
+    <div class="players-tab-content" id="tab-ops">
+        <div class="players-card">
+            <div class="players-card-head">
+                <h6><i class="fas fa-crown" style="color:var(--warning);"></i> Server Operators</h6>
+                <button type="button" class="admin-btn admin-btn-primary" data-action="add" data-type="op">
+                    <i class="fas fa-plus"></i> Add OP
+                </button>
+            </div>
+            <div class="players-card-body">
+                <% if (_ops.length === 0) { %>
+                    <div class="players-empty">
+                        <div class="empty-icon"><i class="fas fa-crown"></i></div>
+                        <div class="empty-title">No operators</div>
+                        <div class="empty-desc">Operators have admin commands and full server control.</div>
+                    </div>
+                <% } else { %>
+                    <div class="players-list">
+                        <% _ops.map(normalizePlayer).forEach(function(p) {
+                            const name = String(p.name || '');
+                            const level = p.level || 4;
+                        %>
+                            <div class="player-item">
+                                <img src="https://mc-heads.net/avatar/<%= encodeURIComponent(name) %>/64"
+                                     alt="<%= escAttr(name) %>"
+                                     class="player-avatar"
+                                     loading="lazy"
+                                     onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://minotar.net/avatar/'+encodeURIComponent(this.alt||'')+'/64.png';}else{this.style.opacity='0.25';}">
+                                <div class="player-info">
+                                    <div class="player-name"><%= escHtml(name) %></div>
+                                    <div class="player-status-line is-op">
+                                        <i class="fas fa-crown"></i> Level <%= level %>
+                                    </div>
+                                </div>
+                                <button type="button"
+                                        class="player-remove-btn"
+                                        data-action="remove-op"
+                                        data-name="<%= escAttr(name) %>"
+                                        title="Remove OP">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== WHITELIST TAB ========== -->
+    <div class="players-tab-content" id="tab-whitelist">
+        <div class="players-card">
+            <div class="players-card-head">
+                <h6><i class="fas fa-clipboard-list" style="color:var(--info);"></i> Whitelisted Players</h6>
+                <button type="button" class="admin-btn admin-btn-primary" data-action="add" data-type="whitelist">
+                    <i class="fas fa-plus"></i> Add Player
+                </button>
+            </div>
+            <div class="players-card-body">
+                <% if (_whitelist.length === 0) { %>
+                    <div class="players-empty">
+                        <div class="empty-icon"><i class="fas fa-clipboard-list"></i></div>
+                        <div class="empty-title">No whitelisted players</div>
+                        <div class="empty-desc">Add players here when whitelist is enabled to restrict access.</div>
+                    </div>
+                <% } else { %>
+                    <div class="players-list">
+                        <% _whitelist.map(normalizePlayer).forEach(function(p) {
+                            const name = String(p.name || '');
+                        %>
+                            <div class="player-item">
+                                <img src="https://mc-heads.net/avatar/<%= encodeURIComponent(name) %>/64"
+                                     alt="<%= escAttr(name) %>"
+                                     class="player-avatar"
+                                     loading="lazy"
+                                     onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://minotar.net/avatar/'+encodeURIComponent(this.alt||'')+'/64.png';}else{this.style.opacity='0.25';}">
+                                <div class="player-info">
+                                    <div class="player-name"><%= escHtml(name) %></div>
+                                    <div class="player-status-line is-whitelist">
+                                        <i class="fas fa-check-circle"></i> Whitelisted
+                                    </div>
+                                </div>
+                                <button type="button"
+                                        class="player-remove-btn"
+                                        data-action="remove-whitelist"
+                                        data-name="<%= escAttr(name) %>"
+                                        title="Remove from whitelist">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== BANNED TAB ========== -->
+    <div class="players-tab-content" id="tab-banned">
+        <div class="players-card">
+            <div class="players-card-head">
+                <h6><i class="fas fa-ban" style="color:var(--danger);"></i> Banned Players</h6>
+                <button type="button" class="admin-btn is-danger" data-action="add" data-type="ban">
+                    <i class="fas fa-ban"></i> Ban Player
+                </button>
+            </div>
+            <div class="players-card-body" style="padding:0;">
+                <% if (_banned.length === 0) { %>
+                    <div class="players-empty">
+                        <div class="empty-icon"><i class="fas fa-shield-alt"></i></div>
+                        <div class="empty-title">No banned players</div>
+                        <div class="empty-desc">Your server has a clean ban list — no players are currently banned.</div>
+                    </div>
+                <% } else { %>
+                    <div style="overflow-x:auto;">
+                        <table class="banned-table">
+                            <thead>
+                                <tr>
+                                    <th>Player</th>
+                                    <th>Reason</th>
+                                    <th>Source</th>
+                                    <th>Date</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% _banned.map(normalizePlayer).forEach(function(p) {
+                                    const name = String(p.name || '');
+                                    const reason = String(p.reason || 'Banned');
+                                    const source = String(p.source || 'Unknown');
+                                    let dateStr = '—';
+                                    if (p.created) {
+                                        const d = new Date(p.created);
+                                        if (!isNaN(d.getTime())) {
+                                            dateStr = d.toLocaleDateString(undefined, {
+                                                year: 'numeric', month: 'short', day: 'numeric'
+                                            });
+                                        }
+                                    }
+                                %>
+                                    <tr>
+                                        <td class="cell-player" data-label="Player">
+                                            <div class="banned-player-cell">
+                                                <img src="https://mc-heads.net/avatar/<%= encodeURIComponent(name) %>/64"
+                                                     alt="<%= escAttr(name) %>"
+                                                     class="banned-player-avatar"
+                                                     loading="lazy"
+                                                     onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://minotar.net/avatar/'+encodeURIComponent(this.alt||'')+'/64.png';}else{this.style.opacity='0.25';}">
+                                                <span class="banned-player-name"><%= escHtml(name) %></span>
+                                            </div>
+                                        </td>
+                                        <td data-label="Reason"><div class="banned-reason"><%= escHtml(reason) %></div></td>
+                                        <td data-label="Source"><span class="banned-meta"><%= escHtml(source) %></span></td>
+                                        <td data-label="Date"><span class="banned-meta"><%= dateStr %></span></td>
+                                        <td class="cell-action" style="text-align:right;">
+                                            <button type="button"
+                                                    class="admin-btn admin-btn-success"
+                                                    data-action="pardon"
+                                                    data-name="<%= escAttr(name) %>"
+                                                    title="Pardon player">
+                                                <i class="fas fa-check"></i> Pardon
+                                            </button>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+        <!-- ========== LIFETIME PLAYERS TAB ========== -->
+    <div class="players-tab-content" id="tab-lifetime">
+        <div class="players-card">
+            <div class="players-card-head">
+                <h6><i class="fas fa-history" style="color:var(--info);"></i> Lifetime Players</h6>
+                <span style="font-size:10px;color:var(--text-muted);font-family:'JetBrains Mono',monospace;" id="lifetime-loading-status">
+                    Loading...
+                </span>
+            </div>
+            <div class="players-card-body" style="padding:0;">
+                <div id="lifetime-card-body">
+                    <div class="players-empty">
+                        <div class="empty-icon"><i class="fas fa-spinner fa-spin"></i></div>
+                        <div class="empty-title">Loading lifetime players...</div>
+                        <div class="empty-desc">Fetching player data from server cache...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    /* ================================================
+       Config
+       ================================================ */
+    const SERVER_ID = <%- JSON.stringify(String(server.id)) %>;
+    const MAX_PLAYERS = Number(<%= _maxPlayers %>);
+    let onlinePlayers = <%- JSON.stringify(_online.map(p => (typeof p === 'string') ? p : (p && p.name) || '').filter(Boolean)) %>;
+
+    /* ================================================
+       Toast wrapper
+       ================================================ */
+    function safeToast(msg, type) {
+        // Ensure msg is a string
+        if (typeof msg !== 'string') {
+            if (msg && typeof msg === 'object') {
+                msg = msg.error || msg.message || JSON.stringify(msg);
+            } else {
+                msg = String(msg || '');
+            }
+        }
+        
+        if (typeof window.showToast === 'function') {
+            try {
+                let t = type || 'info';
+                if (t === 'danger') t = 'error';
+                if (!['success', 'error', 'warning', 'info'].includes(t)) t = 'info';
+                return window.showToast(msg, t);
+            } catch (e) {}
+        }
+        console.debug('[toast]', type || 'info', msg);
+    }
+
+    /* ================================================
+       Escape helpers
+       ================================================ */
+    function escapeHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+    }
+    function escapeAttr(s) {
+        return escapeHtml(s);
+    }
+
+    /* ================================================
+       Network helpers
+       ================================================ */
+    async function postJson(path, body) {
+        const url = `/servers/${encodeURIComponent(SERVER_ID)}/players/${path}`;
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body || {})
+        });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); }
+        catch (e) { throw new Error('Invalid response from server'); }
+        return { ok: res.ok, data };
+    }
+
+    async function performAction(path, body, successMsg, btnEl) {
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.classList.add('btn-loading');
+        }
+        try {
+            const { ok, data } = await postJson(path, body);
+            if (ok && data && data.success) {
+                safeToast(data.message || successMsg || 'Success', 'success');
+                return true;
+            }
+            safeToast((data && data.error) || 'Operation failed', 'error');
+            return false;
+        } catch (err) {
+            safeToast('Error: ' + err.message, 'error');
+            return false;
+        } finally {
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.classList.remove('btn-loading');
+            }
+        }
+    }
+
+    async function submitAdd(type, name, reason) {
+        const endpoints = { op: 'op/add', whitelist: 'whitelist/add', ban: 'ban/add' };
+        const path = endpoints[type];
+        if (!path) { safeToast('Unknown action', 'error'); return; }
+
+        const body = { name };
+        if (type === 'ban') body.reason = reason || '';
+
+        await performAction(path, body, 'Done');
+    }
+
+    /* ================================================
+       Modals
+       ================================================ */
+    function getModal() {
+        return window.Modal || (typeof Modal !== 'undefined' ? Modal : null);
+    }
+
+    async function showAddModal(type) {
+        const M = getModal();
+        if (!M) { safeToast('Modal system not loaded', 'error'); return; }
+
+        const titles = { op: 'Add Operator', whitelist: 'Add to Whitelist', ban: 'Ban Player' };
+        const placeholders = { op: 'Enter player name…', whitelist: 'Enter player name…', ban: 'Enter player name to ban…' };
+
+        const rawName = await M.prompt('', '', {
+            title: titles[type],
+            placeholder: placeholders[type],
+            confirmText: type === 'ban' ? 'Next' : 'Add',
+            cancelText: 'Cancel'
+        });
+        if (rawName === null || rawName === undefined) return;
+
+        const name = String(rawName).trim();
+        if (!name) { safeToast('Player name cannot be empty', 'warning'); return; }
+        if (name.length > 32) { safeToast('Player name too long', 'warning'); return; }
+
+        if (type === 'ban') {
+            const rawReason = await M.prompt('', 'Banned by an operator', {
+                title: 'Ban Reason',
+                placeholder: 'Reason for ban (optional)…',
+                confirmText: 'Ban Player',
+                cancelText: 'Cancel'
+            });
+            if (rawReason === null || rawReason === undefined) return;
+            await submitAdd(type, name, String(rawReason).trim());
+        } else {
+            await submitAdd(type, name, '');
+        }
+    }
+
+    /*
+     * Resolve an online player's UUID from the existing lifetime-player
+     * endpoint. The player data modal requires a UUID, while the live
+     * player list normally only contains player names.
+     */
+    async function viewPlayerProfile(name) {
+        const playerName = String(name || '').trim();
+        if (!playerName) return;
+
+        try {
+            const response = await fetch(
+                `/servers/${encodeURIComponent(SERVER_ID)}/players/lifetime`,
+                { credentials: 'include', cache: 'no-store' }
+            );
+
+            if (!response.ok) {
+                throw new Error(`Failed to resolve player profile (${response.status})`);
+            }
+
+            const result = await response.json();
+            const players = Array.isArray(result.players) ? result.players : [];
+
+            const player = players.find(p =>
+                p && String(p.name || '').trim().toLowerCase() === playerName.toLowerCase()
+            );
+
+            const uuid = player && String(player.uuid || '').trim();
+
+            if (!uuid || uuid === 'N/A') {
+                safeToast(`No UUID/data found for ${playerName}`, 'warning');
+                return;
+            }
+
+            if (typeof window.showPlayerDataModal === 'function') {
+                await window.showPlayerDataModal(uuid, player.name || playerName);
+            } else {
+                safeToast('Player profile viewer is not loaded', 'error');
+            }
+        } catch (err) {
+            console.error('[viewPlayerProfile] Failed:', err);
+            safeToast('Unable to load player profile: ' + (err.message || String(err)), 'error');
+        }
+    }
+
+    // Show player action menu (OP, DEOP, Kick, Ban, Profile, etc.)
+    window.showPlayerActionMenu = function(event, playerName) {
+        if (event) event.stopPropagation();
+
+        const name = String(playerName || '').trim();
+        if (!name) return;
+
+        document.querySelectorAll('.player-action-menu').forEach(m => m.remove());
+
+        const opsList = document.querySelectorAll('#tab-ops .player-name');
+        const isOp = Array.from(opsList).some(el =>
+            el.textContent.trim().toLowerCase() === name.toLowerCase()
+        );
+
+        const btn = event && event.currentTarget;
+        if (!btn) return;
+
+        const rect = btn.getBoundingClientRect();
+        const menu = document.createElement('div');
+        menu.className = 'player-action-menu';
+
+        const menuWidth = 190;
+        const margin = 8;
+        const left = Math.max(
+            margin,
+            Math.min(window.innerWidth - menuWidth - margin, rect.right - menuWidth)
+        );
+        const top = Math.min(window.innerHeight - margin, rect.bottom + 8);
+
+        menu.style.top = `${top}px`;
+        menu.style.left = `${left}px`;
+        menu.style.minWidth = `${menuWidth}px`;
+
+        const actions = [
+            {
+                label: 'View Profile',
+                icon: 'fa-user',
+                action: () => viewPlayerProfile(name)
+            },
+            isOp
+                ? { label: 'Deop Player', icon: 'fa-crown', action: () => removeOp(name) }
+                : { label: 'OP Player', icon: 'fa-crown', action: () => opPlayer(name) },
+            { divider: true },
+            { label: 'Kick Player', icon: 'fa-sign-out-alt', action: () => kickPlayer(name) },
+            { label: 'Ban Player', icon: 'fa-ban', action: () => banPlayer(name), class: 'danger' }
+        ];
+
+        actions.forEach(action => {
+            if (action.divider) {
+                const divider = document.createElement('div');
+                divider.style.height = '1px';
+                divider.style.background = 'var(--border-light)';
+                menu.appendChild(divider);
+                return;
+            }
+
+            const item = document.createElement('div');
+            item.className = 'player-action-menu-item' + (action.class ? ' ' + action.class : '');
+            item.innerHTML = `<i class="fas ${action.icon}"></i> ${escapeHtml(action.label)}`;
+            item.onclick = async (e) => {
+                e.stopPropagation();
+                menu.remove();
+                try {
+                    await action.action();
+                } catch (err) {
+                    console.error('[player-action-menu] Action failed:', err);
+                    safeToast(err && err.message ? err.message : String(err), 'error');
+                }
+            };
+            menu.appendChild(item);
+        });
+
+        document.body.appendChild(menu);
+
+        setTimeout(() => {
+            const closeHandler = (e) => {
+                if (!menu.contains(e.target)) {
+                    menu.remove();
+                    document.removeEventListener('click', closeHandler);
+                }
+            };
+            document.addEventListener('click', closeHandler);
+        }, 0);
+    };
+
+    async function kickPlayer(name) {
+        const M = getModal();
+        if (!M || !name) return;
+
+        const rawReason = await M.prompt('', '', {
+            title: `Kick Player: ${name}`,
+            placeholder: 'Leave blank for no reason…',
+            confirmText: 'Kick',
+            cancelText: 'Cancel'
+        });
+        if (rawReason === null || rawReason === undefined) return;
+
+        await performAction('kick', { name, reason: String(rawReason).trim() }, `Kicked ${name}`);
+    }
+
+    async function opPlayer(name) {
+        const M = getModal();
+        if (!M || !name) return;
+        
+        const confirmed = await M.confirm(
+            `Make ${name} an Operator?`,
+            {
+                title: 'Make Player an Operator',
+                text: 'This will give the player admin commands and full server control.',
+                confirmText: 'Make OP',
+                cancelText: 'Cancel'
+            }
+        );
+        
+        if (!confirmed) return;
+        
+        try {
+            const { ok, data } = await postJson('action', { action: 'op', player: name });
+            console.log('[opPlayer] Response:', { ok, data });
+            
+            if (ok && data) {
+                if (data.success) {
+                    safeToast(`${name} is now an operator!`, 'success');
+                    setTimeout(() => location.reload(), 500);
+                } else {
+                    const errorMsg = data.error || 'Failed to make player OP';
+                    console.error('[opPlayer] Error message:', errorMsg);
+                    safeToast(String(errorMsg), 'error');
+                }
+            } else {
+                safeToast('Server did not return a valid response', 'error');
+            }
+        } catch (err) {
+            console.error('[opPlayer] Exception:', err);
+            safeToast('Error: ' + (err.message || String(err)), 'error');
+        }
+    }
+
+    async function banPlayer(name) {
+        const M = getModal();
+        if (!M || !name) return;
+        
+        const reason = await M.prompt('', '', {
+            title: `Ban Player: ${name}`,
+            placeholder: 'Ban reason...',
+            confirmText: 'Ban',
+            cancelText: 'Cancel'
+        });
+        
+        if (reason === null) return;
+        
+        try {
+            const { ok, data } = await postJson('action', { action: 'ban', player: name, reason: reason || 'No reason' });
+            console.log('[banPlayer] Response:', { ok, data });
+            
+            if (ok && data) {
+                if (data.success) {
+                    safeToast(`${name} has been banned!`, 'success');
+                    setTimeout(() => location.reload(), 500);
+                } else {
+                    const errorMsg = data.error || 'Failed to ban player';
+                    console.error('[banPlayer] Error message:', errorMsg);
+                    safeToast(String(errorMsg), 'error');
+                }
+            } else {
+                safeToast('Server did not return a valid response', 'error');
+            }
+        } catch (err) {
+            console.error('[banPlayer] Exception:', err);
+            safeToast('Error: ' + (err.message || String(err)), 'error');
+        }
+    }
+
+    async function removeOp(name) {
+        const M = getModal();
+        if (!M || !name) return;
+        const ok = await M.confirm(`Remove OP from "${name}"?`, {
+            title: 'Remove Operator',
+            confirmText: 'Remove',
+            cancelText: 'Cancel',
+            isDangerous: true
+        });
+        if (ok) await performAction('op/remove', { name }, 'OP removed');
+    }
+
+    async function removeWhitelist(name) {
+        const M = getModal();
+        if (!M || !name) return;
+        const ok = await M.confirm(`Remove "${name}" from whitelist?`, {
+            title: 'Remove from Whitelist',
+            confirmText: 'Remove',
+            cancelText: 'Cancel',
+            isDangerous: true
+        });
+        if (ok) await performAction('whitelist/remove', { name }, 'Removed from whitelist');
+    }
+
+    async function pardonPlayer(name) {
+        const M = getModal();
+        if (!M || !name) return;
+        const ok = await M.confirm(`Pardon "${name}" and remove the ban?`, {
+            title: 'Pardon Player',
+            confirmText: 'Pardon',
+            cancelText: 'Cancel'
+        });
+        if (ok) await performAction('ban/remove', { name }, `Pardoned ${name}`);
+    }
+
+    /* ================================================
+       Online list rendering
+       ================================================ */
+    function updateOnlineCounters() {
+        const count = onlinePlayers.length;
+        const statEl = document.getElementById('online-count');
+        if (statEl) statEl.textContent = count;
+        const tabEl = document.getElementById('online-tab-count');
+        if (tabEl) tabEl.textContent = `(${count})`;
+    }
+
+    function renderEmptyOnlineState() {
+        const body = document.getElementById('online-card-body');
+        if (!body) return;
+        body.innerHTML = `
+            <div class="players-empty">
+                <div class="empty-icon"><i class="fas fa-user-slash"></i></div>
+                <div class="empty-title">No players online</div>
+                <div class="empty-desc">When players join the server, they'll appear here in real time.</div>
+            </div>`;
+    }
+
+    function createPlayerCard(playerName) {
+        const safe = escapeHtml(playerName);
+        const attr = escapeAttr(playerName);
+        const url = 'https://mc-heads.net/avatar/' + encodeURIComponent(playerName) + '/64';
+        const div = document.createElement('div');
+        div.className = 'player-item';
+        div.innerHTML = `
+            <img src="${url}" alt="${attr}" class="player-avatar minecraft-head-avatar" loading="lazy" onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://minotar.net/avatar/'+encodeURIComponent(this.alt||'')+'/64.png';}else{this.style.opacity='0.25';}">
+            <div class="player-info">
+                <div class="player-name">${safe}</div>
+                <div class="player-status-line is-online">
+                    <i class="fas fa-circle" style="font-size:6px;"></i> In-game
+                </div>
+            </div>
+            <button type="button"
+                    class="player-action-menu-btn"
+                    data-name="${attr}"
+                    title="Player actions">
+                <i class="fas fa-ellipsis-v"></i>
+            </button>`;
+
+        const actionBtn = div.querySelector('.player-action-menu-btn');
+        if (actionBtn) {
+            actionBtn.addEventListener('click', (event) => {
+                window.showPlayerActionMenu(event, playerName);
+            });
+        }
+
+        return div;
+    }
+
+
+    function ensureOnlineGrid() {
+        const body = document.getElementById('online-card-body');
+        if (!body) return null;
+        let grid = body.querySelector('.players-list');
+        if (!grid) {
+            body.innerHTML = '';
+            grid = document.createElement('div');
+            grid.className = 'players-list';
+            body.appendChild(grid);
+        }
+        return grid;
+    }
+
+    function addOnlinePlayerToDom(playerName) {
+        const grid = ensureOnlineGrid();
+        if (!grid) return;
+        const exists = Array.from(grid.querySelectorAll('.player-name'))
+            .some(el => el.textContent === playerName);
+        if (exists) return;
+        grid.appendChild(createPlayerCard(playerName));
+    }
+
+    function removeOnlinePlayerFromDom(playerName) {
+        const grid = document.querySelector('#online-card-body .players-list');
+        if (!grid) return;
+        grid.querySelectorAll('.player-item').forEach(card => {
+            const nameEl = card.querySelector('.player-name');
+            if (nameEl && nameEl.textContent === playerName) card.remove();
+        });
+        if (!grid.querySelector('.player-item')) {
+            renderEmptyOnlineState();
+        }
+    }
+
+    /* ================================================
+       Delegated click handling
+       ================================================ */
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-action]');
+        if (btn) {
+            e.preventDefault();
+            const action = btn.dataset.action;
+            const name = btn.dataset.name;
+            const type = btn.dataset.type;
+
+            if (action === 'add')         return showAddModal(type);
+            if (action === 'kick')        return kickPlayer(name);
+            if (action === 'remove-op')   return removeOp(name);
+            if (action === 'remove-whitelist') return removeWhitelist(name);
+            if (action === 'pardon')      return pardonPlayer(name);
+            return;
+        }
+
+        const tabBtn = e.target.closest('.players-tab-btn[data-tab]');
+        if (tabBtn) {
+            const targetTab = tabBtn.dataset.tab;
+            document.querySelectorAll('.players-tab-btn').forEach(b => b.classList.remove('is-active'));
+            document.querySelectorAll('.players-tab-content').forEach(c => c.classList.remove('is-active'));
+            tabBtn.classList.add('is-active');
+            const content = document.getElementById('tab-' + targetTab);
+            if (content) content.classList.add('is-active');
+
+            if (targetTab === 'lifetime') {
+                loadLifetimePlayers();
+            }
+        }
+    });
+
+    /* ================================================
+       Load Lifetime Players
+       ================================================ */
+    async function loadLifetimePlayers() {
+        const container = document.getElementById('lifetime-card-body');
+        if (!container) return;
+
+        if (container.dataset.loaded === 'true') return;
+
+        try {
+            const response = await fetch(`/servers/${encodeURIComponent(SERVER_ID)}/players/lifetime`);
+            if (!response.ok) throw new Error('Failed to fetch lifetime players');
+
+            const data = await response.json();
+            if (!data.success) throw new Error(data.error || 'Unknown error');
+
+            const players = Array.isArray(data.players) ? data.players : [];
+            const totalPlayers = data.totalPlayers || players.length;
+
+            const countEl = document.getElementById('lifetime-tab-count');
+            if (countEl) countEl.textContent = `(${totalPlayers})`;
+
+            const statusEl = document.getElementById('lifetime-loading-status');
+            if (statusEl) statusEl.textContent = `${totalPlayers} players total`;
+
+            container.innerHTML = '';
+
+            if (players.length === 0) {
+                container.innerHTML = `
+                    <div class="players-empty">
+                        <div class="empty-icon"><i class="fas fa-history"></i></div>
+                        <div class="empty-title">No players found</div>
+                        <div class="empty-desc">Players will appear here as they join the server.</div>
+                    </div>
+                `;
+            } else {
+                let html = `
+                    <div style="overflow-x:auto;">
+                        <table class="banned-table">
+                            <thead>
+                                <tr>
+                                    <th>Player Name</th>
+                                    <th>UUID</th>
+                                    <th>Last Seen</th>
+                                    <th>Data File Size</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                `;
+
+                players.forEach(player => {
+                    const name = escapeHtml(player.name || 'Unknown');
+                    const uuid = escapeHtml(player.uuid || 'N/A');
+                    const lastSeen = player.lastSeen ? new Date(player.lastSeen).toLocaleString() : '—';
+                    const sizeBytes = Number(player.fileSizeBytes ?? player.fileSize);
+                    const fileSize = Number.isFinite(sizeBytes) && sizeBytes >= 0 ? (sizeBytes >= 1048576 ? (sizeBytes / 1048576).toFixed(2) + ' MB' : (sizeBytes / 1024).toFixed(2) + ' KB') : 'Unknown';
+
+                    html += `
+                        <tr>
+                            <td class="cell-player" data-label="Player">
+                                <div class="banned-player-cell">
+                                    <img src="https://mc-heads.net/avatar/${encodeURIComponent(player.name || player.uuid || '')}/64"
+                                         alt="${escapeAttr(player.name || 'Unknown')}"
+                                         class="banned-player-avatar"
+                                         loading="lazy"
+                                         onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='https://minotar.net/avatar/'+encodeURIComponent(this.alt||'')+'/64.png';}else{this.style.opacity='0.25';}">
+                                    <button type="button" class="banned-player-name player-data-open-btn"
+                                          data-player-uuid="${escapeAttr(player.uuid || '')}"
+                                          data-player-name="${escapeAttr(player.name || '')}"
+                                          title="Click to view detailed player data">
+                                        ${name}
+                                    </button>
+                                </div>
+                            </td>
+                            <td data-label="UUID"><span class="banned-meta" style="font-size:9px;" title="${escapeAttr(uuid)}">${escapeHtml(uuid)}</span></td>
+                            <td data-label="Last Seen"><span class="banned-meta">${lastSeen}</span></td>
+                            <td data-label="Data Size"><span class="banned-meta">${fileSize}</span></td>
+                        </tr>
+                    `;
+                });
+
+                html += `
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+
+                container.innerHTML = html;
+            }
+
+            container.dataset.loaded = 'true';
+        } catch (err) {
+            console.error('Failed to load lifetime players:', err);
+            container.innerHTML = `
+                <div class="players-empty">
+                    <div class="empty-icon"><i class="fas fa-exclamation-circle"></i></div>
+                    <div class="empty-title">Failed to load</div>
+                    <div class="empty-desc">${escapeHtml(err.message)}</div>
+                </div>
+            `;
+        }
+    }
+
+    /* ================================================
+       Delegated click: lifetime player name -> data modal
+       (avoids inline onclick + scoping issues)
+       ================================================ */
+    document.addEventListener('click', function (e) {
+        const nameEl = e.target.closest('[data-player-uuid]');
+        if (!nameEl) return;
+        const uuid = nameEl.dataset.playerUuid;
+        const pName = nameEl.dataset.playerName || 'Unknown';
+        if (typeof window.showPlayerDataModal === 'function') {
+            window.showPlayerDataModal(uuid, pName);
+        } else {
+            safeToast('Player data viewer not loaded', 'error');
+        }
+    });
+
+    /* ================================================
+       Socket — real-time player updates
+       ================================================ */
+    (function bindSocket() {
+        function getSocket() {
+            if (typeof window.socket !== 'undefined' && window.socket) return window.socket;
+            if (typeof socket !== 'undefined' && socket) return socket;
+            return null;
+        }
+
+        let attempts = 0;
+        const iv = setInterval(() => {
+            const sock = getSocket();
+            if (!sock) {
+                if (++attempts > 40) clearInterval(iv);
+                return;
+            }
+            clearInterval(iv);
+
+            const joinRoom = () => {
+                try { sock.emit('join-server', SERVER_ID); } catch (e) {}
+            };
+            joinRoom();
+            if (sock.__playersBound) return;
+            sock.__playersBound = true;
+
+            // Re-join after a reconnect so live player updates keep flowing.
+            sock.on('connect', joinRoom);
+
+            const handleJoin = (data) => {
+                if (!data) return;
+                const playerName = data.player || data.playerName || data.name;
+                if (!playerName) return;
+                if (data.serverId && String(data.serverId) !== SERVER_ID) return;
+
+                if (onlinePlayers.indexOf(playerName) === -1) {
+                    onlinePlayers.push(playerName);
+                }
+                addOnlinePlayerToDom(playerName);
+                updateOnlineCounters();
+                safeToast(`${playerName} joined`, 'info');
+            };
+
+            const handleLeave = (data) => {
+                if (!data) return;
+                const playerName = data.player || data.playerName || data.name;
+                if (!playerName) return;
+                if (data.serverId && String(data.serverId) !== SERVER_ID) return;
+
+                onlinePlayers = onlinePlayers.filter(p => p !== playerName);
+                removeOnlinePlayerFromDom(playerName);
+                updateOnlineCounters();
+                safeToast(`${playerName} left`, 'info');
+            };
+
+            const handleFullUpdate = (data) => {
+                if (!data) return;
+                const list = data.onlinePlayers || data.players;
+                if (!Array.isArray(list)) return;
+                if (data.serverId && String(data.serverId) !== SERVER_ID) return;
+
+                onlinePlayers = list.filter(Boolean);
+                const grid = ensureOnlineGrid();
+                if (grid) {
+                    grid.innerHTML = '';
+                    onlinePlayers.forEach(n => grid.appendChild(createPlayerCard(n)));
+                }
+                if (onlinePlayers.length === 0) renderEmptyOnlineState();
+                updateOnlineCounters();
+            };
+
+            sock.on('player:join', handleJoin);
+            sock.on('playerJoined', handleJoin);
+            sock.on('player:leave', handleLeave);
+            sock.on('playerLeft', handleLeave);
+            sock.on('players:update', handleFullUpdate);
+            sock.on('playersUpdated', handleFullUpdate);
+
+            console.debug('[players] socket listeners bound');
+        }, 100);
+    })();
+
+    /* ================================================
+       Player Data Viewer Modal — Minecraft-style
+       ================================================ */
+    (function initPlayerDataViewer() {
+        /*
+         * Load skinview3d only once. Two CDN mirrors are tried so a single
+         * blocked host does not leave the player preview permanently blank.
+         */
+        function loadSkinViewerLibrary() {
+            if (window.skinview3d && window.skinview3d.SkinViewer) {
+                return Promise.resolve(window.skinview3d);
+            }
+            if (window.__playerSkinViewerLibraryPromise) {
+                return window.__playerSkinViewerLibraryPromise;
+            }
+
+            const sources = [
+                'https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/bundles/skinview3d.bundle.js',
+                'https://unpkg.com/skinview3d@3.4.2/bundles/skinview3d.bundle.js'
+            ];
+
+            window.__playerSkinViewerLibraryPromise = new Promise((resolve, reject) => {
+                let index = 0;
+                const tryNext = () => {
+                    if (window.skinview3d && window.skinview3d.SkinViewer) {
+                        resolve(window.skinview3d);
+                        return;
+                    }
+                    if (index >= sources.length) {
+                        reject(new Error('3D skin viewer library could not be loaded'));
+                        return;
+                    }
+
+                    const script = document.createElement('script');
+                    script.src = sources[index++];
+                    script.async = true;
+                    script.crossOrigin = 'anonymous';
+                    script.onload = () => {
+                        if (window.skinview3d && window.skinview3d.SkinViewer) resolve(window.skinview3d);
+                        else tryNext();
+                    };
+                    script.onerror = tryNext;
+                    document.head.appendChild(script);
+                };
+                tryNext();
+            }).catch(error => {
+                window.__playerSkinViewerLibraryPromise = null;
+                throw error;
+            });
+
+            return window.__playerSkinViewerLibraryPromise;
+        }
+
+        function skinIdentifier(playerName, uuid) {
+            /*
+             * Prefer the username for the skin lookup. Some servers expose
+             * offline-mode/custom UUIDs which do not resolve to the Mojang skin.
+             * mc-heads can resolve the real profile skin from the username.
+             */
+            const name = String(playerName || '').trim();
+            if (name) return name;
+
+            const rawUuid = String(uuid || '').replace(/-/g, '');
+            if (/^[0-9a-f]{32}$/i.test(rawUuid)) return rawUuid;
+            return '';
+        }
+
+        function showPlayerSkinFallback(host, identifier, playerName) {
+            if (!host || !host.isConnected) return;
+            const loading = host.querySelector('#player-skin-loading');
+            if (loading) loading.remove();
+
+            const old = host.querySelector('.player-skin-fallback');
+            if (old) old.remove();
+
+            const img = document.createElement('img');
+            img.className = 'player-skin-fallback';
+            img.alt = `${playerName || 'Minecraft player'} full-body skin`;
+            img.loading = 'eager';
+
+            const candidates = [
+                `https://mc-heads.net/body/${encodeURIComponent(playerName || identifier)}/220`,
+                `https://mc-heads.net/body/${encodeURIComponent(identifier)}/220`,
+                `https://minotar.net/body/${encodeURIComponent(playerName || identifier)}/220.png`
+            ];
+            let candidateIndex = 0;
+            img.onerror = () => {
+                candidateIndex += 1;
+                if (candidateIndex < candidates.length) {
+                    img.src = candidates[candidateIndex];
+                } else {
+                    img.remove();
+                    const message = document.createElement('div');
+                    message.className = 'player-skin-error';
+                    message.textContent = 'Player skin unavailable';
+                    host.appendChild(message);
+                }
+            };
+            img.src = candidates[candidateIndex];
+
+            const canvas = host.querySelector('canvas');
+            if (canvas) canvas.style.display = 'none';
+            host.appendChild(img);
+        }
+
+        /*
+         * Stable skinview3d does not yet expose vanilla armor/item rendering.
+         * The previous implementation cloned the skin geometry and merely
+         * tinted it, which made diamond/netherite/etc. look incorrect.
+         *
+         * We now keep the 3D doll as the REAL player skin and show the REAL
+         * server equipment beside it using the exact item textures returned by
+         * the item renderer. This prevents fake/tinted armor from being
+         * presented as real equipment and keeps the viewer reliable.
+         */
+        function itemTextureUrl(item) {
+            const id = String(item && item.id || 'air').replace(/^minecraft:/i, '').trim();
+            if (!id || id === 'air') return '';
+            return `https://api.minecraftitems.xyz/api/item/${encodeURIComponent(id)}?size=4`;
+        }
+
+        function isAirItem(item) {
+            const id = String(item && item.id || 'air').toLowerCase();
+            return !id || id === 'air' || id === 'minecraft:air';
+        }
+
+        function updateEquipmentRail(equipment) {
+            const rail = document.getElementById('player-equipment-rail');
+            if (!rail) return;
+
+            const eq = equipment || {};
+            const armor = Array.isArray(eq.armor) ? eq.armor : [];
+            const slots = [
+                ['helmet', 'Helmet'],
+                ['chestplate', 'Chestplate'],
+                ['leggings', 'Leggings'],
+                ['boots', 'Boots']
+            ];
+
+            const armorBySlot = {};
+            armor.forEach(item => {
+                armorBySlot[String(item.slotName || '').toLowerCase()] = item;
+            });
+
+            const renderEquipmentSlot = (label, item, extraClass = '') => {
+                const hasItem = item && !isAirItem(item);
+                const id = hasItem ? String(item.id).replace(/^minecraft:/i, '') : '';
+                const count = hasItem ? Math.max(1, Number(item.count) || 1) : 0;
+                return `
+                    <div class="minecraft-eq-slot ${extraClass}" title="${escapeAttr(hasItem ? id : label + ' empty')}">
+                        <div class="minecraft-eq-icon">
+                            ${hasItem ? `<img src="${itemTextureUrl(item)}" alt="${escapeAttr(id)}" loading="lazy"
+                                onerror="this.style.opacity='.25';">` : '<span class="minecraft-eq-empty">—</span>'}
+                            ${count > 1 ? `<span class="minecraft-eq-count">${count}</span>` : ''}
+                        </div>
+                        <div class="minecraft-eq-label">${escapeHtml(label)}</div>
+                        <div class="minecraft-eq-name">${escapeHtml(hasItem ? id.replace(/_/g, ' ') : 'Empty')}</div>
+                    </div>`;
+            };
+
+            rail.innerHTML = `
+                <div class="minecraft-eq-title">
+                    <span><i class="fas fa-shield-alt"></i> Equipment</span>
+                    <span class="minecraft-eq-caption">REAL SERVER DATA</span>
+                </div>
+                <div class="minecraft-eq-grid">
+                    ${slots.map(([key, label]) => renderEquipmentSlot(label, armorBySlot[key])).join('')}
+                    ${renderEquipmentSlot('Right Hand', eq.mainHand, 'is-hand')}
+                    ${renderEquipmentSlot('Off Hand', eq.offHand, 'is-hand')}
+                </div>`;
+        }
+
+        function applyPaperDollEquipment(viewer, equipment) {
+            if (!viewer || !viewer.playerObject) return;
+            /*
+             * Do not fake armor by tinting the player's skin mesh.
+             * Keep the viewer's exact skin untouched and synchronize the
+             * Minecraft-style equipment rail with the same NBT data.
+             */
+            updateEquipmentRail(equipment);
+        }
+
+        async function initPlayerSkinViewer(playerName, uuid, equipment) {
+            const host = document.getElementById('player-skin-viewer');
+            const canvas = document.getElementById('player-skin-canvas');
+            if (!host || !canvas) return;
+
+            const identifier = skinIdentifier(playerName, uuid);
+            if (!identifier) {
+                showPlayerSkinFallback(host, 'steve', playerName);
+                return;
+            }
+
+            try {
+                const skinview3d = await loadSkinViewerLibrary();
+                if (!host.isConnected || !canvas.isConnected) return;
+
+                const width = Math.max(180, Math.round(host.clientWidth || 260));
+                const height = Math.max(260, Math.round(host.clientHeight || 320));
+
+                const viewer = new skinview3d.SkinViewer({
+                    canvas,
+                    width,
+                    height,
+                    fov: 50,
+                    zoom: 0.86,
+                    pixelRatio: 'match-device'
+                });
+
+                viewer.controls.enableRotate = true;
+                viewer.controls.enableZoom = true;
+                viewer.controls.enablePan = false;
+                viewer.autoRotate = false;
+
+                if (skinview3d.IdleAnimation) {
+                    viewer.animation = new skinview3d.IdleAnimation();
+                }
+
+                if (viewer.camera) {
+                    viewer.camera.position.set(24, 10, 42);
+                }
+
+                window.__activePlayerSkinViewer = viewer;
+                updateEquipmentRail(equipment);
+
+                if (typeof ResizeObserver !== 'undefined') {
+                    const observer = new ResizeObserver(entries => {
+                        if (!viewer || !host.isConnected) return;
+                        const rect = entries[0] && entries[0].contentRect;
+                        if (!rect || rect.width < 1 || rect.height < 1) return;
+                        try {
+                            viewer.width = Math.round(rect.width);
+                            viewer.height = Math.round(rect.height);
+                        } catch (_) {}
+                    });
+                    observer.observe(host);
+                    window.__activePlayerSkinViewerResizeObserver = observer;
+                }
+
+                /*
+                 * Try multiple real skin endpoints. Username is preferred so
+                 * offline/custom UUIDs do not accidentally show Steve/Alex.
+                 */
+                const skinUrls = [
+                    `https://mc-heads.net/skin/${encodeURIComponent(playerName || identifier)}`,
+                    `https://minotar.net/skin/${encodeURIComponent(playerName || identifier)}.png`
+                ];
+                if (uuid) skinUrls.push(`https://crafatar.com/skins/${encodeURIComponent(String(uuid).replace(/-/g, ''))}`);
+
+                let skinLoaded = false;
+                let lastSkinError = null;
+                for (const skinUrl of skinUrls) {
+                    try {
+                        await viewer.loadSkin(skinUrl);
+                        skinLoaded = true;
+                        break;
+                    } catch (skinError) {
+                        lastSkinError = skinError;
+                    }
+                }
+                if (!skinLoaded) throw (lastSkinError || new Error('Player skin could not be loaded'));
+
+                if (!host.isConnected || window.__activePlayerSkinViewer !== viewer) return;
+
+                const loading = host.querySelector('#player-skin-loading');
+                if (loading) loading.remove();
+
+                applyPaperDollEquipment(viewer, equipment);
+            } catch (error) {
+                console.warn('[players] 3D skin viewer failed; using full-body fallback:', error);
+                showPlayerSkinFallback(host, identifier, playerName);
+                updateEquipmentRail(equipment);
+            }
+        }
+
+        window.showPlayerDataModal = async function (uuid, playerName) {
+            if (!uuid) { safeToast('Missing player UUID', 'error'); return; }
+
+            const existingModal = document.getElementById('player-data-modal');
+            if (existingModal) existingModal.remove();
+            if (window.__activePlayerSkinViewerResizeObserver) {
+                try { window.__activePlayerSkinViewerResizeObserver.disconnect(); } catch (_) {}
+                window.__activePlayerSkinViewerResizeObserver = null;
+            }
+            if (window.__activePlayerSkinViewer) {
+                try { window.__activePlayerSkinViewer.dispose(); } catch (_) {}
+                window.__activePlayerSkinViewer = null;
+            }
+
+            const modal = document.createElement('div');
+            modal.id = 'player-data-modal';
+            modal.className = 'minecraft-player-modal';
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-modal', 'true');
+            modal.setAttribute('aria-label', `Player data: ${playerName || 'Unknown'}`);
+
+            modal.innerHTML = `
+                <div class="minecraft-player-window">
+                    <div class="minecraft-player-titlebar">
+                        <div class="minecraft-player-title-wrap">
+                            <div class="minecraft-player-avatar">
+                                <img src="https://mc-heads.net/avatar/${encodeURIComponent(playerName || uuid)}/32"
+                                     alt="" onerror="this.style.opacity='.25';">
+                            </div>
+                            <div>
+                                <h3>${escapeHtml(playerName || 'Unknown')}</h3>
+                                <p>UUID: ${escapeHtml(String(uuid))}</p>
+                            </div>
+                        </div>
+                        <button type="button" class="minecraft-player-close" data-close-modal="1"
+                                aria-label="Close player data">✕</button>
+                    </div>
+                    <div id="player-data-content" class="minecraft-player-content">
+                        <div class="minecraft-player-loading">
+                            <div class="minecraft-loader"></div>
+                            <div>Loading player data...</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(modal);
+            document.body.classList.add('player-data-modal-open');
+            const contentEl = modal.querySelector('#player-data-content');
+
+            // Close handlers (button + backdrop + Escape)
+            const closeModal = () => {
+                modal.remove();
+                document.body.classList.remove('player-data-modal-open');
+                document.removeEventListener('keydown', onKey);
+                if (window.__activePlayerSkinViewerResizeObserver) {
+                    try { window.__activePlayerSkinViewerResizeObserver.disconnect(); } catch (_) {}
+                    window.__activePlayerSkinViewerResizeObserver = null;
+                }
+                if (window.__activePlayerSkinViewer) {
+                    try { window.__activePlayerSkinViewer.dispose(); } catch (_) {}
+                    window.__activePlayerSkinViewer = null;
+                }
+            };
+            modal.addEventListener('click', (ev) => {
+                if (ev.target === modal || ev.target.closest('[data-close-modal]')) closeModal();
+            });
+            const onKey = (ev) => {
+                if (ev.key === 'Escape') closeModal();
+            };
+            document.addEventListener('keydown', onKey);
+
+            try {
+                const response = await fetch(
+                    `/servers/${encodeURIComponent(SERVER_ID)}/players/data/${encodeURIComponent(uuid)}`,
+                    { credentials: 'include' }
+                );
+                if (!response.ok) throw new Error(`Failed to load player data (${response.status})`);
+
+                const result = await response.json();
+                if (!result.success || !result.data) {
+                    throw new Error(result.error || 'Player data not found');
+                }
+
+                if (contentEl && modal.isConnected) {
+                    contentEl.innerHTML = window.renderPlayerData(result.data, result.playerName || playerName, uuid);
+                    initPlayerSkinViewer(result.playerName || playerName, uuid, window.__playerPaperDollEquipment || null);
+                }
+            } catch (err) {
+                console.error('Error loading player data:', err);
+                if (contentEl && modal.isConnected) {
+                    contentEl.innerHTML = `
+                        <div style="padding: 40px; text-align: center; color: var(--danger);">
+                            <i class="fas fa-exclamation-circle"></i>
+                            <p>${escapeHtml(err.message)}</p>
+                        </div>
+                    `;
+                }
+            }
+        };
+
+        window.renderPlayerData = function (data, playerNameFromData, uuid) {
+            data = data && typeof data === 'object' ? data : {};
+
+            // Minecraft NBT parsers commonly wrap values in typed { type, value } objects.
+            const unwrapNbt = (input, depth = 0) => {
+                if (input === null || input === undefined || depth > 24) return input;
+                if (Array.isArray(input)) return input.map(value => unwrapNbt(value, depth + 1));
+                if (typeof input !== 'object') return input;
+
+                const keys = Object.keys(input);
+                if (Object.prototype.hasOwnProperty.call(input, 'value') &&
+                    (typeof input.type === 'string' || keys.length === 1)) {
+                    return unwrapNbt(input.value, depth + 1);
+                }
+
+                const output = {};
+                for (const key of keys) output[key] = unwrapNbt(input[key], depth + 1);
+                return output;
+            };
+
+            const value = obj => unwrapNbt(obj);
+            const firstValue = (...items) => {
+                for (const item of items) {
+                    const result = value(item);
+                    if (result !== undefined && result !== null) return result;
+                }
+                return undefined;
+            };
+            const asArray = obj => {
+                const result = value(obj);
+                return Array.isArray(result) ? result : [];
+            };
+            const number = (obj, fallback = 0) => {
+                const n = Number(value(obj));
+                return Number.isFinite(n) ? n : fallback;
+            };
+            const itemFromNbt = (raw, fallbackSlot = -1) => {
+                const item = value(raw);
+                if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+                const rawId = firstValue(item.id, item.Id, item.Name, item.name);
+                const id = String(rawId || 'air');
+                const count = Math.max(0, number(firstValue(item.count, item.Count, item.amount, item.Amount), 1));
+                const slot = number(firstValue(item.Slot, item.slot), fallbackSlot);
+                return {
+                    id, count, slot,
+                    tag: value(item.tag) || null,
+                    components: value(item.components) || null
+                };
+            };
+
+            const stripNamespace = id => String(id || '').replace(/^minecraft:/i, '');
+            const humanizeId = id => stripNamespace(id).replace(/_/g, ' ');
+            const stripFormatting = text => String(text || '').replace(/\u00a7./g, '').trim();
+
+            // Vanilla max durability values used when components omit the default (1.20.5+).
+            const MAX_DURABILITY = {
+                leather_helmet: 55, leather_chestplate: 80, leather_leggings: 75, leather_boots: 65,
+                chainmail_helmet: 165, chainmail_chestplate: 240, chainmail_leggings: 225, chainmail_boots: 195,
+                iron_helmet: 165, iron_chestplate: 240, iron_leggings: 225, iron_boots: 195,
+                golden_helmet: 77, golden_chestplate: 112, golden_leggings: 105, golden_boots: 91,
+                diamond_helmet: 363, diamond_chestplate: 528, diamond_leggings: 495, diamond_boots: 429,
+                netherite_helmet: 407, netherite_chestplate: 592, netherite_leggings: 555, netherite_boots: 481,
+                turtle_helmet: 275, elytra: 432,
+                wooden_sword: 59, stone_sword: 131, iron_sword: 250, golden_sword: 32, diamond_sword: 1561, netherite_sword: 2031,
+                wooden_pickaxe: 59, stone_pickaxe: 131, iron_pickaxe: 250, golden_pickaxe: 32, diamond_pickaxe: 1561, netherite_pickaxe: 2031,
+                wooden_axe: 59, stone_axe: 131, iron_axe: 250, golden_axe: 32, diamond_axe: 1561, netherite_axe: 2031,
+                wooden_shovel: 59, stone_shovel: 131, iron_shovel: 250, golden_shovel: 32, diamond_shovel: 1561, netherite_shovel: 2031,
+                wooden_hoe: 59, stone_hoe: 131, iron_hoe: 250, golden_hoe: 32, diamond_hoe: 1561, netherite_hoe: 2031,
+                bow: 384, crossbow: 465, trident: 250, shield: 336, flint_and_steel: 64,
+                fishing_rod: 64, shears: 238, carrot_on_a_stick: 25, brush: 64
+            };
+
+            // Minecraft text components are raw strings, JSON strings or parsed objects.
+            const textFromComponent = (input, depth = 0) => {
+                if (input === null || input === undefined || depth > 8) return '';
+                if (typeof input === 'string') {
+                    const trimmed = input.trim();
+                    if (trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.startsWith('"')) {
+                        try { return textFromComponent(JSON.parse(trimmed), depth + 1); } catch (_) { return input; }
+                    }
+                    return input;
+                }
+                if (Array.isArray(input)) return input.map(part => textFromComponent(part, depth + 1)).join('');
+                if (typeof input === 'object') {
+                    let out = '';
+                    if (typeof input.text === 'string') out += input.text;
+                    else if (typeof input.translate === 'string') {
+                        out += input.translate;
+                        if (Array.isArray(input.with)) {
+                            out += ' ' + input.with.map(part => textFromComponent(part, depth + 1)).join(' ');
+                        }
+                    }
+                    if (input.extra) out += textFromComponent(input.extra, depth + 1);
+                    return out;
+                }
+                return String(input);
+            };
+
+            const ROMAN = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+            const romanLevel = level => {
+                let n = Math.max(0, Math.round(Number(level) || 0));
+                if (!n) return '';
+                if (n > 20) return String(n);
+                let out = '';
+                for (const [step, symbol] of ROMAN) while (n >= step) { out += symbol; n -= step; }
+                return out;
+            };
+
+            /*
+             * 1.20.5+ keeps item data in "components"; older versions use "tag".
+             * Normalize both so the modal can show durability, enchantments,
+             * custom names, lore and the raw NBT/components blob.
+             */
+            const itemInfo = (raw, fallbackSlot = -1) => {
+                const parsed = itemFromNbt(raw, fallbackSlot);
+                if (!parsed) return null;
+
+                const comps = parsed.components || {};
+                const tag = parsed.tag || {};
+                const comp = (...keys) => {
+                    for (const key of keys) {
+                        if (comps[key] !== undefined && comps[key] !== null) return comps[key];
+                    }
+                    return undefined;
+                };
+
+                const customNameRaw = comp('minecraft:custom_name', 'custom_name') ??
+                    (tag.display && (tag.display.Name ?? tag.display.name));
+                const loreRaw = comp('minecraft:lore') ?? (tag.display && tag.display.Lore);
+                const damageRaw = comp('minecraft:damage') ?? tag.Damage;
+                const maxDamageRaw = comp('minecraft:max_damage') ?? tag.MaxDamage;
+                const enchantRaw = comp('minecraft:enchantments');
+
+                const enchantments = [];
+                if (enchantRaw && typeof enchantRaw === 'object') {
+                    const levels = enchantRaw.levels && typeof enchantRaw.levels === 'object'
+                        ? enchantRaw.levels
+                        : enchantRaw;
+                    for (const [name, level] of Object.entries(levels)) {
+                        if (name === 'levels' && level && typeof level === 'object') {
+                            for (const [nestedName, nestedLevel] of Object.entries(level)) {
+                                enchantments.push({ id: String(nestedName), level: Number(nestedLevel) || 0 });
+                            }
+                            continue;
+                        }
+                        enchantments.push({ id: String(name), level: Number(level) || 0 });
+                    }
+                }
+                if (!enchantments.length && Array.isArray(tag.Enchantments)) {
+                    for (const enchant of tag.Enchantments) {
+                        enchantments.push({
+                            id: String(enchant && (enchant.id ?? enchant.Id) || ''),
+                            level: Number(enchant && (enchant.lvl ?? enchant.Lvl) || 0)
+                        });
+                    }
+                }
+
+                const loreList = Array.isArray(loreRaw) ? loreRaw : (loreRaw === undefined || loreRaw === null ? [] : [loreRaw]);
+                const damage = damageRaw === undefined ? null : Number(damageRaw);
+                let maxDamage = maxDamageRaw === undefined ? null : Number(maxDamageRaw);
+                if (!(maxDamage > 0)) maxDamage = MAX_DURABILITY[stripNamespace(parsed.id)] || null;
+
+                return {
+                    ...parsed,
+                    customName: stripFormatting(textFromComponent(customNameRaw)),
+                    lore: loreList.map(line => stripFormatting(textFromComponent(line))).filter(Boolean),
+                    damage: Number.isFinite(damage) ? damage : null,
+                    maxDamage,
+                    enchantments: enchantments.filter(enchant => enchant.id && enchant.level > 0),
+                    unbreakable: comp('minecraft:unbreakable', 'unbreakable') !== undefined || Number(tag.Unbreakable) === 1,
+                    rawData: parsed.components || parsed.tag || null
+                };
+            };
+
+            const playerName = String(firstValue(data.name) || playerNameFromData || 'Unknown');
+            const health = number(data.Health, 20);
+            const foodLevel = number(data.foodLevel, 0);
+            const foodSaturation = number(data.foodSaturationLevel, 0);
+            const foodExhaustion = number(data.foodExhaustionLevel, 0);
+            const airSupply = number(data.Air, 300);
+            const fireTicks = number(data.Fire, -20);
+            const fallDistance = number(data.fall_distance, 0);
+            const sleepTimer = number(data.SleepTimer, 0);
+            const portalCooldown = number(data.PortalCooldown, 0);
+            const gameMode = number(data.playerGameType, 0);
+            const xpLevel = number(data.XpLevel, 0);
+            const xpProgress = number(data.XpP, 0);
+            const xpTotal = number(data.XpTotal, 0);
+            const deathCount = number(data.DeathCount, 0);
+            const score = number(data.Score, 0);
+            const selectedSlot = number(firstValue(data.SelectedItemSlot, data.selectedItemSlot), 0);
+            const gameModeName = ['Survival', 'Creative', 'Adventure', 'Spectator'][gameMode] || 'Unknown';
+            const dimension = String(firstValue(data.Dimension) || 'minecraft:overworld');
+
+            const uuidFromIntArray = (ints) => {
+                if (!Array.isArray(ints) || ints.length !== 4) return '';
+                const hex = ints.map(n => (Number(n) >>> 0).toString(16).padStart(8, '0')).join('');
+                return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+            };
+            const playerUuid = String(uuid || '') || uuidFromIntArray(asArray(data.UUID));
+
+            const pos = asArray(data.Pos).map(v => number(v, 0));
+            while (pos.length < 3) pos.push(0);
+            const rotation = asArray(data.Rotation).map(v => number(v, 0));
+            while (rotation.length < 2) rotation.push(0);
+
+            const hasSpawn = data.SpawnX !== undefined && data.SpawnX !== null;
+            const spawnPosition = hasSpawn ? [number(data.SpawnX, 0), number(data.SpawnY, 0), number(data.SpawnZ, 0)] : null;
+            const spawnDimension = hasSpawn ? String(firstValue(data.SpawnDimension) || 'minecraft:overworld') : null;
+            const spawnAngle = hasSpawn ? number(data.SpawnAngle, 0) : null;
+
+            const deathLocationRaw = value(firstValue(data.LastDeathLocation, data.lastDeathLocation)) || null;
+            const deathPosition = deathLocationRaw ? asArray(deathLocationRaw.pos) : [];
+            const lastDeath = deathLocationRaw && deathPosition.length ? {
+                dimension: String(firstValue(deathLocationRaw.dimension) || 'unknown'),
+                pos: deathPosition.map(v => number(v, 0))
+            } : null;
+
+            const recipeBook = value(firstValue(data.recipeBook, data.RecipeBook)) || {};
+            const unlockedRecipes = asArray(recipeBook.recipes).map(recipe => String(recipe));
+            const newRecipes = asArray(recipeBook.toBeDisplayed).map(recipe => String(recipe));
+
+            const rawInventory = firstValue(data.Inventory, data.inventory, data.Items, data.items);
+            const allItems = (Array.isArray(rawInventory) ? rawInventory : asArray(rawInventory))
+                .map((item, index) => itemInfo(item, index))
+                .filter(item => item && item.id && !isAirItem(item) && item.count > 0);
+            const slotOf = item => Number(item.slot);
+
+            const enderItems = asArray(firstValue(data.EnderItems, data.enderItems, data.EnderChest))
+                .map((item, index) => itemInfo(item, index))
+                .filter(item => item && item.id && !isAirItem(item) && item.count > 0);
+
+            /*
+             * Equipped items moved between versions:
+             *  1.21.9+ -> top level "equipment" { head, chest, legs, feet, offhand }
+             *  1.9-1.21 -> Inventory slots 100-103 (armor) and -106 (off hand)
+             *  1.8 -> separate ArmorItems / HandItems lists
+             */
+            const equipped = value(firstValue(data.equipment, data.Equipment)) || {};
+            const equippedItem = key => itemInfo(equipped[key], -1);
+
+            const inventory = allItems.filter(item => {
+                const slot = slotOf(item);
+                return Number.isFinite(slot) && slot >= 0 && slot < 100;
+            });
+
+            const ARMOR_SLOT_NAMES = { 100: 'Boots', 101: 'Leggings', 102: 'Chestplate', 103: 'Helmet' };
+            const EQUIPMENT_ARMOR_KEYS = [['head', 'Helmet'], ['chest', 'Chestplate'], ['legs', 'Leggings'], ['feet', 'Boots']];
+            let armor = EQUIPMENT_ARMOR_KEYS
+                .map(([key, slotName]) => {
+                    const parsed = equippedItem(key);
+                    return parsed && !isAirItem(parsed) ? { ...parsed, slotName } : null;
+                }).filter(Boolean);
+            if (!armor.length) {
+                armor = allItems
+                    .filter(item => ARMOR_SLOT_NAMES[slotOf(item)])
+                    .map(item => ({ ...item, slotName: ARMOR_SLOT_NAMES[slotOf(item)] }));
+            }
+            if (!armor.length) {
+                armor = asArray(data.ArmorItems)
+                    .map((item, index) => {
+                        const parsed = itemInfo(item, index);
+                        if (!parsed || !parsed.id || isAirItem(parsed)) return null;
+                        return { ...parsed, slotName: ['Boots', 'Leggings', 'Chestplate', 'Helmet'][index] || 'Armor' };
+                    }).filter(Boolean);
+            }
+
+            const handItems = asArray(data.HandItems);
+            let mainHand = itemInfo(handItems[0], -1) || { id: 'air', count: 0, slot: -1 };
+            let offHand = equippedItem('offhand') || itemInfo(handItems[1], -1) || { id: 'air', count: 0, slot: -1 };
+            if (isAirItem(mainHand)) {
+                mainHand = inventory.find(item => slotOf(item) === selectedSlot) || mainHand;
+            }
+            if (isAirItem(offHand)) {
+                offHand = allItems.find(item => slotOf(item) === -106) ||
+                          inventory.find(item => slotOf(item) === 40) ||
+                          offHand;
+            }
+            const paperDollEquipment = { mainHand, offHand, armor };
+            window.__playerPaperDollEquipment = paperDollEquipment;
+
+            const effects = asArray(firstValue(data.active_effects, data.ActiveEffects, data.effects))
+                .map(effect => {
+                    const eff = value(effect) || {};
+                    const particlesRaw = firstValue(eff.show_particles, eff.showParticles, eff.ShowParticles);
+                    const iconRaw = firstValue(eff.show_icon, eff.showIcon, eff.ShowIcon);
+                    return {
+                        type: String(firstValue(eff.id, eff.Id, eff.Effect) || 'unknown'),
+                        amplifier: number(firstValue(eff.amplifier, eff.Amplifier), 0),
+                        duration: number(firstValue(eff.duration, eff.Duration), 0),
+                        ambient: Boolean(number(firstValue(eff.ambient, eff.Ambient), 0)),
+                        showParticles: particlesRaw === undefined ? true : Boolean(number(particlesRaw, 1)),
+                        showIcon: iconRaw === undefined ? true : Boolean(number(iconRaw, 1))
+                    };
+                });
+
+            const inventoryBySlot = {};
+            inventory.forEach(item => {
+                const slot = slotOf(item);
+                if (slot >= 0 && slot < 36) inventoryBySlot[slot] = item;
+            });
+            const enderBySlot = {};
+            enderItems.forEach(item => {
+                const slot = slotOf(item);
+                if (slot >= 0 && slot < 27) enderBySlot[slot] = item;
+            });
+
+            const itemDetailEntries = [
+                ...inventory.map(item => ({
+                    item,
+                    label: slotOf(item) < 9 ? `Hotbar ${slotOf(item) + 1}` : `Slot ${slotOf(item) + 1}`
+                })),
+                ...enderItems.map(item => ({ item, label: `Ender ${slotOf(item) + 1}` })),
+                ...armor.map(item => ({ item, label: item.slotName || 'Armor' })),
+                ...(isAirItem(mainHand) ? [] : [{ item: mainHand, label: 'Right Hand' }]),
+                ...(isAirItem(offHand) ? [] : [{ item: offHand, label: 'Off Hand' }])
+            ];
+
+            const iconUrl = cleanId => `https://api.minecraftitems.xyz/api/item/${encodeURIComponent(cleanId)}?size=3`;
+
+            const durabilityInfo = item => {
+                if (!item || !item.maxDamage) return null;
+                const max = Math.max(1, item.maxDamage);
+                const damage = Math.max(0, Number(item.damage) || 0);
+                const left = Math.max(0, max - damage);
+                return { max, left, percent: Math.max(0, Math.min(100, (left / max) * 100)) };
+            };
+
+            const renderDurabilityBar = item => {
+                const durability = durabilityInfo(item);
+                if (!durability) return '';
+                const color = durability.percent > 50 ? '#3fda3f' : durability.percent > 20 ? '#e6c700' : '#e64040';
+                return `<span class="item-durability"><span style="width:${durability.percent.toFixed(1)}%;background:${color};"></span></span>`;
+            };
+
+            const renderInventoryCell = (item, options = {}) => {
+                const hasItem = item && !isAirItem(item);
+                const cleanId = hasItem ? stripNamespace(item.id) : '';
+                const title = hasItem
+                    ? `${item.customName || humanizeId(item.id)} (${cleanId}) x${item.count}`
+                    : 'Empty slot';
+                return `
+                    <div class="inventory-slot${hasItem ? ' has-item' : ' is-empty'}${options.hotbar ? ' is-hotbar' : ''}${options.selected ? ' is-selected' : ''}"
+                         title="${escapeAttr(title)}">
+                        ${hasItem ? `<img src="${iconUrl(cleanId)}" alt="${escapeAttr(cleanId)}" loading="lazy"
+                             onerror="this.style.display='none'">
+                        ${item.count > 1 ? `<span class="inventory-count">x${item.count}</span>` : ''}
+                        ${renderDurabilityBar(item)}` : ''}
+                    </div>`;
+            };
+
+            const renderItemDetails = (item, slotLabel) => {
+                const cleanId = stripNamespace(item.id);
+                const durability = durabilityInfo(item);
+                const name = item.customName || humanizeId(item.id);
+                const enchants = item.enchantments.length
+                    ? `<div class="item-detail-enchants">${item.enchantments.map(enchant =>
+                        `<span class="item-enchant">${escapeHtml(humanizeId(enchant.id))} ${escapeHtml(romanLevel(enchant.level))}</span>`
+                    ).join('')}</div>`
+                    : '';
+                const lore = item.lore.length
+                    ? `<div class="item-detail-lore">${item.lore.map(line => `<div class="item-lore">${escapeHtml(line)}</div>`).join('')}</div>`
+                    : '';
+                let rawJson = '';
+                if (item.rawData && Object.keys(item.rawData).length) {
+                    try {
+                        const raw = JSON.stringify(item.rawData);
+                        rawJson = raw.length > 4000 ? `${raw.slice(0, 4000)}…` : raw;
+                    } catch (_) { rawJson = ''; }
+                }
+                return `
+                    <div class="item-detail">
+                        <div class="item-detail-icon">
+                            <img src="${iconUrl(cleanId)}" alt="${escapeAttr(cleanId)}" loading="lazy"
+                                 onerror="this.style.display='none'">
+                        </div>
+                        <div class="item-detail-body">
+                            <div class="item-detail-head">
+                                <span class="item-detail-name">${escapeHtml(name)}</span>
+                                <span class="item-detail-count">x${item.count}</span>
+                                <span class="item-detail-slot">${escapeHtml(slotLabel)}</span>
+                            </div>
+                            <div class="item-detail-id">${escapeHtml(cleanId)}</div>
+                            ${durability
+                                ? `<div class="item-detail-durability">Durability ${durability.left} / ${durability.max}${item.unbreakable ? ' · Unbreakable' : ''}</div>`
+                                : (item.unbreakable ? '<div class="item-detail-durability">Unbreakable</div>' : '')}
+                            ${enchants}
+                            ${lore}
+                            ${rawJson ? `<details class="item-nbt"><summary>NBT / Components</summary><pre>${escapeHtml(rawJson)}</pre></details>` : ''}
+                        </div>
+                    </div>`;
+            };
+
+            return `
+                <style>
+                    body.player-data-modal-open { overflow: hidden; }
+                    .minecraft-player-modal {
+                        position:fixed; inset:0; z-index:10000; padding:14px;
+                        display:flex; align-items:center; justify-content:center;
+                        background:rgba(0,0,0,.78);
+                        backdrop-filter:blur(3px);
+                    }
+                    .minecraft-player-window {
+                        width:min(1100px,100%); max-height:min(94vh,900px);
+                        display:flex; flex-direction:column; overflow:hidden;
+                        background:#2b2b2b;
+                        border:3px solid #111;
+                        border-top-color:#666; border-left-color:#666;
+                        box-shadow:0 14px 0 #0b0b0b, 0 28px 70px rgba(0,0,0,.65);
+                    }
+                    .minecraft-player-titlebar {
+                        min-height:62px; display:flex; align-items:center; justify-content:space-between;
+                        gap:12px; padding:9px 12px;
+                        background:linear-gradient(#3b3b3b,#252525);
+                        border-bottom:2px solid #111;
+                    }
+                    .minecraft-player-title-wrap { display:flex; align-items:center; min-width:0; gap:9px; }
+                    .minecraft-player-avatar {
+                        width:38px; height:38px; flex:0 0 38px;
+                        background:#1b1b1b; border:2px solid #777;
+                        display:flex; align-items:center; justify-content:center;
+                    }
+                    .minecraft-player-avatar img { width:32px; height:32px; image-rendering:pixelated; }
+                    .minecraft-player-titlebar h3 { margin:0; color:#fff; font-size:15px; font-weight:800; }
+                    .minecraft-player-titlebar p {
+                        margin:3px 0 0; color:#aaa; font:9px monospace;
+                        overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:70vw;
+                    }
+                    .minecraft-player-close {
+                        width:34px; height:34px; flex:0 0 34px; cursor:pointer;
+                        color:#fff; background:#3b3b3b; border:2px solid #111;
+                        border-top-color:#777; border-left-color:#777; font-size:15px;
+                    }
+                    .minecraft-player-close:hover { background:#555; }
+                    .minecraft-player-content {
+                        overflow:auto; padding:12px; min-height:0;
+                        scrollbar-color:#777 #222; scrollbar-width:thin;
+                    }
+                    .minecraft-player-loading {
+                        min-height:260px; display:flex; flex-direction:column;
+                        align-items:center; justify-content:center; gap:10px;
+                        color:#aaa; font-size:12px;
+                    }
+                    .minecraft-loader {
+                        width:28px; height:28px; border:3px solid #555; border-top-color:#fff;
+                        border-radius:50%; animation:playerModalSpin .8s linear infinite;
+                    }
+                    @keyframes playerModalSpin { to { transform:rotate(360deg); } }
+
+                    .player-data-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; }
+                    .player-card { background:var(--bg-dark); border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:10px; min-width:0; }
+                    .player-header { display:grid; grid-template-columns:220px minmax(0,1fr); gap:12px; align-items:stretch; min-height:0; }
+                    .player-3d {
+                        position:relative; width:220px; height:258px; min-height:258px;
+                        background:radial-gradient(ellipse at 50% 35%,rgba(255,255,255,.08),transparent 70%),var(--bg-card);
+                        border:1px solid var(--border); border-radius:8px; overflow:hidden;
+                        display:flex; align-items:center; justify-content:center;
+                    }
+                    .player-3d canvas { display:block; width:100%; height:100%; max-width:100%; outline:0; }
+                    .player-skin-loading {
+                        position:absolute; inset:auto 6px 8px; z-index:2; text-align:center;
+                        color:var(--text-muted); font-size:10px; pointer-events:none;
+                    }
+                    .player-skin-fallback {
+                        width:100%; height:100%; object-fit:contain; image-rendering:pixelated;
+                        padding:8px;
+                    }
+                    .player-skin-hint {
+                        position:absolute; top:7px; left:0; right:0; z-index:2;
+                        text-align:center; color:var(--text-muted); font-size:9px;
+                        pointer-events:none; opacity:.75;
+                    }
+                    .player-summary { min-width:0; display:flex; flex-direction:column; justify-content:center; padding:2px 2px 2px 0; }
+                    .player-title { font-size:20px; font-weight:800; color:var(--text-white); margin-bottom:3px; overflow-wrap:anywhere; }
+                    .player-meta { font-size:9px; color:var(--text-muted); font-family:monospace; overflow-wrap:anywhere; margin-bottom:9px; }
+                    .stats-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+                    .stat-card { background:var(--bg-card); border:1px solid var(--border); border-radius:6px; padding:8px 9px; min-width:0; min-height:42px; display:flex; flex-direction:column; justify-content:center; }
+                    .stat-label { display:block; font-size:9px; color:var(--text-muted); margin-bottom:3px; }
+                    .stat-value { font-size:14px; font-weight:700; color:var(--text-white); overflow-wrap:anywhere; line-height:1.15; }
+                    .inventory-title { font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px; }
+                    .equipment-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:8px; }
+                    .equipment-item { background:var(--bg-card); border:1px solid var(--border); border-radius:6px; padding:8px; text-align:center; min-width:0; }
+                    .item-icon { width:48px; height:48px; margin:0 auto 6px; display:flex; align-items:center; justify-content:center; background:var(--bg-dark); border:1px solid var(--border); border-radius:4px; }
+                    .item-icon img { max-width:100%; max-height:100%; object-fit:contain; image-rendering:pixelated; }
+                    .item-name { font-size:11px; color:var(--text-white); font-weight:600; }
+                    .item-count { font-size:10px; color:var(--text-muted); margin-top:3px; overflow-wrap:anywhere; }
+                    /* Minecraft-style inventory only: classic stone slots and pixel-art item rendering */
+                    .inventory-grid {
+                        display:grid;
+                        grid-template-columns:repeat(9,minmax(0,1fr));
+                        gap:4px;
+                        width:100%;
+                        max-width:414px;
+                        padding:8px;
+                        background:linear-gradient(180deg,#c6c6c6 0%,#8b8b8b 100%);
+                        border:3px solid #373737;
+                        border-top-color:#f5f5f5;
+                        border-left-color:#f5f5f5;
+                        box-shadow:inset 2px 2px 0 rgba(255,255,255,.35), inset -2px -2px 0 rgba(0,0,0,.28), 0 3px 0 rgba(0,0,0,.25);
+                        border-radius:2px;
+                    }
+                    .inventory-slot {
+                        aspect-ratio:1;
+                        min-width:0;
+                        position:relative;
+                        display:flex;
+                        align-items:center;
+                        justify-content:center;
+                        background:#8b8b8b;
+                        border:2px solid #373737;
+                        border-top-color:#555;
+                        border-left-color:#555;
+                        border-right-color:#e1e1e1;
+                        border-bottom-color:#e1e1e1;
+                        border-radius:0;
+                        box-shadow:inset 1px 1px 0 rgba(0,0,0,.18);
+                        transition:background .12s,filter .12s;
+                    }
+                    .inventory-slot:hover {
+                        background:#b5b5b5;
+                        filter:brightness(1.08);
+                        z-index:1;
+                    }
+                    .inventory-slot img {
+                        width:100%; height:100%; padding:3px;
+                        object-fit:contain; image-rendering:pixelated;
+                        filter:drop-shadow(1px 1px 0 rgba(0,0,0,.35));
+                    }
+                    .inventory-count {
+                        position:absolute; right:2px; bottom:0;
+                        padding:0 2px; border-radius:0;
+                        background:transparent; color:#fff;
+                        font:700 11px monospace;
+                        line-height:1.1;
+                        text-shadow:2px 2px 0 #3f3f3f,-1px -1px 0 #3f3f3f,1px -1px 0 #3f3f3f,-1px 1px 0 #3f3f3f;
+                        pointer-events:none;
+                    }
+                    @media(max-width:560px) {
+                        .inventory-grid { gap:3px; padding:5px; border-width:2px; }
+                        .inventory-slot img { padding:2px; }
+                        .inventory-count { font-size:9px; }
+                    }
+                    .player-stat-row { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid var(--border-light); font-size:11px; }
+                    .player-stat-row:last-child { border-bottom:0; }
+                    .player-stat-row span:first-child { color:var(--text-muted); }
+                    .player-stat-row span:last-child { color:var(--text-white); text-align:right; overflow-wrap:anywhere; }
+
+                    .minecraft-equipment-panel {
+                        margin: 12px 0;
+                        padding: 12px;
+                        background:
+                            linear-gradient(180deg,rgba(255,255,255,.035),rgba(0,0,0,.08)),
+                            #262626;
+                        border: 2px solid #111;
+                        border-top-color: #555;
+                        border-left-color: #555;
+                        border-radius: 3px;
+                        box-shadow: inset 2px 2px 0 rgba(255,255,255,.06), inset -2px -2px 0 rgba(0,0,0,.25);
+                    }
+                    .minecraft-eq-title {
+                        display:flex; justify-content:space-between; align-items:center;
+                        gap:8px; margin-bottom:9px; color:#fff; font-size:11px;
+                        font-weight:800; text-transform:uppercase; letter-spacing:.5px;
+                    }
+                    .minecraft-eq-caption { font-size:8px; color:#aaa; font-weight:700; letter-spacing:.7px; }
+                    .minecraft-eq-grid {
+                        display:grid; grid-template-columns:repeat(6,minmax(68px,1fr)); gap:6px;
+                    }
+                    .minecraft-eq-slot {
+                        min-width:0; padding:6px 4px; text-align:center;
+                        background:linear-gradient(180deg,#8f8f8f,#676767);
+                        border:2px solid #2d2d2d;
+                        border-top-color:#cfcfcf; border-left-color:#cfcfcf;
+                        box-shadow:inset 1px 1px 0 rgba(255,255,255,.18);
+                    }
+                    .minecraft-eq-slot.is-hand { background:linear-gradient(180deg,#7e735d,#5c5140); }
+                    .minecraft-eq-icon {
+                        width:50px; height:50px; margin:0 auto 4px; position:relative;
+                        display:flex; align-items:center; justify-content:center;
+                        background:#3f3f3f; border:2px solid #1e1e1e;
+                        border-top-color:#252525; border-left-color:#252525;
+                    }
+                    .minecraft-eq-icon img { width:100%; height:100%; padding:3px; object-fit:contain; image-rendering:pixelated; }
+                    .minecraft-eq-empty { color:#aaa; font:700 18px monospace; }
+                    .minecraft-eq-count {
+                        position:absolute; right:2px; bottom:0; color:#fff; font:700 10px monospace;
+                        text-shadow:1px 1px 0 #000;
+                    }
+                    .minecraft-eq-label { color:#ddd; font-size:8px; font-weight:800; text-transform:uppercase; }
+                    .minecraft-eq-name {
+                        color:#fff; font-size:9px; margin-top:2px; min-height:20px;
+                        overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+                    }
+
+                    @media(max-width:760px) {
+                        .minecraft-player-modal { padding:6px; }
+                        .minecraft-player-content { padding:8px; }
+                        .player-header { grid-template-columns:1fr; }
+                        .player-3d { width:100%; max-width:360px; height:340px; min-height:340px; margin:0 auto; }
+                        .minecraft-eq-grid { grid-template-columns:repeat(3,minmax(76px,1fr)); }
+                    }
+                    @media(max-width:430px) {
+                        .minecraft-eq-grid { grid-template-columns:repeat(2,minmax(82px,1fr)); }
+                        .minecraft-player-titlebar p { max-width:55vw; }
+                    }
+
+                    /* Vanilla Minecraft inventory/HUD finish */
+                    .minecraft-player-modal {
+                        font-family: Minecraft, "Trebuchet MS", system-ui, sans-serif;
+                        background:rgba(0,0,0,.86) !important;
+                    }
+                    .minecraft-player-window {
+                        background:#c6c6c6 !important;
+                        border:4px solid #202020 !important;
+                        border-top-color:#f5f5f5 !important;
+                        border-left-color:#f5f5f5 !important;
+                        border-radius:0 !important;
+                        box-shadow:0 0 0 2px #000, 0 18px 0 rgba(0,0,0,.45), 0 30px 80px rgba(0,0,0,.8) !important;
+                    }
+                    .minecraft-player-titlebar {
+                        background:linear-gradient(#555,#373737) !important;
+                        border-bottom:3px solid #191919 !important;
+                    }
+                    .minecraft-player-content { background:#8b8b8b !important; }
+                    .player-card, .data-section {
+                        background:#c6c6c6 !important;
+                        border:3px solid #373737 !important;
+                        border-top-color:#f5f5f5 !important;
+                        border-left-color:#f5f5f5 !important;
+                        border-radius:0 !important;
+                        box-shadow:inset 0 0 0 1px rgba(255,255,255,.15),0 2px 0 rgba(0,0,0,.3) !important;
+                    }
+                    .player-3d {
+                        background:#7b7b7b !important;
+                        border:3px solid #373737 !important;
+                        border-top-color:#f5f5f5 !important;
+                        border-left-color:#f5f5f5 !important;
+                        border-radius:0 !important;
+                    }
+                    .player-title { color:#222 !important; text-shadow:1px 1px #fff; }
+                    .player-meta { color:#444 !important; }
+                    .stat-card {
+                        background:#8b8b8b !important;
+                        border:2px solid #373737 !important;
+                        border-top-color:#555 !important; border-left-color:#555 !important;
+                        border-right-color:#ddd !important; border-bottom-color:#ddd !important;
+                        border-radius:0 !important;
+                    }
+                    .stat-label,.stat-value { color:#fff !important; text-shadow:2px 2px #3f3f3f; }
+                    .inventory-title { color:#222 !important; text-shadow:1px 1px #fff; }
+                    .player-stat-row { border-bottom:2px solid #999 !important; }
+                    .player-stat-row span:first-child { color:#333 !important; font-weight:700; }
+                    .player-stat-row span:last-child { color:#111 !important; font-weight:800; }
+                    .minecraft-eq-panel {
+                        background:#3b3b3b !important; border:3px solid #1b1b1b !important;
+                        border-top-color:#6b6b6b !important; border-left-color:#6b6b6b !important;
+                    }
+                    .minecraft-eq-slot { border-radius:0 !important; }
+                    .minecraft-eq-name,.minecraft-eq-label { text-shadow:2px 2px #222; }
+                    .minecraft-title-avatar {
+                        width:32px !important; height:32px !important;
+                        image-rendering:pixelated; border:2px solid #777; background:#222;
+                        vertical-align:middle; margin-right:8px;
+                    }
+                    /* Compact Minecraft player overview: use the full width instead of leaving a large empty area. */
+                    .player-card:first-of-type { padding:10px !important; margin-bottom:10px !important; }
+                    .player-card:first-of-type .player-header { grid-template-columns:220px minmax(0,1fr) !important; gap:12px !important; }
+                    .player-card:first-of-type .player-3d { width:220px !important; height:258px !important; min-height:258px !important; }
+                    .player-card:first-of-type > .player-header > div:last-child { min-width:0; }
+                    .player-card:first-of-type .stats-grid { grid-template-columns:repeat(3,minmax(0,1fr)) !important; gap:7px !important; }
+                    .player-card:first-of-type .stat-card { min-height:42px !important; padding:8px 9px !important; }
+                    .minecraft-equipment-panel { margin:10px 0 !important; padding:10px !important; }
+                    .player-data-grid { gap:10px !important; }
+                    .player-data-grid > .data-section { padding:10px !important; }
+                    @media(max-width:760px) {
+                        .minecraft-player-window { max-height:98vh !important; }
+                        .player-card:first-of-type .player-header { grid-template-columns:1fr !important; }
+                        .player-card:first-of-type .player-3d { width:100% !important; max-width:220px !important; height:250px !important; min-height:250px !important; margin:0 auto !important; }
+                        .player-card:first-of-type .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+                        .player-card:first-of-type .player-summary { padding:0 !important; }
+                    }
+                    @media(max-width:430px) {
+                        .player-card:first-of-type .stats-grid { grid-template-columns:1fr 1fr !important; }
+                        .player-card:first-of-type .player-title { font-size:17px !important; }
+                    }
+                    @media(max-width:760px) {
+                        .minecraft-player-window { max-height:98vh !important; }
+                    }
+
+                    .inventory-slot.is-hotbar { box-shadow: inset 0 0 0 2px rgba(255,216,61,.35); }
+                    .inventory-slot.is-selected { outline:2px solid #ffd83d; outline-offset:-2px; }
+                    .item-durability {
+                        position:absolute; left:3px; right:3px; bottom:2px; height:3px;
+                        background:#2b2b2b; overflow:hidden;
+                    }
+                    .item-durability > span { display:block; height:100%; }
+                    .inventory-hint { margin-top:6px; font-size:9px; color:#eee; text-shadow:1px 1px #333; }
+                    .item-detail-list { display:flex; flex-direction:column; gap:6px; }
+                    .item-detail {
+                        display:flex; gap:8px; padding:7px;
+                        background:#8b8b8b; border:2px solid #373737;
+                        border-top-color:#c9c9c9; border-left-color:#c9c9c9;
+                    }
+                    .item-detail-icon {
+                        width:42px; height:42px; flex:0 0 42px;
+                        display:flex; align-items:center; justify-content:center;
+                        background:#3f3f3f; border:2px solid #1e1e1e;
+                    }
+                    .item-detail-icon img { width:100%; height:100%; object-fit:contain; image-rendering:pixelated; }
+                    .item-detail-body { min-width:0; flex:1; }
+                    .item-detail-head { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+                    .item-detail-name { color:#fff; font-weight:800; font-size:11px; text-shadow:1px 1px #333; }
+                    .item-detail-count { color:#fff; font-size:10px; }
+                    .item-detail-slot { margin-left:auto; color:#eee; font:9px monospace; background:#373737; padding:1px 5px; }
+                    .item-detail-id { color:#eee; font:9px monospace; margin-top:2px; }
+                    .item-detail-durability { color:#fff; font-size:9px; margin-top:2px; }
+                    .item-detail-enchants { display:flex; flex-wrap:wrap; gap:4px; margin-top:3px; }
+                    .item-enchant {
+                        background:#2b2b2b; color:#b9a8ff; font-size:9px;
+                        padding:1px 5px; border:1px solid #555;
+                    }
+                    .item-detail-lore { margin-top:3px; }
+                    .item-lore { color:#cfcfcf; font-size:9px; font-style:italic; }
+                    .item-nbt { margin-top:4px; }
+                    .item-nbt summary { cursor:pointer; color:#222; font-size:9px; font-weight:700; }
+                    .item-nbt pre {
+                        max-height:160px; overflow:auto; margin:4px 0 0; padding:6px;
+                        background:#2b2b2b; color:#c8e6c9;
+                        font:9px monospace; white-space:pre-wrap; word-break:break-all;
+                    }
+                    .recipe-book { margin-top:8px; }
+                    .recipe-book summary { cursor:pointer; color:#222; font-size:10px; font-weight:700; }
+                    .recipe-list {
+                        max-height:150px; overflow:auto; margin-top:5px;
+                        display:flex; flex-direction:column; gap:2px;
+                        font:9px monospace; color:#333;
+                    }
+                    .effect-meta {
+                        display:flex; flex-wrap:wrap; gap:8px;
+                        font-size:9px; color:#ddd; margin-top:4px; text-shadow:1px 1px #333;
+                    }
+                </style>
+
+                <div class="player-card">
+                    <div class="player-header">
+                        <div class="player-3d" id="player-skin-viewer" aria-label="3D Minecraft player paper doll">
+                            <div class="player-skin-hint">DRAG TO ROTATE</div>
+                            <canvas id="player-skin-canvas" aria-label="${escapeAttr(playerName)} Minecraft skin"></canvas>
+                            <div class="player-skin-loading" id="player-skin-loading">
+                                <i class="fas fa-spinner fa-spin"></i> Loading player skin...
+                            </div>
+                        </div>
+                        <div>
+                            <div class="player-title">${escapeHtml(playerName)}</div>
+                            <div class="player-meta">${escapeHtml(playerUuid || uuid || '')}</div>
+                            <div class="stats-grid">
+                                <div class="stat-card"><span class="stat-label">❤️ Health</span><span class="stat-value">${(health / 2).toFixed(1)}</span></div>
+                                <div class="stat-card"><span class="stat-label">🍗 Hunger</span><span class="stat-value">${foodLevel}</span></div>
+                                <div class="stat-card"><span class="stat-label">⭐ Level</span><span class="stat-value">${xpLevel}</span></div>
+                                <div class="stat-card"><span class="stat-label">💀 Deaths</span><span class="stat-value">${deathCount}</span></div>
+                                <div class="stat-card"><span class="stat-label">🎮 Mode</span><span class="stat-value">${gameModeName}</span></div>
+                                <div class="stat-card"><span class="stat-label">📊 Score</span><span class="stat-value">${score}</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="minecraft-equipment-panel" id="player-equipment-rail">
+                    <div class="minecraft-eq-title">
+                        <span><i class="fas fa-shield-alt"></i> Equipment</span>
+                        <span class="minecraft-eq-caption">REAL SERVER DATA</span>
+                    </div>
+                    <div class="minecraft-eq-grid"></div>
+                </div>
+
+                <div class="player-data-grid">
+                    <div class="data-section">
+                        <div class="inventory-title">Player Information</div>
+                        <div class="player-stat-row"><span>Player UUID</span><span>${escapeHtml(playerUuid || 'Unknown')}</span></div>
+                        <div class="player-stat-row"><span>Position (X, Y, Z)</span><span>${pos[0].toFixed(2)}, ${pos[1].toFixed(2)}, ${pos[2].toFixed(2)}</span></div>
+                        <div class="player-stat-row"><span>Rotation (Yaw, Pitch)</span><span>${rotation[0].toFixed(2)}°, ${rotation[1].toFixed(2)}°</span></div>
+                        <div class="player-stat-row"><span>Dimension</span><span>${escapeHtml(stripNamespace(dimension))}</span></div>
+                        <div class="player-stat-row"><span>Game Mode</span><span>${gameModeName}</span></div>
+                        <div class="player-stat-row"><span>Experience Level</span><span>${xpLevel}</span></div>
+                        <div class="player-stat-row"><span>Total Experience</span><span>${xpTotal}</span></div>
+                        <div class="player-stat-row"><span>Experience Progress</span><span>${(xpProgress * 100).toFixed(1)}%</span></div>
+                        <div class="player-stat-row"><span>Health</span><span>${health.toFixed(1)} / 20</span></div>
+                        <div class="player-stat-row"><span>Food Level</span><span>${foodLevel} / 20</span></div>
+                        <div class="player-stat-row"><span>Saturation</span><span>${foodSaturation.toFixed(2)}</span></div>
+                        <div class="player-stat-row"><span>Exhaustion</span><span>${foodExhaustion.toFixed(2)}</span></div>
+                        <div class="player-stat-row"><span>Air Supply</span><span>${airSupply} / 300</span></div>
+                        <div class="player-stat-row"><span>Fire Ticks</span><span>${fireTicks > 0 ? `${fireTicks} ticks` : 'Not burning'}</span></div>
+                        <div class="player-stat-row"><span>Fall Distance</span><span>${fallDistance.toFixed(2)} blocks</span></div>
+                    </div>
+                    <div class="data-section">
+                        <div class="inventory-title">Statistics &amp; Progress</div>
+                        <div class="player-stat-row"><span>XP Level</span><span>${xpLevel}</span></div>
+                        <div class="player-stat-row"><span>Score</span><span>${score}</span></div>
+                        <div class="player-stat-row"><span>Deaths</span><span>${deathCount}</span></div>
+                        <div class="player-stat-row"><span>Selected Hotbar Slot</span><span>${selectedSlot + 1}</span></div>
+                        <div class="player-stat-row"><span>Sleep Timer</span><span>${sleepTimer > 0 ? `${sleepTimer} ticks` : 'Not sleeping'}</span></div>
+                        <div class="player-stat-row"><span>Portal Cooldown</span><span>${portalCooldown > 0 ? `${portalCooldown} ticks` : 'Ready'}</span></div>
+                        <div class="player-stat-row"><span>Recipe Book</span><span>${unlockedRecipes.length} unlocked · ${newRecipes.length} new</span></div>
+                        <div class="player-stat-row"><span>Last Death Location</span><span>${lastDeath ? `${escapeHtml(stripNamespace(lastDeath.dimension))} @ ${lastDeath.pos.map(v => v.toFixed(1)).join(', ')}` : 'No death recorded'}</span></div>
+                        <div class="player-stat-row"><span>Spawn Position</span><span>${spawnPosition ? spawnPosition.map(v => v.toFixed(1)).join(', ') : 'Not set (world spawn)'}</span></div>
+                        <div class="player-stat-row"><span>Spawn Dimension</span><span>${spawnDimension ? escapeHtml(stripNamespace(spawnDimension)) : '—'}</span></div>
+                        <div class="player-stat-row"><span>Spawn Angle</span><span>${spawnAngle !== null ? `${spawnAngle.toFixed(1)}°` : '—'}</span></div>
+                        ${unlockedRecipes.length ? `<details class="recipe-book">
+                            <summary>Unlocked recipes (${unlockedRecipes.length})</summary>
+                            <div class="recipe-list">${unlockedRecipes.map(recipe => `<span>${escapeHtml(stripNamespace(recipe))}</span>`).join('')}</div>
+                        </details>` : ''}
+                    </div>
+                </div>
+
+                <div class="player-card">
+                    <div class="inventory-title">Inventory &amp; Hotbar (${inventory.length} items)</div>
+                    <div class="inventory-grid">
+                        ${Array.from({ length: 36 }, (_, slot) => renderInventoryCell(inventoryBySlot[slot] || null, {
+                            hotbar: slot < 9,
+                            selected: slot === selectedSlot
+                        })).join('')}
+                    </div>
+                    <div class="inventory-hint">First row = hotbar · Slot ${selectedSlot + 1} selected</div>
+                </div>
+
+                <div class="player-card">
+                    <div class="inventory-title">Ender Chest (${enderItems.length} items)</div>
+                    <div class="inventory-grid">
+                        ${Array.from({ length: 27 }, (_, slot) => renderInventoryCell(enderBySlot[slot] || null)).join('')}
+                    </div>
+                    ${enderItems.length ? '' : '<div class="inventory-hint">Ender chest is empty.</div>'}
+                </div>
+
+                <div class="player-card">
+                    <div class="inventory-title">Item Details (${itemDetailEntries.length} items)</div>
+                    <div class="item-detail-list">
+                        ${itemDetailEntries.length
+                            ? itemDetailEntries.map(entry => renderItemDetails(entry.item, entry.label)).join('')
+                            : '<div style="color:var(--text-muted);font-size:12px;">No items found.</div>'}
+                    </div>
+                </div>
+
+                <div class="player-card">
+                    <div class="inventory-title">Active Effects (${effects.length})</div>
+                    ${effects.length ? `<div style="display:grid;gap:7px;">
+                        ${effects.map(effect => `
+                            <div style="background:#8b8b8b;padding:9px;border:2px solid #373737;border-left:4px solid #3f7fd8;">
+                                <div style="font-size:11px;color:#fff;font-weight:700;text-shadow:1px 1px #333;">${escapeHtml(humanizeId(effect.type))}${effect.amplifier > 0 ? ` ${escapeHtml(romanLevel(effect.amplifier + 1))}` : ''}</div>
+                                <div class="effect-meta">
+                                    <span>Duration: ${effect.duration < 0 ? 'Infinite' : `${(effect.duration / 20).toFixed(1)}s`}</span>
+                                    <span>Amplifier: ${effect.amplifier + 1}</span>
+                                    <span>Particles: ${effect.showParticles ? 'Yes' : 'No'}</span>
+                                    <span>Icon: ${effect.showIcon ? 'Visible' : 'Hidden'}</span>
+                                    <span>Ambient: ${effect.ambient ? 'Yes' : 'No'}</span>
+                                </div>
+                            </div>`).join('')}
+                    </div>` : '<div style="color:var(--text-muted);font-size:12px;padding:4px 0;">No active potion effects.</div>'}
+                </div>
+            `;
+        };
+
+    })();
+
+})();
+</script>
+
+<%- include('../partials/footer') %>
