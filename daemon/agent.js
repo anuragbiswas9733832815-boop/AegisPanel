@@ -1,5 +1,5 @@
 // ============================================================
-// Atyro Panel - Remote Node Agent
+// AegisPanel - Remote Node Agent
 // ============================================================
 // Polls the panel for commands, executes them, and reports back.
 // Also serves read-only HTTP endpoints used directly by the panel.
@@ -434,7 +434,7 @@ const SERVER_DOWNLOADERS = {
   },
   paper: async (version) => {
     try {
-      const userAgent = 'MinecraftPanel/1.0.0 (https://github.com/your-repo)';
+      const userAgent = 'MinecraftPanel/1.0.0 (https://github.com/anuragbiswas9733832815-boop/AegisPanel)';
       
       // Parse version and optional build number (e.g., "1.21.4-150" or "1.21.4")
       let targetVersion = version;
