@@ -1,0 +1,374 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+.api-page { padding: 20px; max-width: 1280px; margin: 0 auto; }
+.api-header { display:flex; align-items:flex-start; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
+.api-title { margin:0 0 6px 0; font-size:26px; font-weight:700; color:var(--text-white); display:flex; align-items:center; gap:12px; line-height:1.2; }
+.api-title > i { opacity: .85; font-size:22px; }
+.api-subtitle { margin:0; color:var(--text-muted); font-size:13px; line-height:1.5; max-width:720px; }
+
+.api-card { background: var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:18px 20px; margin-bottom:18px; }
+.api-card h2 { margin:0 0 4px 0; font-size:15px; font-weight:700; color:var(--text-white); display:flex; align-items:center; gap:10px; text-transform:uppercase; letter-spacing:.06em; }
+.api-card h2 > i { color:var(--primary); }
+.api-card .card-sub { color:var(--text-muted); font-size:12px; margin:0 0 14px 0; }
+
+.api-grid { display:grid; grid-template-columns: 380px 1fr; gap:18px; align-items:start; }
+@media (max-width: 1100px) { .api-grid { grid-template-columns: 1fr; } }
+
+.api-input { width:100%; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--bg-input, rgba(255,255,255,.04)); color:var(--text-white); font-size:13px; outline:none; }
+.api-input:focus { border-color:var(--primary); }
+
+.btn { display:inline-flex; align-items:center; gap:8px; padding:9px 16px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--bg-card); color:var(--text-white); font-size:13px; font-weight:600; cursor:pointer; transition:transform .12s ease, opacity .12s ease; }
+.btn:hover { transform:translateY(-1px); }
+.btn:disabled { opacity:.6; cursor:not-allowed; transform:none; }
+.btn-primary { background:linear-gradient(135deg,var(--primary),var(--primary-hover)); color:var(--bg-black); border:none; }
+.btn-danger { background:transparent; border:1px solid rgba(255,80,80,.4); color:#ff6b6b; }
+.btn-danger:hover { background:rgba(255,80,80,.12); }
+.btn-ghost { background:transparent; }
+
+.token-banner { display:none; margin-top:14px; border:1px solid rgba(64,192,128,.45); background:rgba(64,192,128,.10); border-radius:var(--radius-sm); padding:14px; }
+.token-banner.show { display:block; }
+.token-banner .banner-title { font-size:12px; font-weight:700; color:#5fe3a1; text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
+.token-plain { font-family:'JetBrains Mono',monospace; font-size:12px; word-break:break-all; color:#d6ffe9; background:rgba(0,0,0,.35); padding:10px 12px; border-radius:6px; border:1px solid rgba(64,192,128,.25); display:flex; align-items:center; gap:10px; }
+.copy-btn { flex:none; border:none; background:rgba(64,192,128,.18); color:#5fe3a1; border-radius:6px; width:34px; height:34px; cursor:pointer; }
+
+.token-table { width:100%; border-collapse:collapse; font-size:12px; margin-top:6px; }
+.token-table th { text-align:left; color:var(--text-muted); font-weight:600; padding:8px 10px; border-bottom:1px solid var(--border); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+.token-table td { padding:9px 10px; border-bottom:1px solid rgba(255,255,255,.05); color:var(--text-white); vertical-align:middle; }
+.token-table tr:last-child td { border-bottom:none; }
+.mono { font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--text-secondary); }
+.badge { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:20px; text-transform:uppercase; letter-spacing:.05em; }
+.badge-active { background:rgba(64,192,128,.18); color:#5fe3a1; }
+.badge-revoked { background:rgba(255,80,80,.15); color:#ff8b8b; }
+.empty-row td { text-align:center; color:var(--text-muted); padding:22px 10px; }
+
+.endpoint-group { margin-bottom:16px; }
+.endpoint-group:last-child { margin-bottom:0; }
+.endpoint-group-title { font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
+.endpoint { display:flex; align-items:center; gap:12px; padding:8px 10px; border:1px solid rgba(255,255,255,.06); border-radius:8px; margin-bottom:6px; background:rgba(255,255,255,.02); }
+.method { flex:none; width:58px; text-align:center; font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:700; border-radius:6px; padding:4px 0; }
+.m-get { background:rgba(80,160,255,.16); color:#7ec2ff; }
+.m-post { background:rgba(64,192,128,.16); color:#5fe3a1; }
+.m-patch { background:rgba(255,200,80,.16); color:#ffd166; }
+.m-delete { background:rgba(255,80,80,.16); color:#ff8b8b; }
+.endpoint code { font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--text-white); background:transparent; }
+.endpoint .ep-desc { color:var(--text-muted); font-size:11.5px; margin-left:auto; text-align:right; }
+@media (max-width: 720px) { .endpoint { flex-wrap:wrap; } .endpoint .ep-desc { margin-left:0; width:100%; text-align:left; } }
+
+.code-block { position:relative; background:rgba(0,0,0,.4); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:12px; }
+.code-block pre { margin:0; padding:14px 44px 14px 14px; overflow-x:auto; font-family:'JetBrains Mono',monospace; font-size:11.5px; line-height:1.55; color:#c9e4ff; white-space:pre; }
+.code-block .copy-btn { position:absolute; top:10px; right:10px; }
+.kbd { font-family:'JetBrains Mono',monospace; background:rgba(255,255,255,.06); padding:1px 6px; border-radius:4px; font-size:11px; }
+.api-note { font-size:12px; color:var(--text-muted); line-height:1.6; }
+.api-note strong { color:var(--text-secondary); }
+.api-list { margin:6px 0 0 18px; padding:0; color:var(--text-muted); font-size:12px; line-height:1.7; }
+</style>
+
+<div class="api-page">
+  <div class="api-header">
+    <div>
+      <h1 class="api-title"><i class="fas fa-code"></i> API &amp; Tokens</h1>
+      <p class="api-subtitle">
+        Programmatic access to this panel with long-lived bearer tokens — same admin
+        privileges as your browser session, for automation and integrations.
+        Manage your tokens below, and use the reference to build against the API.
+      </p>
+    </div>
+  </div>
+
+  <div class="api-grid">
+    <!-- ============ LEFT: Tokens ============ -->
+    <div>
+      <div class="api-card">
+        <h2><i class="fas fa-key"></i> Your API Tokens</h2>
+        <p class="card-sub">Tokens are shown in full exactly once, at creation. Only a SHA-256 hash is stored.</p>
+
+        <form id="createTokenForm" autocomplete="off" style="display:flex; gap:8px; margin-bottom:14px;">
+          <input type="text" id="tokenName" class="api-input" placeholder="Token name — e.g. ci-deploy-bot" maxlength="80" required>
+          <button type="submit" class="btn btn-primary" id="createTokenBtn"><i class="fas fa-plus"></i> Create</button>
+        </form>
+
+        <div class="token-banner" id="tokenBanner">
+          <div class="banner-title"><i class="fas fa-circle-check"></i> Token created — copy it now</div>
+          <div class="token-plain"><span id="createdTokenPlain"></span>
+            <button class="copy-btn" id="copyCreatedToken" title="Copy token"><i class="fas fa-copy"></i></button>
+          </div>
+        </div>
+
+        <table class="token-table">
+          <thead>
+            <tr><th>Name</th><th>Prefix</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody id="tokenTableBody">
+            <tr class="empty-row"><td colspan="6">Loading tokens…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="api-card">
+        <h2><i class="fas fa-shield-halved"></i> Security notes</h2>
+        <ul class="api-list">
+          <li><strong>Tokens are admin-equivalent.</strong> Store them like passwords; they can do anything an admin can in the panel.</li>
+          <li><strong>One token per integration</strong> so you can revoke selectively without breaking everything else.</li>
+          <li><strong>Tokens can't mint tokens.</strong> Creating, listing and revoking tokens requires a logged-in browser session — a leaked token cannot escalate to persistent access.</li>
+          <li><strong>Revocation is immediate.</strong> Deleted tokens fail authentication on the very next request.</li>
+          <li><strong>Audit trail.</strong> The <code class="mono">last_used_at</code> column updates on every authenticated call.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- ============ RIGHT: Docs ============ -->
+    <div>
+      <div class="api-card">
+        <h2><i class="fas fa-book"></i> Quick start</h2>
+        <p class="card-sub">Base URL and the authentication header every request needs.</p>
+
+        <div class="code-block">
+          <button class="copy-btn" data-copy="base-url"><i class="fas fa-copy"></i></button>
+          <pre id="base-url">http://&lt;your-panel-host&gt;:3000</pre>
+        </div>
+        <div class="code-block">
+          <button class="copy-btn" data-copy="auth-header"><i class="fas fa-copy"></i></button>
+          <pre id="auth-header">Authorization: Bearer aep_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre>
+        </div>
+        <div class="code-block">
+          <button class="copy-btn" data-copy="identity-check"><i class="fas fa-copy"></i></button>
+          <pre id="identity-check">curl -H "Authorization: Bearer $AEP_TOKEN" \
+     http://localhost:3000/api/v1</pre>
+        </div>
+        <p class="api-note">
+          <code class="kbd">GET /api/v1</code> returns your token identity and API version —
+          the cheapest way to confirm credentials are valid. Tokens work on <code class="kbd">/api/*</code> only, never on web UI routes.
+        </p>
+      </div>
+
+      <div class="api-card">
+        <h2><i class="fas fa-list"></i> Endpoint reference</h2>
+        <p class="card-sub">Public v1 resources plus the internal <code class="mono">/api/*</code> routes that accept Bearer tokens. All return JSON.</p>
+
+        <div class="endpoint-group">
+          <div class="endpoint-group-title"><i class="fas fa-heart-pulse"></i> Health</div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1</code><span class="ep-desc">Identity check &amp; API status</span></div>
+        </div>
+
+        <div class="endpoint-group">
+          <div class="endpoint-group-title"><i class="fas fa-server"></i> Servers</div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers</code><span class="ep-desc">List all servers</span></div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers/:id</code><span class="ep-desc">Server details (+ node)</span></div>
+          <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/servers/:id/power</code><span class="ep-desc">Body: <code>{"action":"start|stop|restart|kill"}</code></span></div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/servers/:id/console-logs</code><span class="ep-desc">Console history (query: lines=50)</span></div>
+        </div>
+
+        <div class="endpoint-group">
+          <div class="endpoint-group-title"><i class="fas fa-network-wired"></i> Nodes (Wings)</div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/nodes</code><span class="ep-desc">List nodes + live status &amp; server count</span></div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/nodes/:id</code><span class="ep-desc">Node details, port allocations, servers</span></div>
+          <div class="endpoint"><span class="method m-post">POST</span><code>/api/nodes</code><span class="ep-desc">Create node — Wings token shown once</span></div>
+          <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/nodes/:id</code><span class="ep-desc">Update name, limits, port ranges…</span></div>
+        </div>
+
+        <div class="endpoint-group">
+          <div class="endpoint-group-title"><i class="fas fa-users"></i> Users</div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/users</code><span class="ep-desc">List users (no password hashes)</span></div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/users/:id</code><span class="ep-desc">User details</span></div>
+          <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/users</code><span class="ep-desc">Create user — bcrypt-hashed password</span></div>
+          <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/v1/users/:id</code><span class="ep-desc">Update <code>{"role":"user|admin"}</code> <code>{"status":"active|suspended"}</code></span></div>
+        </div>
+
+        <div class="endpoint-group">
+          <div class="endpoint-group-title"><i class="fas fa-key"></i> Token management (browser session only)</div>
+          <div class="endpoint"><span class="method m-post">POST</span><code>/api/admin/api-tokens</code><span class="ep-desc">Create — <code>{"name":"my-bot"}</code></span></div>
+          <div class="endpoint"><span class="method m-get">GET</span><code>/api/admin/api-tokens</code><span class="ep-desc">List — never exposes secrets</span></div>
+          <div class="endpoint"><span class="method m-delete">DELETE</span><code>/api/admin/api-tokens/:id</code><span class="ep-desc">Revoke — immediate</span></div>
+        </div>
+      </div>
+
+      <div class="api-card">
+        <h2><i class="fas fa-terminal"></i> Examples</h2>
+        <p class="card-sub">Replace <code class="mono">$AEP_TOKEN</code> with a real token.</p>
+
+        <p class="api-note" style="margin-bottom:6px;"><strong>Restart a server</strong></p>
+        <div class="code-block">
+          <button class="copy-btn" data-copy="example-power"><i class="fas fa-copy"></i></button>
+          <pre id="example-power">curl -X POST "http://localhost:3000/api/v1/servers/2/power" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"action":"restart"}'</pre>
+        </div>
+
+        <p class="api-note" style="margin-bottom:6px;"><strong>List nodes and their status</strong></p>
+        <div class="code-block">
+          <button class="copy-btn" data-copy="example-nodes"><i class="fas fa-copy"></i></button>
+          <pre id="example-nodes">curl -H "Authorization: Bearer $AEP_TOKEN" \
+     "http://localhost:3000/api/v1/nodes"</pre>
+        </div>
+
+        <p class="api-note" style="margin-bottom:6px;"><strong>Create a user</strong></p>
+        <div class="code-block">
+          <button class="copy-btn" data-copy="example-user"><i class="fas fa-copy"></i></button>
+          <pre id="example-user">curl -X POST "http://localhost:3000/api/v1/users" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"username":"alice","email":"alice@example.com","password":"s3cure-passw0rd","role":"user"}'</pre>
+        </div>
+
+        <p class="api-note">
+          <strong>Errors</strong> are JSON: <code class="mono">{"error":"..."}</code> with status
+          <code class="kbd">400</code> bad input · <code class="kbd">401</code> missing/invalid/revoked token ·
+          <code class="kbd">403</code> insufficient privileges · <code class="kbd">404</code> not found ·
+          <code class="kbd">409</code> conflict · <code class="kbd">500</code> server error.
+          The full markdown reference lives in the repository at <code class="kbd">API.md</code>.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================================================
+   Admin API page — token management + copy-to-clipboard
+   ================================================ */
+
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c]));
+
+const formatDate = (value) => {
+    if (!value) return '—';
+    const d = new Date(String(value).replace(' ', 'T') + 'Z');
+    if (isNaN(d.getTime())) return escapeHtml(value);
+    return d.toLocaleString();
+};
+
+async function loadTokens() {
+    const tbody = document.getElementById('tokenTableBody');
+    try {
+        const res = await fetch('/api/admin/api-tokens', { headers: { 'Accept': 'application/json' } });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || 'Failed to load tokens');
+
+        const tokens = data.tokens || [];
+
+        if (tokens.length === 0) {
+            tbody.innerHTML = '<tr class="empty-row"><td colspan="6">No tokens yet — create your first token above.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = tokens.map((t) => {
+            const revoked = !!t.revoked_at;
+            return `<tr>
+                <td>${escapeHtml(t.name)}</td>
+                <td class="mono">${escapeHtml(t.prefix)}…</td>
+                <td>${formatDate(t.created_at)}</td>
+                <td>${formatDate(t.last_used_at)}</td>
+                <td><span class="badge ${revoked ? 'badge-revoked' : 'badge-active'}">${revoked ? 'Revoked' : 'Active'}</span></td>
+                <td style="text-align:right;">${revoked ? '' : `<button class="btn btn-danger revoke-btn" data-id="${t.id}" data-name="${escapeHtml(t.name)}"><i class="fas fa-trash"></i> Revoke</button>`}</td>
+            </tr>`;
+        }).join('');
+    } catch (err) {
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="6">Failed to load tokens: ${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+document.getElementById('createTokenForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const input = document.getElementById('tokenName');
+    const button = document.getElementById('createTokenBtn');
+    const name = input.value.trim();
+    if (!name) return;
+
+    button.disabled = true;
+    const original = button.innerHTML;
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating…';
+
+    try {
+        const res = await fetch('/api/admin/api-tokens', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+            showToast(data.error || 'Failed to create token', 'error');
+            return;
+        }
+
+        document.getElementById('createdTokenPlain').textContent = data.token;
+        document.getElementById('tokenBanner').classList.add('show');
+        input.value = '';
+        showToast('API token created', 'success');
+        await loadTokens();
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+    } finally {
+        button.disabled = false;
+        button.innerHTML = original;
+    }
+});
+
+document.getElementById('tokenTableBody').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.revoke-btn');
+    if (!btn) return;
+
+    const id = btn.getAttribute('data-id');
+    const name = btn.getAttribute('data-name');
+
+    if (!confirm(`Revoke token "${name}"? This cannot be undone.`)) return;
+
+    btn.disabled = true;
+    try {
+        const res = await fetch(`/api/admin/api-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+            showToast(data.error || 'Failed to revoke token', 'error');
+            return;
+        }
+
+        showToast('Token revoked', 'success');
+        await loadTokens();
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Copy buttons (banner + code blocks)
+const copyText = async (text) => {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+    }
+};
+
+document.getElementById('copyCreatedToken').addEventListener('click', async () => {
+    const ok = await copyText(document.getElementById('createdTokenPlain').textContent || '');
+    showToast(ok ? 'Token copied to clipboard' : 'Copy failed', ok ? 'success' : 'error');
+});
+
+document.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.getAttribute('data-copy'));
+        const ok = await copyText(target ? target.textContent : '');
+        showToast(ok ? 'Copied to clipboard' : 'Copy failed', ok ? 'success' : 'error');
+    });
+});
+
+loadTokens();
+</script>
+
+<%- include('../partials/admin-footer') %>

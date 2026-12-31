@@ -512,6 +512,74 @@
     color: var(--text-muted);
 }
 
+.version-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.version-update-btn {
+    background: var(--success-bg);
+    border: 1px solid var(--success);
+    color: var(--success);
+    padding: 4px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: inherit;
+    transition: all var(--transition-fast);
+}
+.version-update-btn:hover {
+    background: var(--success);
+    color: #0b0f14;
+}
+.version-update-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.last-update-banner {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    line-height: 1.5;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    border: 1px solid transparent;
+}
+.last-update-banner.is-success {
+    background: var(--success-bg);
+    border-color: var(--success);
+    color: var(--success);
+}
+.last-update-banner.is-failed {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+    color: var(--danger);
+}
+.last-update-banner.is-progress {
+    background: rgba(255,255,255,0.05);
+    border-color: var(--border-hover);
+    color: var(--text-white);
+}
+.last-update-banner .banner-body { flex: 1; }
+.last-update-banner .banner-title { font-weight: 700; margin-bottom: 2px; }
+.last-update-banner .banner-dismiss {
+    background: none;
+    border: none;
+    color: inherit;
+    opacity: 0.6;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    padding: 2px 4px;
+}
+.last-update-banner .banner-dismiss:hover { opacity: 1; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 768px) {
     .overview-page { padding: 14px; }
@@ -643,10 +711,16 @@
                             <div class="version-checker-title">
                                 <i class="fas fa-arrow-up-right-dots"></i> Version Status
                             </div>
-                            <button class="version-refresh-btn" id="versionRefreshBtn" onclick="checkVersion()" title="Check for updates">
-                                <i class="fas fa-sync-alt" id="versionRefreshIcon"></i>
-                                Refresh
-                            </button>
+                            <div class="version-header-actions">
+                                <button class="version-update-btn" id="updateNowBtn" style="display:none" onclick="triggerUpdateNow()" title="Pull latest main, verify, and restart the panel">
+                                    <i class="fas fa-cloud-arrow-down" id="updateNowIcon"></i>
+                                    Update Now
+                                </button>
+                                <button class="version-refresh-btn" id="versionRefreshBtn" onclick="checkVersion()" title="Check for updates">
+                                    <i class="fas fa-sync-alt" id="versionRefreshIcon"></i>
+                                    Refresh
+                                </button>
+                            </div>
                         </div>
                         <div class="version-info-rows">
                             <div class="version-info-row">
@@ -660,6 +734,7 @@
                                 <span class="version-value" id="latestVersionValue">—</span>
                             </div>
                         </div>
+                        <div id="lastUpdateBanner" class="last-update-banner" style="display:none"></div>
                         <div id="versionStatusContainer">
                             <span class="version-status-badge is-loading" id="versionStatusBadge">
                                 Checking…
@@ -750,10 +825,71 @@
 
     var refreshBtn   = document.getElementById('versionRefreshBtn');
     var refreshIcon  = document.getElementById('versionRefreshIcon');
+    var updateNowBtn = document.getElementById('updateNowBtn');
+    var updateNowIcon = document.getElementById('updateNowIcon');
+    var bannerEl     = document.getElementById('lastUpdateBanner');
     var currentEl    = document.getElementById('currentVersionValue');
     var latestEl     = document.getElementById('latestVersionValue');
     var badgeEl      = document.getElementById('versionStatusBadge');
     var isChecking   = false;
+    var updateInFlight = false;
+    var updatePollTimer = null;
+    var updatePollDeadline = 0;
+
+    function showBanner(kind, title, detail, dismissable) {
+        bannerEl.className = 'last-update-banner is-' + kind;
+        bannerEl.style.display = 'flex';
+        bannerEl.innerHTML = '';
+        var body = document.createElement('div');
+        body.className = 'banner-body';
+        var t = document.createElement('div');
+        t.className = 'banner-title';
+        t.textContent = title;
+        body.appendChild(t);
+        if (detail) {
+            var d = document.createElement('div');
+            d.textContent = detail;
+            body.appendChild(d);
+        }
+        bannerEl.appendChild(body);
+        if (dismissable) {
+            var btn = document.createElement('button');
+            btn.className = 'banner-dismiss';
+            btn.type = 'button';
+            btn.title = 'Dismiss';
+            btn.textContent = '×';
+            btn.addEventListener('click', dismissLastUpdateBanner);
+            bannerEl.appendChild(btn);
+        }
+    }
+
+    function hideBanner() {
+        bannerEl.style.display = 'none';
+        bannerEl.innerHTML = '';
+    }
+
+    function dismissLastUpdateBanner() {
+        hideBanner();
+        var xhr = new XMLHttpRequest();
+        xhr.open('DELETE', '/api/admin/update-status', true);
+        xhr.send();
+    }
+
+    function renderLastUpdate(lastUpdate) {
+        if (!lastUpdate) { return; }
+        var when = lastUpdate.finishedAt ? new Date(lastUpdate.finishedAt).toLocaleString() : '';
+        if (lastUpdate.result === 'success') {
+            showBanner('success',
+                'Updated to v' + lastUpdate.toVersion + ' successfully',
+                (when ? 'Finished ' + when + '. ' : '') + 'The panel restarted on the new code.',
+                true);
+        } else {
+            showBanner('failed',
+                'Last update failed at stage: ' + lastUpdate.stage,
+                (lastUpdate.message || 'The panel was left on the previous version.') + ' See logs/update.log for details.',
+                true);
+        }
+    }
 
     function setLoading() {
         isChecking = true;
@@ -772,6 +908,11 @@
         if (data.currentVersion) {
             currentEl.textContent = 'v' + data.currentVersion;
         }
+
+        if (updateNowBtn) {
+            updateNowBtn.style.display = (data.updateSupported && data.updateAvailable) ? 'inline-flex' : 'none';
+        }
+        renderLastUpdate(data.lastUpdate || null);
 
         if (data.error) {
             latestEl.textContent = '—';
@@ -826,6 +967,73 @@
 
         xhr.send();
     };
+
+    window.triggerUpdateNow = function() {
+        if (updateInFlight) return;
+        if (!confirm('Update AegisPanel\n\nThis will:\n  1. git pull the latest main\n  2. npm install (production)\n  3. syntax-check app.js\n  4. restart the panel via PM2\n\nThe panel will be offline for about a minute. Running servers are NOT stopped.\n\nContinue?')) return;
+
+        updateInFlight = true;
+        updateNowBtn.disabled = true;
+        updateNowIcon.className = 'fas fa-spinner fa-spin';
+        showBanner('progress', 'Update in progress…', 'Deploying the latest code and restarting the panel. This page reloads automatically when it returns.', false);
+
+        // Clear any previous result first so the poll only reacts to THIS update.
+        var clearOld = new XMLHttpRequest();
+        clearOld.open('DELETE', '/api/admin/update-status', true);
+        clearOld.onreadystatechange = function() {
+            if (clearOld.readyState !== 4) return;
+            fetch('/api/admin/update-now', { method: 'POST', headers: { 'Accept': 'application/json' } })
+                .then(function(r) {
+                    if (r.status === 202) {
+                        updatePollDeadline = Date.now() + 180000;
+                        if (updatePollTimer) clearInterval(updatePollTimer);
+                        updatePollTimer = setInterval(pollAfterUpdate, 4000);
+                        return null;
+                    }
+                    return r.json().then(function(body) {
+                        throw new Error((body && body.error) || ('HTTP ' + r.status));
+                    });
+                })
+                .catch(function(err) {
+                    updateInFlight = false;
+                    updateNowBtn.disabled = false;
+                    updateNowIcon.className = 'fas fa-cloud-arrow-down';
+                    showBanner('failed', 'Update could not start', err.message, true);
+                });
+        };
+        clearOld.send();
+    };
+
+    function pollAfterUpdate() {
+        if (Date.now() > updatePollDeadline) {
+            clearInterval(updatePollTimer);
+            updateInFlight = false;
+            updateNowBtn.disabled = false;
+            updateNowIcon.className = 'fas fa-cloud-arrow-down';
+            showBanner('failed', 'Panel has not reconnected yet', 'Check the server with: pm2 logs aegispanel — or reload this page manually.', true);
+            return;
+        }
+        fetch('/api/admin/version-check', { headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+            .then(function(r) { if (!r.ok) throw new Error('not ready'); return r.json(); })
+            .then(function(data) {
+                var lu = data.lastUpdate;
+                if (lu && lu.result === 'success') {
+                    clearInterval(updatePollTimer);
+                    showBanner('success', 'Panel updated to v' + lu.toVersion, 'Reloading…', false);
+                    setTimeout(function() { window.location.reload(); }, 1500);
+                    return;
+                }
+                if (lu && lu.result === 'failed') {
+                    clearInterval(updatePollTimer);
+                    updateInFlight = false;
+                    updateNowBtn.disabled = false;
+                    updateNowIcon.className = 'fas fa-cloud-arrow-down';
+                    setResult(data); // renders the failure banner with stage + logs hint
+                }
+                // otherwise the update is still running or the panel is mid-restart — keep polling
+            })
+            .catch(function() { /* panel is down during the restart — keep polling */ });
+    }
 
     // Auto-check on page load
     checkVersion();
