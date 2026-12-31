@@ -903,7 +903,10 @@ let globalSettings = {
     siteIcon: '/logo.png',
     headerIcon: '/logo.png',
     footerText: '© 2026 AegisPanel',
-    theme: 'default'
+    theme: 'default',
+    userRenewalEnabled: false,
+    userRenewalDays: 30,
+    defaultLeaseDays: 0
 };
 // Legacy keys removed from the panel; stripped again after the DB load below
 // so old panel_settings rows cannot resurrect them.
@@ -1104,6 +1107,36 @@ db.serialize(() => {
             console.log('✅ Added allocation_limit column to servers table');
         }
     });
+
+    // Server expiry / lease columns: expires_at (NULL = lifetime), expiry_suspended (1 when auto-suspended for expiry),
+    // user_renewed_at (timestamp of the user's one-time self-renewal, per server)
+    db.run(`ALTER TABLE servers ADD COLUMN expires_at TEXT`, function(err) {
+        if (err && err.message.includes('duplicate column')) {
+            // Column already exists, that's fine
+        } else if (err) {
+            console.error('Error adding expires_at column:', err);
+        } else {
+            console.log('✅ Added expires_at column to servers table');
+        }
+    });
+    db.run(`ALTER TABLE servers ADD COLUMN expiry_suspended INTEGER DEFAULT 0`, function(err) {
+        if (err && err.message.includes('duplicate column')) {
+            // Column already exists, that's fine
+        } else if (err) {
+            console.error('Error adding expiry_suspended column:', err);
+        } else {
+            console.log('✅ Added expiry_suspended column to servers table');
+        }
+    });
+    db.run(`ALTER TABLE servers ADD COLUMN user_renewed_at TEXT`, function(err) {
+        if (err && err.message.includes('duplicate column')) {
+            // Column already exists, that's fine
+        } else if (err) {
+            console.error('Error adding user_renewed_at column:', err);
+        } else {
+            console.log('✅ Added user_renewed_at column to servers table');
+        }
+    });
     
     // CLEANUP: Remove old start.sh and startup.sh files from server folders
     // These are no longer needed since startup command is now stored in database
@@ -1222,8 +1255,9 @@ db.serialize(() => {
 });
 // Restore running servers after DB init
 async function restoreServers() {
-    const servers = await dbAll('SELECT id, status FROM servers');
-    for (const { id, status } of servers) {
+    const servers = await dbAll('SELECT id, status, expiry_suspended FROM servers');
+    for (const { id, status, expiry_suspended } of servers) {
+        if (Number(expiry_suspended) === 1) continue; // expired lease — remains suspended until renewed
         const isRunning = await isServerRunning(id);
         if (isRunning) {
             // Load start time from file, or use current time if not found
@@ -1254,14 +1288,18 @@ restoreServers().catch(err => console.error('Restore servers error:', err));
 
 // Helper: Save global settings to database
 function saveGlobalSettings() {
-    Object.entries(globalSettings).forEach(([key, value]) => {
-        db.run(`INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)`,
-            [key, JSON.stringify(value)],
-            (err) => {
-                if (err) console.error('Error saving setting:', err);
-            }
-        );
-    });
+    // Returns a promise resolving once every key has been written (never rejects).
+    return Promise.all(Object.entries(globalSettings).map(([key, value]) =>
+        new Promise((resolve) => {
+            db.run(`INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)`,
+                [key, JSON.stringify(value)],
+                (err) => {
+                    if (err) console.error('Error saving setting:', err);
+                    resolve();
+                }
+            );
+        })
+    ));
 }
 // Middleware
 app.use(express.urlencoded({ extended: true }));
@@ -1383,6 +1421,58 @@ app.use(async (req, res, next) => {
         prefix: resolved.token.prefix
     };
     next();
+});
+
+// ================================================
+// SERVER EXPIRY LOCKOUT
+// Servers whose lease has run out are fully locked to non-admins:
+// console, files, backups, plugins, worlds, network, start/stop — everything.
+// Admins bypass the lockout (they manage renewals).
+// POST /servers/:id/renew is exempt; the route enforces its own rules
+// (global toggle, per-server one-time limit, expiry state).
+// ================================================
+function isServerExpired(server) {
+    if (!server) return false;
+    if (Number(server.expiry_suspended) === 1) return true;
+    if (server.expires_at && Date.parse(server.expires_at) <= Date.now()) return true;
+    return false;
+}
+
+const EXPIRY_RENEW_POST = /^\/servers\/\d+\/renew\/?$/;
+
+app.use(async (req, res, next) => {
+    try {
+        const match = /^\/(servers|api\/servers)\/(\d+)(\/|$)/.exec(req.path);
+        if (!match) return next();
+        if (req.method === 'POST' && EXPIRY_RENEW_POST.test(req.path)) return next();
+
+        const user = req.session && req.session.user;
+        if (!user) return next();             // unauthenticated → handled by the route's own auth
+        if (user.role === 'admin') return next(); // admins manage and renew
+
+        const serverId = parseInt(match[2], 10);
+        if (!serverId) return next();
+
+        const server = await dbGet('SELECT id, expires_at, expiry_suspended FROM servers WHERE id = ?', [serverId]);
+        if (!isServerExpired(server)) return next();
+
+        const message = 'This server has expired. An administrator must renew it before you can use it again.';
+        const wantsJson = req.xhr
+            || req.path.startsWith('/api/')
+            || (req.headers.accept || '').includes('application/json')
+            || req.method !== 'GET';
+        if (wantsJson) {
+            return res.status(403).json({ error: message, expired: true, expires_at: server.expires_at });
+        }
+        return res.status(403).render('error', await getTemplateVars(req, null, {
+            message,
+            status: 403,
+            title: 'Server Expired'
+        }));
+    } catch (err) {
+        console.error('[expiry-guard] error:', err.message);
+        next();
+    }
 });
 
 // Security Headers (Clickjacking, MIME-Sniffing, XSS protection)
@@ -2339,6 +2429,11 @@ async function validateAndFixServerPort(serverId) {
 async function startServer(serverId) {
   const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
   if (!server) throw new Error('Server not found');
+  if (isServerExpired(server)) {
+    const err = new Error('This server has expired and must be renewed before it can be started.');
+    err.status = 403;
+    throw err;
+  }
   
   // Validate and fix port before starting
   const portValidation = await validateAndFixServerPort(serverId);
@@ -5628,11 +5723,15 @@ app.get('/admin/servers/create', requireAdmin, async (req, res) => {
     try {
         const users = await dbAll('SELECT id, username, email FROM users ORDER BY username ASC');
         const nodes = await dbAll('SELECT id, name, ip_address, daemon_port, status FROM nodes WHERE enabled = 1 ORDER BY name ASC');
+        const leaseDays = Math.max(0, parseInt(globalSettings.defaultLeaseDays, 10) || 0);
+        const suggestedExpiry = leaseDays > 0 ? new Date(Date.now() + leaseDays * 86400000).toISOString().slice(0, 10) : '';
         res.render('admin/server-create', await getTemplateVars(req, null, {
             users,
             nodes,
             currentPage: 'admin-server-create',
-            title: 'Create Server'
+            title: 'Create Server',
+            defaultLeaseDays: leaseDays,
+            suggestedExpiry
         }));
     } catch (err) {
         console.error('Server create form error:', err);
@@ -5757,7 +5856,7 @@ app.get('/api/port-ranges', requireAuth, (req, res) => {
 });
 app.post('/admin/servers/create', requireAdmin, async (req, res) => {
     try {
-        let { name, description, owner_id, node_id, ram, cpu, disk, port, version, server_type, server_ip = '', ip_alias = '', port_alias = '', startup_command = '', backup_limit = 10, allocation_limit = 5 } = req.body;
+        let { name, description, owner_id, node_id, ram, cpu, disk, port, version, server_type, server_ip = '', ip_alias = '', port_alias = '', startup_command = '', backup_limit = 10, allocation_limit = 5, expires_at = '' } = req.body;
         
         // Trim and validate required fields
         if (!name || (name = name.trim()) === '') {
@@ -5786,6 +5885,19 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
             return res.status(400).json({ error: 'Disk must be at least 1024 MB (1 GB)' });
         }
         
+        // Expiry: empty = lifetime server. A date-only value (YYYY-MM-DD) is
+        // stored as that day's UTC midnight; the 30s watchdog suspends the
+        // server once the moment passes.
+        expires_at = String(expires_at || '').trim();
+        let expiryIso = null;
+        if (expires_at) {
+            const parsed = Date.parse(expires_at);
+            if (isNaN(parsed)) {
+                return res.status(400).json({ error: 'Invalid expiry date. Use YYYY-MM-DD or leave it empty for a lifetime server.' });
+            }
+            expiryIso = new Date(parsed).toISOString();
+        }
+
         version = version?.trim() || 'latest';
         server_type = server_type?.trim() || 'vanilla';
         ip_alias = ip_alias?.trim() || '';
@@ -5825,8 +5937,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         
         // Insert into database with node_id
         const result = await dbRun(
-            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 name,
                 description,
@@ -5844,7 +5956,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 JSON.stringify({ autoRestart: true, remote: true }),
                 startup_command || DEFAULT_STARTUP_COMMAND,
                 parseInt(backup_limit) || 10,
-                parseInt(allocation_limit) || 5
+                parseInt(allocation_limit) || 5,
+                expiryIso
             ]
         );
         
@@ -6203,6 +6316,15 @@ app.get('/admin/api', requireAdmin, async (req, res) => {
     }));
 });
 
+// Admin API documentation page — self-contained HTTP reference for self-hosters
+app.get('/admin/api-docs', requireAdmin, async (req, res) => {
+    res.render('admin/api-docs', await getTemplateVars(req, null, {
+        settings: globalSettings,
+        currentPage: 'admin-api-docs',
+        title: 'API Docs'
+    }));
+});
+
 // API endpoint to get current settings
 app.get('/api/admin/settings', requireAdmin, async (req, res) => {
     try {
@@ -6210,6 +6332,29 @@ app.get('/api/admin/settings', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Get settings error:', err);
         res.status(500).json({ error: 'Failed to fetch settings' });
+    }
+});
+
+app.post('/admin/settings/renewal', requireAdmin, async (req, res) => {
+    try {
+        const { userRenewalEnabled, userRenewalDays, defaultLeaseDays } = req.body;
+
+        globalSettings.userRenewalEnabled = userRenewalEnabled === true || userRenewalEnabled === 'true';
+
+        let renewDays = parseInt(userRenewalDays, 10);
+        if (isNaN(renewDays) || renewDays < 1 || renewDays > 3650) renewDays = 30;
+        globalSettings.userRenewalDays = renewDays;
+
+        let leaseDays = parseInt(defaultLeaseDays, 10);
+        if (isNaN(leaseDays) || leaseDays < 0 || leaseDays > 36500) leaseDays = 0;
+        globalSettings.defaultLeaseDays = leaseDays;
+
+        await saveGlobalSettings();
+
+        res.json({ success: true, message: 'Server renewal settings updated', settings: globalSettings });
+    } catch (err) {
+        console.error('Update renewal settings error:', err);
+        res.status(500).json({ error: 'Failed to update renewal settings: ' + err.message });
     }
 });
 
@@ -6327,6 +6472,117 @@ app.post('/admin/validate-ports', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Error validating ports:', err);
         res.status(500).json({ error: 'Failed to validate ports: ' + err.message });
+    }
+});
+
+// ================================================
+// SERVER RENEW / EXPIRY ROUTES
+// ================================================
+
+// User self-renewal (and unrestricted admin renewal) for a server's lease.
+// Rules (enforced here, never client-side):
+//   - Global toggle userRenewalEnabled must be ON for non-admins
+//   - Regular users (owner only) may consume ONE self-renewal per server,
+//     tracked by servers.user_renewed_at — further renews are admin-only
+//   - An expired/suspended server can be revived once per server by its owner
+//     (one-time renewal), or by an administrator (unlimited)
+//   - Each renewal extends the expiry by globalSettings.userRenewalDays
+//   - Admins bypass the toggle and the one-time limit
+app.post('/servers/:id/renew', requireAuth, async (req, res) => {
+    try {
+        const serverId = parseInt(req.params.id, 10);
+        if (!serverId || serverId < 1) return res.status(400).json({ error: 'Invalid server ID' });
+
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+        if (!server) return res.status(404).json({ error: 'Server not found' });
+
+        const user = req.session.user;
+        const isAdmin = user.role === 'admin';
+        const isOwner = server.owner_id === user.id;
+        if (!isAdmin && !isOwner) {
+            return res.status(403).json({ error: 'Only the server owner or an administrator can renew this server.' });
+        }
+
+        if (!server.expires_at) {
+            return res.status(400).json({ error: 'This server has no expiry date, so there is nothing to renew.' });
+        }
+
+        // Note: an expired server can still be revived by a regular user's single
+        // UNUSED one-time renewal (per panel policy). The checks below enforce
+        // toggle + one-time-per-server; admins are unrestricted.
+        const addDays = Math.max(1, parseInt(globalSettings.userRenewalDays, 10) || 30);
+        const base = Math.max(Date.now(), Date.parse(server.expires_at) || 0);
+        const newExpiry = new Date(base + addDays * 86400000).toISOString();
+
+        if (isAdmin) {
+            await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, serverId]);
+            await createNotification(server.owner_id, 'Server Renewed',
+                `Your server "${server.name}" was renewed until ${new Date(newExpiry).toLocaleString()}.`,
+                'success', { icon: 'clock', type: 'server', server_id: serverId, action_url: `/servers/${serverId}/dashboard`, action_text: 'Open Server' });
+            return res.json({ success: true, expires_at: newExpiry, message: `Server renewed until ${new Date(newExpiry).toLocaleString()}` });
+        }
+
+        // Regular user — one-time self-renewal, gated by the global toggle
+        if (!globalSettings.userRenewalEnabled) {
+            return res.status(403).json({ error: 'Self-renewal is disabled. Please contact an administrator for further renewal.' });
+        }
+        if (server.user_renewed_at) {
+            return res.status(403).json({ error: 'You have already used your one-time server renewal. Please contact an administrator for further renewal.' });
+        }
+
+        // Atomic one-time guard: the UPDATE only lands if the renewal was unused,
+        // so concurrent requests can't both consume it.
+        const renewed = await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END, user_renewed_at = CURRENT_TIMESTAMP WHERE id = ? AND user_renewed_at IS NULL", [newExpiry, serverId]);
+        if (!renewed || renewed.changes === 0) {
+            return res.status(403).json({ error: 'You have already used your one-time server renewal. Please contact an administrator for further renewal.' });
+        }
+        await createNotification(user.id, 'Server Renewed',
+            `Your one-time renewal was applied to "${server.name}". It now expires on ${new Date(newExpiry).toLocaleString()}.`,
+            'success', { icon: 'clock', type: 'server', server_id: serverId, action_url: `/servers/${serverId}/dashboard`, action_text: 'Open Server' });
+        res.json({ success: true, expires_at: newExpiry, message: `Renewed until ${new Date(newExpiry).toLocaleString()}` });
+    } catch (err) {
+        console.error('[servers/renew] error:', err);
+        res.status(500).json({ error: 'Failed to renew server' });
+    }
+});
+
+// Admin renewal — unrestricted: custom day extension or clear expiry (lifetime).
+// Does NOT touch the user's one-time self-renewal state.
+app.post('/admin/servers/:id/renew', requireAdmin, async (req, res) => {
+    try {
+        const serverId = parseInt(req.params.id, 10);
+        if (!serverId || serverId < 1) return res.status(400).json({ error: 'Invalid server ID' });
+
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+        if (!server) return res.status(404).json({ error: 'Server not found' });
+
+        const body = req.body || {};
+
+        if (body.lifetime === true || body.lifetime === 'true') {
+            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [serverId]);
+            await createNotification(server.owner_id, 'Server Renewed',
+                `Your server "${server.name}" is now a lifetime server and will never expire.`,
+                'success', { icon: 'infinity', type: 'server', server_id: serverId, action_url: `/servers/${serverId}/dashboard`, action_text: 'Open Server' });
+            return res.json({ success: true, lifetime: true, message: 'Expiry cleared — the server is now lifetime.' });
+        }
+
+        const days = parseInt(body.days, 10);
+        if (!days || days < 1 || days > 36500) {
+            return res.status(400).json({ error: 'Provide days between 1 and 36500, or lifetime=true.' });
+        }
+        if (!server.expires_at) {
+            return res.status(400).json({ error: 'This server is lifetime and has no expiry to extend. Set an expiry date first.' });
+        }
+        const base = Math.max(Date.now(), Date.parse(server.expires_at || '') || 0);
+        const newExpiry = new Date(base + days * 86400000).toISOString();
+        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, serverId]);
+        await createNotification(server.owner_id, 'Server Renewed',
+            `Your server "${server.name}" was renewed by an administrator until ${new Date(newExpiry).toLocaleString()}.`,
+            'success', { icon: 'clock', type: 'server', server_id: serverId, action_url: `/servers/${serverId}/dashboard`, action_text: 'Open Server' });
+        res.json({ success: true, expires_at: newExpiry, message: `Extended by ${days} day(s) — now expires ${new Date(newExpiry).toLocaleString()}.` });
+    } catch (err) {
+        console.error('[admin/servers/renew] error:', err);
+        res.status(500).json({ error: 'Failed to renew server' });
     }
 });
 
@@ -12040,6 +12296,31 @@ function getDefaultProperties(server) {
     };
 }
  
+// Socket access gate: sockets are session-authenticated (io.use above) but
+// not otherwise authorized. Admit only the owner, subusers, or admins — and
+// refuse non-admins entirely on expired servers (full lockout, same as HTTP).
+async function socketServerAccess(socket, serverId) {
+    try {
+        const user = socket.request && socket.request.session && socket.request.session.user;
+        if (!user) return { ok: false, error: 'Not authenticated' };
+        const server = await dbGet('SELECT id, owner_id, expires_at, expiry_suspended FROM servers WHERE id = ?', [serverId]);
+        if (!server) return { ok: false, error: 'Server not found' };
+        if (user.role !== 'admin') {
+            if (isServerExpired(server)) {
+                return { ok: false, error: 'This server has expired. An administrator must renew it before you can use it again.' };
+            }
+            if (server.owner_id !== user.id) {
+                const subuser = await dbGet('SELECT 1 AS ok FROM subusers WHERE server_id = ? AND user_id = ?', [serverId, user.id]);
+                if (!subuser) return { ok: false, error: 'Access denied' };
+            }
+        }
+        return { ok: true, server, user };
+    } catch (err) {
+        console.error('[socket] access check error:', err.message);
+        return { ok: false, error: 'Access check failed' };
+    }
+}
+
 // ================================================
 // SOCKET.IO HANDLERS (enhanced with live stats)
 // ================================================
@@ -12081,6 +12362,18 @@ io.on('connection', (socket) => {
         console.log(`Server ID: ${serverId}`);
         console.log(`Current rooms BEFORE join:`, Array.from(socket.rooms));
         
+        {
+            const _sid = Number(serverId);
+            if (!Number.isSafeInteger(_sid) || _sid < 1) {
+                socket.emit('console:error', { serverId: null, message: 'Invalid server id' });
+                return;
+            }
+            const access = await socketServerAccess(socket, _sid);
+            if (!access.ok) {
+                socket.emit('console:error', { serverId: _sid, message: access.error });
+                return;
+            }
+        }
         socket.join(`server:${serverId}`);
         
         console.log(`Current rooms AFTER join:`, Array.from(socket.rooms));
@@ -12412,6 +12705,8 @@ io.on('connection', (socket) => {
             if (!command || command.length > 2048 || /[\r\n\u0000]/.test(command)) {
                 throw new Error('Command must be a single line of at most 2048 characters');
             }
+            const access = await socketServerAccess(socket, serverId);
+            if (!access.ok) throw new Error(access.error);
             const server = await dbGet('SELECT id, node_id FROM servers WHERE id = ?', [serverId]);
             if (!server || !server.node_id) throw new Error('Server not found or no node assigned');
             const result = await sendCommand(serverId, command);
@@ -12434,6 +12729,10 @@ io.on('connection', (socket) => {
     
     socket.on('request:players', async (serverId) => {
         try {
+            const _sid = Number(serverId);
+            if (!Number.isSafeInteger(_sid) || _sid < 1) return;
+            const access = await socketServerAccess(socket, _sid);
+            if (!access.ok) return;
             const players = await getServerPlayers(serverId);
             socket.emit('players:update', {
                 serverId: serverId,
@@ -12694,7 +12993,7 @@ async function getServerStats(serverId) {
         let warning = null;
         
         // Try to get CPU/RAM from process if available
-        const process = global.serverProcesses[serverId];
+        const process = global.serverProcesses && global.serverProcesses[serverId];
         if (process && process.pid) {
             try {
                 const stats = await pidusage(process.pid);
@@ -12820,6 +13119,9 @@ async function getServerStatus(serverId) {
     try {
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) return { status: 'stopped', online: false };
+        if (isServerExpired(server)) {
+            return { status: 'suspended', online: false, message: 'Server is suspended (lease expired)' };
+        }
         
         let isRunning = false;
         let actualStatus = 'stopped';
@@ -12907,6 +13209,7 @@ async function getServerPlayers(serverId) {
 global.remoteServerStats = global.remoteServerStats || {};
 async function refreshRemoteServerStats(server) {
   if (!server?.node_id) return null;
+  if (isServerExpired(server)) return null; // suspended: keep status, don't refresh from daemon
   try {
     const r = await remoteNodeRequest(server.node_id, 'GET', `/servers/${server.id}/stats`, { timeoutMs: 8000 });
     const cpu = Number(r.cpu ?? r.cpuPercent ?? r.cpu_usage ?? 0) || 0;
@@ -13366,7 +13669,11 @@ app.get('/api/nodes/:nodeId/commands/next',requireNodeAgent,async(req,res)=>{try
 app.post('/api/nodes/:nodeId/commands/:commandId/result',requireNodeAgent,async(req,res)=>{try{const id=nodeInt(req.params.commandId,1,2147483647,'commandId'),cmd=await dbGet('SELECT * FROM node_commands WHERE id=? AND node_id=?',[id,req.node.id]);if(!cmd)return res.status(404).json({error:'Command not found'});const ok=!!req.body?.ok;await dbRun('UPDATE node_commands SET status=?,result_json=?,error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',[ok?'completed':'failed',JSON.stringify(req.body?.result||{}),ok?null:String(req.body?.error||'Remote action failed').slice(0,1000),id]);if(cmd.server_id&&['start','stop','restart'].includes(cmd.action)){
   // On start/restart success the JVM is only spawned, not booted — mark 'starting'
   // and let the status sync (daemon port check) promote it to 'running' when ready.
-  const status = ok ? (cmd.action === 'stop' ? 'stopped' : 'starting') : (cmd.action === 'stop' ? 'running' : 'stopped');
+  let status = ok ? (cmd.action === 'stop' ? 'stopped' : 'starting') : (cmd.action === 'stop' ? 'running' : 'stopped');
+  try {
+    const _srv = await dbGet('SELECT expires_at, expiry_suspended FROM servers WHERE id=?', [cmd.server_id]);
+    if (isServerExpired(_srv)) status = 'suspended';
+  } catch (e) { console.error('[nodes] expiry check failed:', e.message); }
   await dbRun('UPDATE servers SET status=? WHERE id=? AND node_id=?',[status,cmd.server_id,req.node.id]);
   if (!ok) emitConsoleLog(cmd.server_id, `Remote ${cmd.action} failed: ${cmd.error || 'unknown error'}`, 'error');
 }if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
@@ -13441,15 +13748,36 @@ setInterval(async()=>{
     const stale = await dbAll("SELECT id,node_id,server_id,action FROM node_commands WHERE status='running' AND updated_at < datetime('now','-2 minutes')");
     for (const cmd of stale) {
       await dbRun("UPDATE node_commands SET status='failed', error=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='running'", ['Remote node agent stopped responding while executing the command', cmd.id]);
-      if (cmd.server_id && ['start','restart'].includes(cmd.action)) await dbRun("UPDATE servers SET status='stopped' WHERE id=? AND node_id=?", [cmd.server_id, cmd.node_id]);
-      if (cmd.server_id && cmd.action==='stop') await dbRun("UPDATE servers SET status='running' WHERE id=? AND node_id=?", [cmd.server_id, cmd.node_id]);
+      if (cmd.server_id) {
+        let expired = false;
+        try {
+          const _srv = await dbGet('SELECT expires_at, expiry_suspended FROM servers WHERE id=?', [cmd.server_id]);
+          expired = isServerExpired(_srv);
+        } catch (e) { /* fall through to legacy behavior */ }
+        if (expired) await dbRun("UPDATE servers SET status='suspended' WHERE id=? AND node_id=?", [cmd.server_id, cmd.node_id]);
+        else if (['start','restart'].includes(cmd.action)) await dbRun("UPDATE servers SET status='stopped' WHERE id=? AND node_id=?", [cmd.server_id, cmd.node_id]);
+        else if (cmd.action==='stop') await dbRun("UPDATE servers SET status='running' WHERE id=? AND node_id=?", [cmd.server_id, cmd.node_id]);
+      }
       io.to(`node:${cmd.node_id}`).emit('node-command-result',{id:cmd.id,status:'failed',serverId:cmd.server_id,action:cmd.action});
     }
   } catch(e) { console.error('[nodes] stale command recovery', e.message); }
 }, 30000).unref?.();
 
 // Periodically mark stale agents offline without touching local servers.
-setInterval(async()=>{try{await dbRun("UPDATE nodes SET status='offline' WHERE status='online' AND name != 'Local Node' AND (last_heartbeat IS NULL OR last_heartbeat < datetime('now','-90 seconds'))");}catch(e){console.error('[nodes] stale check',e.message);}},30000).unref?.();
+setInterval(async()=>{try{
+  // Staleness must be computed in JS: last_heartbeat is stored as an ISO-8601
+  // string while datetime('now') yields sqlite's space-separated format — a raw
+  // SQL string comparison between the two never matches and nodes would stay
+  // 'online' in the table forever.
+  const online = await dbAll("SELECT id, last_heartbeat FROM nodes WHERE status='online' AND name != 'Local Node'");
+  const cutoff = Date.now() - NODE_HEARTBEAT_TIMEOUT_MS;
+  for (const n of online) {
+    const t = n.last_heartbeat ? Date.parse(n.last_heartbeat) : NaN;
+    if (!Number.isFinite(t) || t < cutoff) {
+      await dbRun("UPDATE nodes SET status='offline' WHERE id=?", [n.id]);
+    }
+  }
+}catch(e){console.error('[nodes] stale check',e.message);}},30000).unref?.();
 
 // ================================================
 // AEGISPANEL API v1 (public, token-authenticated)
@@ -13558,7 +13886,7 @@ app.get('/api/v1', requireAdmin, (req, res) => {
 // v1 SERVERS
 // ------------------------------------------------
 
-const V1_SERVER_COLUMNS = 'id,name,description,owner_id,ram,cpu,disk,port,status,server_ip,ip_alias,port_alias,additional_ports,version,server_type,node_id,allocation_limit,created_at';
+const V1_SERVER_COLUMNS = 'id,name,description,owner_id,ram,cpu,disk,port,status,server_ip,ip_alias,port_alias,additional_ports,version,server_type,node_id,allocation_limit,created_at,expires_at,expiry_suspended,user_renewed_at';
 
 const serializeV1Server = (s) => {
     let additionalPorts = [];
@@ -13583,7 +13911,13 @@ const serializeV1Server = (s) => {
         version: s.version,
         server_type: s.server_type,
         node_id: s.node_id,
-        created_at: s.created_at
+        created_at: s.created_at,
+        lease: {
+            expires_at: s.expires_at || null,
+            suspended: Number(s.expiry_suspended) === 1,
+            expired: isServerExpired(s),
+            user_renewed_at: s.user_renewed_at || null
+        }
     };
 };
 
@@ -13680,7 +14014,162 @@ app.post('/api/v1/servers/:id/power', requireAdmin, async (req, res) => {
         res.status(started ? 200 : 500).json({ success: !!started, action, message: started ? 'Server restarted' : 'Failed to start server after stopping' });
     } catch (err) {
         console.error('[api/v1] power error:', err);
-        res.status(500).json({ error: err.message || 'Failed to change power state' });
+        res.status(err.status || 500).json({ error: err.message || 'Failed to change power state' });
+    }
+});
+
+// Renew a server's lease (admin-scoped). Body: { days: 1..36500 } to extend,
+// or { lifetime: true } to clear the expiry entirely. Same rules as the admin
+// panel: extending a lifetime server is rejected; renewals revive a suspended
+// server (expiry cleared, status suspended -> stopped); expiry-based suspension
+// is released for the renewed server. Lifetime clears never touch the owner's
+// one-time self-renewal state.
+app.post('/api/v1/servers/:id/renew', requireAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid server id' });
+        }
+
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [id]);
+        if (!server) return res.status(404).json({ error: 'Server not found' });
+
+        const body = req.body || {};
+
+        if (body.lifetime === true || body.lifetime === 'true') {
+            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [id]);
+            await createNotification(server.owner_id, 'Server Renewed',
+                `Your server "${server.name}" is now a lifetime server and will never expire.`,
+                'success', { icon: 'infinity', type: 'server', server_id: id, action_url: `/servers/${id}/dashboard`, action_text: 'Open Server' });
+            return res.json({ success: true, lifetime: true, message: 'Expiry cleared — the server is now lifetime.' });
+        }
+
+        const days = parseInt(body.days, 10);
+        if (!days || days < 1 || days > 36500) {
+            return res.status(400).json({ error: 'Provide days between 1 and 36500, or lifetime=true.' });
+        }
+        if (!server.expires_at) {
+            return res.status(400).json({ error: 'This server is lifetime and has no expiry to extend. Set an expiry date first (PUT /api/v1/servers/:id/expiry), or use lifetime=true.' });
+        }
+        const base = Math.max(Date.now(), Date.parse(server.expires_at) || 0);
+        const newExpiry = new Date(base + days * 86400000).toISOString();
+        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, id]);
+        await createNotification(server.owner_id, 'Server Renewed',
+            `Your server "${server.name}" was renewed until ${new Date(newExpiry).toLocaleString()}.`,
+            'success', { icon: 'clock', type: 'server', server_id: id, action_url: `/servers/${id}/dashboard`, action_text: 'Open Server' });
+        res.json({ success: true, expires_at: newExpiry, message: `Extended by ${days} day(s) — now expires ${new Date(newExpiry).toLocaleString()}.` });
+    } catch (err) {
+        console.error('[api/v1] renew error:', err);
+        res.status(500).json({ error: 'Failed to renew server' });
+    }
+});
+
+// Set (or clear) a server's expiry date explicitly. Body: { expires_at: <ISO-8601 string> } or
+// { expires_at: null } (or "") for lifetime. Setting a past date suspends the server
+// immediately (same force-stop path as the watchdog). Setting a future date on a suspended
+// server revives it. Admin-scoped.
+app.put('/api/v1/servers/:id/expiry', requireAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid server id' });
+        }
+
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [id]);
+        if (!server) return res.status(404).json({ error: 'Server not found' });
+
+        if (!req.body || !Object.prototype.hasOwnProperty.call(req.body, 'expires_at')) {
+            return res.status(400).json({ error: 'Provide expires_at (ISO-8601 string) or expires_at: null for lifetime.' });
+        }
+
+        const raw = req.body.expires_at;
+
+        // Clear → lifetime
+        if (raw === null || String(raw).trim() === '') {
+            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [id]);
+            await createNotification(server.owner_id, 'Server Renewed',
+                `Your server "${server.name}" is now a lifetime server and will never expire.`,
+                'success', { icon: 'infinity', type: 'server', server_id: id, action_url: `/servers/${id}/dashboard`, action_text: 'Open Server' });
+            return res.json({ success: true, lifetime: true, message: 'Expiry cleared — the server is now lifetime.' });
+        }
+
+        const parsed = Date.parse(String(raw).trim());
+        if (!Number.isFinite(parsed)) {
+            return res.status(400).json({ error: 'expires_at must be a valid ISO-8601 date (e.g. 2027-01-31T00:00:00.000Z) or null.' });
+        }
+        const newExpiry = new Date(parsed).toISOString();
+        const inPast = parsed <= Date.now();
+
+        if (inPast) {
+            // Set the date first, then suspend so flags/status/notifications/force-stop are consistent.
+            await dbRun("UPDATE servers SET expires_at = ? WHERE id = ?", [newExpiry, id]);
+            if (Number(server.expiry_suspended) !== 1) {
+                await suspendExpiredServer({ ...server, expires_at: newExpiry });
+            }
+            return res.json({ success: true, expires_at: newExpiry, suspended: true, message: 'Expiry set in the past — the server has been suspended.' });
+        }
+
+        // Future date: set expiry; a suspended server is revived (future lease = renewal).
+        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, id]);
+        if (Number(server.expiry_suspended) === 1) {
+            await createNotification(server.owner_id, 'Server Renewed',
+                `Your server "${server.name}" was renewed until ${new Date(newExpiry).toLocaleString()}.`,
+                'success', { icon: 'clock', type: 'server', server_id: id, action_url: `/servers/${id}/dashboard`, action_text: 'Open Server' });
+        }
+        res.json({ success: true, expires_at: newExpiry, suspended: false, message: `Expiry set to ${new Date(newExpiry).toLocaleString()}.` });
+    } catch (err) {
+        console.error('[api/v1] set expiry error:', err);
+        res.status(500).json({ error: 'Failed to set expiry' });
+    }
+});
+
+// Renewal settings: read the panel-wide renewal policy.
+app.get('/api/v1/settings/renewal', requireAdmin, (req, res) => {
+    res.json({
+        userRenewalEnabled: globalSettings.userRenewalEnabled === true,
+        userRenewalDays: parseInt(globalSettings.userRenewalDays, 10) || 30,
+        defaultLeaseDays: parseInt(globalSettings.defaultLeaseDays, 10) || 0
+    });
+});
+
+// Renewal settings: partial update. Accepts any of { userRenewalEnabled, userRenewalDays, defaultLeaseDays }.
+// Validation mirrors the admin panel route; changes persist to panel_settings immediately.
+app.patch('/api/v1/settings/renewal', requireAdmin, async (req, res) => {
+    try {
+        const body = req.body || {};
+
+        if (body.userRenewalEnabled !== undefined) {
+            globalSettings.userRenewalEnabled = body.userRenewalEnabled === true || body.userRenewalEnabled === 'true';
+        }
+        if (body.userRenewalDays !== undefined) {
+            const days = parseInt(body.userRenewalDays, 10);
+            if (isNaN(days) || days < 1 || days > 3650) {
+                return res.status(400).json({ error: 'userRenewalDays must be an integer between 1 and 3650' });
+            }
+            globalSettings.userRenewalDays = days;
+        }
+        if (body.defaultLeaseDays !== undefined) {
+            const lease = parseInt(body.defaultLeaseDays, 10);
+            if (isNaN(lease) || lease < 0 || lease > 36500) {
+                return res.status(400).json({ error: 'defaultLeaseDays must be an integer between 0 and 36500 (0 = lifetime)' });
+            }
+            globalSettings.defaultLeaseDays = lease;
+        }
+
+        await saveGlobalSettings();
+
+        res.json({
+            success: true,
+            message: 'Renewal settings updated',
+            settings: {
+                userRenewalEnabled: globalSettings.userRenewalEnabled === true,
+                userRenewalDays: parseInt(globalSettings.userRenewalDays, 10) || 30,
+                defaultLeaseDays: parseInt(globalSettings.defaultLeaseDays, 10) || 0
+            }
+        });
+    } catch (err) {
+        console.error('[api/v1] renewal settings error:', err);
+        res.status(500).json({ error: 'Failed to update renewal settings' });
     }
 });
 
@@ -13954,6 +14443,7 @@ server.listen(port, async () => {
             // even with many servers, instead of N x (up to 3s node timeout).
             await runWithConcurrency(servers, 8, async (server) => {
                 const serverId = server.id;
+                if (isServerExpired(server)) return; // suspended — watchdog owns this state
                 
                 // Use getServerStatus which properly checks if node is online
                 const { status: actualStatus } = await getServerStatus(serverId);
@@ -14005,6 +14495,66 @@ server.listen(port, async () => {
         }
     }, 30000); // Check every 30 seconds
 });
+// Suspend an expired server: lock it (flag + status), best-effort force-stop on
+// its node, and notify the owner and active admins. Shared by the watchdog and
+// the v1 expiry endpoint so both paths behave identically.
+async function suspendExpiredServer(server) {
+    if (!server || !server.id) return false;
+    // Atomic claim: only the caller that flips the flag proceeds to force-stop
+    // and notify — the watchdog and the v1 expiry endpoint can't double-fire.
+    const claimed = await dbRun("UPDATE servers SET expiry_suspended = 1, status = 'suspended' WHERE id = ? AND expiry_suspended = 0", [server.id]);
+    if (!claimed || claimed.changes === 0) return false;
+    console.log(`[expiry] Server ${server.id} ("${server.name}") expired — suspended`);
+
+    if (server.node_id) {
+        try {
+            await queueNodeAction(server.node_id, server.id, 'stop', { force: true });
+        } catch (stopErr) {
+            console.error(`[expiry] Failed to force-stop server ${server.id} on node ${server.node_id}:`, stopErr.message);
+        }
+    }
+
+    await createNotification(server.owner_id, 'Server Expired',
+        `Your server "${server.name}" reached its expiry date and was suspended. Contact an administrator to renew it.`,
+        'error', { icon: 'hourglass-end', type: 'server', server_id: server.id });
+
+    try {
+        const admins = await dbAll("SELECT id FROM users WHERE role = 'admin' AND status = 'active'");
+        for (const admin of admins) {
+            if (admin.id === server.owner_id) continue;
+            await createNotification(admin.id, 'Server Expired',
+                `Server "${server.name}" (#${server.id}) expired and was suspended automatically.`,
+                'warning', { icon: 'hourglass-end', type: 'server', server_id: server.id, action_url: `/admin/servers/${server.id}/edit`, action_text: 'Manage' });
+        }
+    } catch (notifyErr) {
+        console.error('[expiry] admin notify error:', notifyErr.message);
+    }
+    return true;
+}
+
+// ================================================
+// SERVER EXPIRY WATCHDOG
+// Every 30s: find servers whose lease has run out and suspend them
+// (best-effort force-stop on the node + lock via expiry_suspended).
+// Non-admin access is blocked by the expiry lockout middleware.
+// ================================================
+setInterval(async () => {
+    try {
+        const candidates = await dbAll(
+            `SELECT id, owner_id, name, node_id, expires_at FROM servers
+             WHERE expires_at IS NOT NULL AND expiry_suspended = 0`,
+            []
+        );
+        for (const server of candidates) {
+            if (!server.expires_at) continue;
+            if (Date.parse(server.expires_at) > Date.now()) continue;
+            await suspendExpiredServer(server);
+        }
+    } catch (err) {
+        console.error('[expiry] watchdog error:', err.message);
+    }
+}, 30000);
+
 // Graceful shutdown
 process.on('SIGINT', () => {
     console.log('Shutting down panel...');

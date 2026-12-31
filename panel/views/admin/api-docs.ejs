@@ -1,0 +1,722 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+/* ================================================
+   API Docs — admin page (self-contained reference)
+   ================================================ */
+.docs-page { padding: 22px 24px 34px; max-width: 1420px; margin: 0 auto; }
+
+/* ---------- Header ---------- */
+.docs-header { display:flex; align-items:center; justify-content:space-between; gap:18px; margin-bottom:20px; flex-wrap:wrap; }
+.docs-header-left { display:flex; align-items:center; gap:16px; }
+.docs-title-tile { flex:none; width:54px; height:54px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:22px; color:#0b0f14; background:linear-gradient(135deg,var(--primary),var(--primary-hover)); box-shadow:0 6px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35); }
+.docs-title { margin:0 0 5px 0; font-size:24px; font-weight:800; color:var(--text-white); letter-spacing:.01em; line-height:1.15; }
+.docs-subtitle { margin:0; color:var(--text-muted); font-size:13px; line-height:1.55; max-width:640px; }
+.docs-subtitle a { color:var(--primary); text-decoration:none; font-weight:600; }
+.docs-subtitle a:hover { text-decoration:underline; }
+.header-pill { display:inline-flex; align-items:center; gap:8px; font-size:11px; font-weight:700; color:var(--text-secondary); background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:20px; padding:7px 14px; white-space:nowrap; text-decoration:none; }
+.header-pill i { color:var(--primary); }
+.header-pill:hover { border-color:var(--border-hover); }
+
+/* ---------- Layout ---------- */
+.docs-layout { display:grid; grid-template-columns: 240px 1fr; gap:20px; align-items:start; }
+@media (max-width: 1120px) { .docs-layout { grid-template-columns: 1fr; } }
+
+/* ---------- Sticky side nav ---------- */
+.docs-nav { position:sticky; top:18px; display:flex; flex-direction:column; gap:4px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:14px; max-height:calc(100vh - 36px); overflow:auto; }
+@media (max-width: 1120px) { .docs-nav { position:static; max-height:none; } }
+.docs-nav-title { font-size:10px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:.12em; padding:4px 8px 8px; display:flex; align-items:center; gap:8px; }
+.docs-nav a { display:flex; align-items:center; gap:9px; padding:8px 9px; border-radius:8px; color:var(--text-secondary); font-size:12px; font-weight:600; text-decoration:none; border:1px solid transparent; }
+.docs-nav a i { width:16px; text-align:center; color:var(--text-muted); font-size:11px; }
+.docs-nav a:hover { color:var(--text-white); background:rgba(255,255,255,.04); }
+.docs-nav a.active { color:var(--text-white); background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.09); }
+.docs-nav a.active i { color:var(--primary); }
+
+/* ---------- Filter ---------- */
+.filter-row { display:flex; align-items:center; gap:8px; margin:0 0 16px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:var(--radius-sm); padding:0 12px; }
+.filter-row i { color:var(--text-muted); font-size:12px; }
+.filter-row input { flex:1; border:none; background:transparent; color:var(--text-white); font-size:12.5px; padding:11px 0; outline:none; }
+.filter-row input::placeholder { color:var(--text-muted); }
+.no-match { display:none; text-align:center; color:var(--text-muted); font-size:12px; padding:22px; border:1px dashed rgba(255,255,255,.1); border-radius:var(--radius-sm); margin-bottom:16px; }
+
+/* ---------- Sections ---------- */
+.docs-section { scroll-margin-top:18px; margin-bottom:26px; }
+.docs-section:last-child { margin-bottom:0; }
+.section-head { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.section-icon { flex:none; width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:14px; background:rgba(255,255,255,.05); color:var(--primary); border:1px solid rgba(255,255,255,.07); }
+.docs-section h2 { margin:0; font-size:16px; font-weight:800; color:var(--text-white); letter-spacing:.01em; }
+.docs-section h2 .sec-anchor { color:var(--text-muted); font-size:12px; text-decoration:none; margin-left:8px; opacity:0; transition:opacity .15s ease; }
+.docs-section:hover h2 .sec-anchor { opacity:1; }
+.section-note { color:var(--text-muted); font-size:12px; line-height:1.6; margin:0 0 12px; }
+.section-note strong { color:var(--text-secondary); }
+.section-note a { color:var(--primary); text-decoration:none; font-weight:600; }
+
+/* ---------- Endpoint blocks ---------- */
+.endpoint-block { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:15px 17px; margin-bottom:12px; }
+.endpoint-block:last-child { margin-bottom:0; }
+.endpoint-head { display:flex; align-items:center; gap:11px; flex-wrap:wrap; }
+.method { flex:none; width:60px; text-align:center; font-family:'JetBrains Mono',monospace; font-size:9.5px; font-weight:800; letter-spacing:.05em; border-radius:6px; padding:5px 0; border:1px solid transparent; }
+.m-get { background:rgba(80,160,255,.13); color:#7ec2ff; border-color:rgba(80,160,255,.25); }
+.m-post { background:rgba(64,192,128,.13); color:#5fe3a1; border-color:rgba(64,192,128,.25); }
+.m-put { background:rgba(255,200,80,.12); color:#ffd166; border-color:rgba(255,200,80,.25); }
+.m-patch { background:rgba(255,200,80,.12); color:#ffd166; border-color:rgba(255,200,80,.25); }
+.m-delete { background:rgba(255,80,80,.12); color:#ff8b8b; border-color:rgba(255,80,80,.25); }
+.endpoint-path { font-family:'JetBrains Mono',monospace; font-size:12px; color:#dfeeff; word-break:break-all; }
+.endpoint-auth { margin-left:auto; font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:var(--text-muted); background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:12px; padding:3px 9px; white-space:nowrap; }
+.endpoint-auth.session { color:#ffd166; border-color:rgba(255,200,80,.3); background:rgba(255,200,80,.08); }
+.endpoint-desc { color:var(--text-secondary); font-size:12px; line-height:1.6; margin:10px 0 0; }
+.endpoint-desc code { font-family:'JetBrains Mono',monospace; font-size:10.5px; background:rgba(255,255,255,.06); padding:1px 5px; border-radius:4px; }
+.endpoint-desc strong { color:var(--text-white); }
+.endpoint-meta { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; font-size:10.5px; color:var(--text-muted); }
+.endpoint-meta div strong { display:block; color:var(--text-secondary); font-size:9px; text-transform:uppercase; letter-spacing:.09em; margin-bottom:3px; }
+
+/* ---------- Code blocks ---------- */
+.code-block { position:relative; border:1px solid var(--border); border-radius:var(--radius-sm); background:rgba(0,0,0,.42); margin-top:12px; overflow:hidden; }
+.code-bar { display:flex; align-items:center; justify-content:space-between; padding:7px 10px 7px 14px; background:rgba(255,255,255,.03); border-bottom:1px solid rgba(255,255,255,.05); }
+.code-lang { font-family:'JetBrains Mono',monospace; font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--text-muted); display:flex; align-items:center; gap:8px; }
+.code-lang::before { content:''; width:8px; height:8px; border-radius:50%; background:#3ddc97; box-shadow:0 0 6px rgba(61,220,151,.6); }
+.code-lang.response::before { background:#7ec2ff; box-shadow:0 0 6px rgba(126,194,255,.6); }
+.copy-btn { border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.04); color:var(--text-secondary); border-radius:6px; width:28px; height:26px; cursor:pointer; font-size:11px; transition:all .15s ease; display:inline-flex; align-items:center; justify-content:center; }
+.copy-btn:hover { color:var(--text-white); border-color:var(--border-hover); background:rgba(255,255,255,.09); }
+.code-block pre { margin:0; padding:13px 14px; overflow-x:auto; font-family:'JetBrains Mono',monospace; font-size:11px; line-height:1.65; color:#b8d9ff; white-space:pre; }
+.code-block pre .tok-key { color:#8fd3ff; }
+.kbd { font-family:'JetBrains Mono',monospace; background:rgba(255,255,255,.06); padding:1px 6px; border-radius:4px; font-size:10.5px; color:var(--text-secondary); }
+
+:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-page * { animation:none !important; transition:none !important; }
+}
+@media (max-width: 720px) {
+  .docs-page { padding:16px 14px 24px; }
+  .endpoint-auth { margin-left:0; }
+}
+</style>
+
+<div class="docs-page">
+
+  <!-- ============ Header ============ -->
+  <div class="docs-header">
+    <div class="docs-header-left">
+      <div class="docs-title-tile"><i class="fas fa-book-open-reader"></i></div>
+      <div>
+        <h1 class="docs-title">API Documentation</h1>
+        <p class="docs-subtitle">Complete HTTP reference for self-hosters and automation — every endpoint the panel exposes to <code class="kbd">aep_</code> Bearer tokens, with examples. Machine-readable copy lives in the repo at <code class="kbd">API.md</code>.</p>
+      </div>
+    </div>
+    <a class="header-pill" href="/admin/api"><i class="fas fa-key"></i> Manage tokens → <i class="fas fa-arrow-right" style="font-size:9px"></i></a>
+  </div>
+
+  <div class="docs-layout">
+
+    <!-- ============ LEFT: section nav ============ -->
+    <nav class="docs-nav" aria-label="On this page">
+      <div class="docs-nav-title"><i class="fas fa-list"></i> On this page</div>
+      <a href="#overview" data-nav="overview"><i class="fas fa-compass"></i> Overview</a>
+      <a href="#authentication" data-nav="authentication"><i class="fas fa-lock"></i> Authentication</a>
+      <a href="#identity" data-nav="identity"><i class="fas fa-id-badge"></i> Identity check</a>
+      <a href="#servers" data-nav="servers"><i class="fas fa-server"></i> Servers</a>
+      <a href="#leases" data-nav="leases"><i class="fas fa-hourglass-half"></i> Leases &amp; renewal</a>
+      <a href="#nodes" data-nav="nodes"><i class="fas fa-network-wired"></i> Nodes (Wings)</a>
+      <a href="#users" data-nav="users"><i class="fas fa-users"></i> Users</a>
+      <a href="#renewal-settings" data-nav="renewal-settings"><i class="fas fa-sliders"></i> Renewal settings</a>
+      <a href="#console-logs" data-nav="console-logs"><i class="fas fa-terminal"></i> Console logs</a>
+      <a href="#token-management" data-nav="token-management"><i class="fas fa-key"></i> Token management</a>
+      <a href="#errors" data-nav="errors"><i class="fas fa-triangle-exclamation"></i> Errors &amp; status codes</a>
+      <a href="#security" data-nav="security"><i class="fas fa-shield-halved"></i> Security notes</a>
+    </nav>
+
+    <!-- ============ RIGHT: content ============ -->
+    <div class="docs-content">
+
+      <div class="filter-row">
+        <i class="fas fa-magnifying-glass"></i>
+        <input type="text" id="docsFilter" placeholder="Filter documentation… e.g. renew, expiry, power, users" aria-label="Filter documentation" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="no-match" id="docsNoMatch">Nothing matches that filter.</div>
+
+      <!-- ============ Overview ============ -->
+      <section class="docs-section" id="overview">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-compass"></i></div>
+          <h2>Overview<a class="sec-anchor" href="#overview">#</a></h2>
+        </div>
+        <div class="endpoint-block">
+          <p class="endpoint-desc" style="margin-top:0">AegisPanel ships a token-authenticated HTTP API for automation and integrations. Public, versioned endpoints live under <code>/api/v1/*</code> and are scoped to admins (tokens are created by an admin and carry the admin's privileges). The web UI's internal <code>/api/*</code> routes also accept tokens, but routes outside <code>/api/*</code> — the browser UI, form posts, websockets — never do.</p>
+          <div class="endpoint-meta">
+            <div><strong>Base URL</strong><code class="kbd">http://&lt;panel-host&gt;:3000</code></div>
+            <div><strong>Versioning</strong><code class="kbd">/api/v1</code></div>
+            <div><strong>Auth</strong><code class="kbd">Authorization: Bearer aep_…</code></div>
+            <div><strong>Format</strong>All requests/responses are JSON</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Authentication ============ -->
+      <section class="docs-section" id="authentication">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-lock"></i></div>
+          <h2>Authentication<a class="sec-anchor" href="#authentication">#</a></h2>
+        </div>
+        <p class="section-note">API tokens are <strong>admin-scoped</strong>, long-lived Bearer credentials with the same privileges as the creating admin's browser session. Only a <strong>SHA-256 hash</strong> is stored; the plaintext is shown <strong>once</strong> at creation.</p>
+
+        <div class="endpoint-block">
+          <p class="endpoint-desc" style="margin-top:0">Send the token on every request. Tokens work on <code>/api/*</code> only — never on web UI routes. Token management routes reject tokens, so a leaked token cannot mint itself replacements.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-auth-quickstart" aria-label="Copy authentication quickstart"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-auth-quickstart">export AEP_TOKEN=aep_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1</pre>
+          </div>
+          <p class="endpoint-desc">Notes: token usage (<code>last_used_at</code>) is recorded on every authenticated call · tasks acting as the token creator stop working when that admin is suspended or deleted · tokens are revocable at any time from <a href="/admin/api" style="color:var(--primary)">API &amp; Tokens</a>.</p>
+        </div>
+      </section>
+
+      <!-- ============ Identity ============ -->
+      <section class="docs-section" id="identity">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-id-badge"></i></div>
+          <h2>Identity check<a class="sec-anchor" href="#identity">#</a></h2>
+        </div>
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Cheapest credential check — returns the token identity and API version.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-identity-curl" aria-label="Copy identity example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-identity-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">response 200</span></div>
+            <pre>{
+  "api": "AegisPanel API",
+  "version": "v1",
+  "authenticated_as": "admin",
+  "token": { "id": 1, "name": "ci-deploy-bot", "prefix": "aep_1a2b3c4d" }
+}</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Servers ============ -->
+      <section class="docs-section" id="servers">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-server"></i></div>
+          <h2>Servers<a class="sec-anchor" href="#servers">#</a></h2>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1/servers</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">List all servers, including node name and the <code>lease</code> object (see <a href="#leases" style="color:var(--primary)">Leases &amp; renewal</a>).</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-servers-list-curl" aria-label="Copy list servers example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-servers-list-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1/servers</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">response 200</span></div>
+            <pre>{
+  "servers": [
+    {
+      "id": 2,
+      "name": "Survival SMP",
+      "owner_id": 1,
+      "limits": { "ram_mb": 4096, "cpu": 2, "disk_mb": 10240 },
+      "port": 25565,
+      "status": "running",
+      "server_type": "paper",
+      "node_id": 1,
+      "node_name": "Node 1",
+      "created_at": "2026-12-31 06:00:00",
+      "lease": { "expires_at": "2027-01-30T00:00:00.000Z",
+                 "suspended": false, "expired": false,
+                 "user_renewed_at": null }
+    }
+  ]
+}</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1/servers/:id</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Server details (same shape as list entries). <code>404</code> when the id does not exist.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-servers-get-curl" aria-label="Copy server details example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-servers-get-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1/servers/2</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-post">POST</span><code class="endpoint-path">/api/v1/servers/:id/power</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Power a server. <code>action</code> must be one of <code>start</code> | <code>stop</code> | <code>restart</code> | <code>kill</code>.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-servers-power-curl" aria-label="Copy power example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-servers-power-curl">curl -X POST "http://localhost:3000/api/v1/servers/2/power" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"action":"restart"}'</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">response 200</span></div>
+            <pre>{ "success": true, "action": "restart", "message": "Server restarted" }</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Leases & renewal ============ -->
+      <section class="docs-section" id="leases">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-hourglass-half"></i></div>
+          <h2>Leases &amp; renewal<a class="sec-anchor" href="#leases">#</a></h2>
+        </div>
+        <p class="section-note">Every server carries a <strong>lease</strong>. <code>null</code> expiry = lifetime server. When a lease lapses the server is <strong>locked out</strong> (console, files, power — everything for non-admins) and <strong>force-stopped</strong>. Owners may self-renew once if enabled (see <a href="#renewal-settings" style="color:var(--primary)">Renewal settings</a>); admins renew unrestricted. <code>expiry_suspended</code> is the panel's canonical "suspended for expiry" flag — clearing it (via renew, or by setting a future/null expiry) revives a suspended server to <code>stopped</code>.</p>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-post">POST</span><code class="endpoint-path">/api/v1/servers/:id/renew</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Extend the lease by <code>days</code> (1–36500) from <code>max(now, current expiry)</code>, or make the server lifetime with <code>{"lifetime":true}</code>. A lifetime server cannot be extended (<code>400</code>); clearing the flag revives an expiry-suspended server.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-renew-curl" aria-label="Copy renew example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-renew-curl">curl -X POST "http://localhost:3000/api/v1/servers/2/renew" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"days":30}'</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-renew-lifetime-curl" aria-label="Copy lifetime renew example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-renew-lifetime-curl">curl -X POST "http://localhost:3000/api/v1/servers/2/renew" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"lifetime":true}'</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">response 200</span></div>
+            <pre>{ "success": true, "expires_at": "2027-02-28T00:00:00.000Z",
+  "message": "Extended by 30 day(s) — now expires 2/28/2027, 12:00:00 AM." }</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-put">PUT</span><code class="endpoint-path">/api/v1/servers/:id/expiry</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Set (or clear) the expiry explicitly. <code>expires_at</code> is an ISO-8601 string, or <code>null</code>/<code>""</code> for lifetime. Setting a <strong>past</strong> date suspends the server <strong>immediately</strong> (same force-stop &amp; lockout path as the watchdog); a <strong>future</strong> date revives a suspended server; <code>400</code> if the field is missing or invalid.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-expiry-set-curl" aria-label="Copy set expiry example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-expiry-set-curl">curl -X PUT "http://localhost:3000/api/v1/servers/2/expiry" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"expires_at":"2027-03-01T00:00:00.000Z"}'
+
+# Clear the expiry — lifetime server
+curl -X PUT "http://localhost:3000/api/v1/servers/2/expiry" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"expires_at":null}'</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">response 200 (past date)</span></div>
+            <pre>{ "success": true, "expires_at": "2026-12-01T00:00:00.000Z",
+  "suspended": true,
+  "message": "Expiry set in the past — the server has been suspended." }</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <p class="endpoint-desc" style="margin-top:0"><strong>The <code>lease</code> object</strong> (returned on every server payload):</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">lease</span></div>
+            <pre>{
+  "expires_at": "2027-01-30T00:00:00.000Z",  // null = lifetime server
+  "suspended": false,        // auto-suspended for an expired lease
+  "expired": false,          // lease date passed (watchdog may not have ticked yet)
+  "user_renewed_at": null    // set when the owner used their one-time self-renewal
+}</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Nodes ============ -->
+      <section class="docs-section" id="nodes">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-network-wired"></i></div>
+          <h2>Nodes (Wings)<a class="sec-anchor" href="#nodes">#</a></h2>
+        </div>
+        <p class="section-note">Node <code>token</code> / <code>token_hash</code> values are <strong>never</strong> returned by any endpoint. Node <code>status</code> is derived from the last heartbeat: stale (&gt; 90s) ⇒ <code>offline</code>.</p>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1/nodes</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">List nodes with live status and server counts.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-nodes-list-curl" aria-label="Copy list nodes example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-nodes-list-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1/nodes</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1/nodes/:id</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Node details including port allocations and servers.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-nodes-get-curl" aria-label="Copy node details example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-nodes-get-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1/nodes/1</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-post">POST</span><code class="endpoint-path">/api/nodes</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Create a node (admin route, token-compatible). The plaintext Wings token is returned <strong>once</strong> in the response — store it immediately in the node's <code>daemon/config.json</code>.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-nodes-create-curl" aria-label="Copy create node example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-nodes-create-curl">curl -X POST "http://localhost:3000/api/nodes" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"name":"Node 2","ipAddress":"203.0.113.20","daemonPort":8787,
+          "ramMb":16384,"diskMb":204800,"cpuCores":8,
+          "portRanges":[{"start":25565,"end":25665}]}'</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-patch">PATCH</span><code class="endpoint-path">/api/nodes/:id</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Update a node — name, limits, port ranges, allocations.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-nodes-patch-curl" aria-label="Copy update node example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-nodes-patch-curl">curl -X PATCH "http://localhost:3000/api/nodes/2" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"ramMb":32768}'</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Users ============ -->
+      <section class="docs-section" id="users">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-users"></i></div>
+          <h2>Users<a class="sec-anchor" href="#users">#</a></h2>
+        </div>
+        <p class="section-note">Password hashes are never returned.</p>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1/users</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">List users.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-users-list-curl" aria-label="Copy list users example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-users-list-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1/users</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1/users/:id</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">User details.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-users-get-curl" aria-label="Copy user details example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-users-get-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1/users/7</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-post">POST</span><code class="endpoint-path">/api/v1/users</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Create a user (bcrypt-hashed password). <code>username</code> 3–40 chars, <code>A–Z a–z 0–9 _ . -</code> · <code>password</code> ≥ 8 chars · <code>role</code> <code>user</code> (default) | <code>admin</code> · <code>status</code> <code>active</code> (default) | <code>suspended</code>.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-users-create-curl" aria-label="Copy create user example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-users-create-curl">curl -X POST "http://localhost:3000/api/v1/users" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"username":"alice","email":"alice@example.com","password":"s3cure-passw0rd","role":"user"}'</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-patch">PATCH</span><code class="endpoint-path">/api/v1/users/:id</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Update role and/or status. At least one of <code>role</code> / <code>status</code> is required. Demoting the <strong>last active admin</strong> is rejected with <code>400</code>.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-users-patch-curl" aria-label="Copy update user example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-users-patch-curl">curl -X PATCH "http://localhost:3000/api/v1/users/7" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"role":"admin"}'</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Renewal settings ============ -->
+      <section class="docs-section" id="renewal-settings">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-sliders"></i></div>
+          <h2>Renewal settings<a class="sec-anchor" href="#renewal-settings">#</a></h2>
+        </div>
+        <p class="section-note">The panel-wide lease policy: whether owners may self-renew (and once), how long a user's one-time renewal extends the lease, and the default lease for newly created servers. <code>0</code> days = lifetime.</p>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/v1/settings/renewal</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Read the current renewal policy.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-renewal-get-curl" aria-label="Copy renewal settings example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-renewal-get-curl">curl -H "Authorization: Bearer $AEP_TOKEN" http://localhost:3000/api/v1/settings/renewal</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">response 200</span></div>
+            <pre>{ "userRenewalEnabled": true, "userRenewalDays": 30, "defaultLeaseDays": 0 }</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-patch">PATCH</span><code class="endpoint-path">/api/v1/settings/renewal</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Partial update — omitted fields keep their current values. Changes persist immediately to the panel settings store.</p>
+          <div class="endpoint-meta">
+            <div><strong>Validation</strong><code class="kbd">userRenewalDays</code> int 1–3650 · <code class="kbd">defaultLeaseDays</code> int 0–36500 · <code class="kbd">userRenewalEnabled</code> bool</div>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-renewal-patch-curl" aria-label="Copy renewal settings update example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-renewal-patch-curl">curl -X PATCH "http://localhost:3000/api/v1/settings/renewal" \
+     -H "Authorization: Bearer $AEP_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"userRenewalDays":14}'</pre>
+          </div>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">response 200</span></div>
+            <pre>{ "success": true, "message": "Renewal settings updated",
+  "settings": { "userRenewalEnabled": true,
+                "userRenewalDays": 14,
+                "defaultLeaseDays": 0 } }</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Console logs ============ -->
+      <section class="docs-section" id="console-logs">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-terminal"></i></div>
+          <h2>Console logs<a class="sec-anchor" href="#console-logs">#</a></h2>
+        </div>
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/servers/:id/console-logs</code>
+            <span class="endpoint-auth">Bearer token</span>
+          </div>
+          <p class="endpoint-desc">Fetch console history for a server (internal UI endpoint, also token-compatible). Query: <code>lines</code> (default 50). Requires the <code>console</code> permission — owners and admins pass automatically. Routes outside <code>/api/*</code> are never reachable with tokens.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-console-curl" aria-label="Copy console logs example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-console-curl">curl -H "Authorization: Bearer $AEP_TOKEN" \
+     "http://localhost:3000/api/servers/2/console-logs?lines=100"</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Token management ============ -->
+      <section class="docs-section" id="token-management">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-key"></i></div>
+          <h2>Token management <span style="opacity:.6;font-size:11px">(browser session only)</span><a class="sec-anchor" href="#token-management">#</a></h2>
+        </div>
+        <p class="section-note">These routes <strong>reject API tokens</strong> by design — you cannot mint or revoke tokens with a token. Log in to the panel first; both <code>curl -c/-b</code> session cookies and the UI at <a href="/admin/api" style="color:var(--primary)">API &amp; Tokens</a> work.</p>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-post">POST</span><code class="endpoint-path">/api/admin/api-tokens</code>
+            <span class="endpoint-auth session">Session only</span>
+          </div>
+          <p class="endpoint-desc">Create a token. <code>{"name":"my-bot"}</code>. Plaintext shown once; only the hash is stored.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-tokens-create-curl" aria-label="Copy create token example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-tokens-create-curl">curl -b cookies.txt -X POST "http://localhost:3000/api/admin/api-tokens" \
+     -H "Content-Type: application/json" \
+     -d '{"name":"ci-deploy-bot"}'</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-get">GET</span><code class="endpoint-path">/api/admin/api-tokens</code>
+            <span class="endpoint-auth session">Session only</span>
+          </div>
+          <p class="endpoint-desc">List tokens — never exposes hashes or plaintext.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-tokens-list-curl" aria-label="Copy list tokens example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-tokens-list-curl">curl -b cookies.txt http://localhost:3000/api/admin/api-tokens</pre>
+          </div>
+        </div>
+
+        <div class="endpoint-block">
+          <div class="endpoint-head">
+            <span class="method m-delete">DELETE</span><code class="endpoint-path">/api/admin/api-tokens/:id</code>
+            <span class="endpoint-auth session">Session only</span>
+          </div>
+          <p class="endpoint-desc">Revoke a token — immediate; the row is kept for audit.</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="doc-tokens-revoke-curl" aria-label="Copy revoke token example"><i class="fas fa-copy"></i></button></div>
+            <pre id="doc-tokens-revoke-curl">curl -b cookies.txt -X DELETE http://localhost:3000/api/admin/api-tokens/1</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Errors ============ -->
+      <section class="docs-section" id="errors">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-triangle-exclamation"></i></div>
+          <h2>Errors &amp; status codes<a class="sec-anchor" href="#errors">#</a></h2>
+        </div>
+        <div class="endpoint-block">
+          <p class="endpoint-desc" style="margin-top:0">Errors are JSON with a message:</p>
+          <div class="code-block">
+            <div class="code-bar"><span class="code-lang response">error</span></div>
+            <pre>{ "error": "Server not found" }</pre>
+          </div>
+          <div class="endpoint-meta" style="margin-top:14px">
+            <div><strong>400</strong>Invalid input (bad JSON, validation failure, closed lease)</div>
+            <div><strong>401</strong>Missing, invalid or revoked token</div>
+            <div><strong>403</strong>Insufficient privileges (incl. token used on a session-only route)</div>
+            <div><strong>404</strong>Not found</div>
+            <div><strong>409</strong>Conflict (duplicate username/email)</div>
+            <div><strong>500</strong>Server error</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Security ============ -->
+      <section class="docs-section" id="security">
+        <div class="section-head">
+          <div class="section-icon"><i class="fas fa-shield-halved"></i></div>
+          <h2>Security notes<a class="sec-anchor" href="#security">#</a></h2>
+        </div>
+        <div class="endpoint-block">
+          <p class="endpoint-desc" style="margin-top:0">
+            <strong>Store tokens like passwords.</strong> They are root-equivalent for the panel.<br>
+            <strong>Tokens are SHA-256-hashed at rest</strong> — plaintext is shown once at creation.<br>
+            <strong>One token per integration</strong>, so revocation is surgical.<br>
+            <strong>Revocation is immediate</strong> — checked on every request.<br>
+            <strong>Tokens cannot mint tokens</strong> — token management is browser-session-only.<br>
+            <strong>Audit trail</strong> — <code>last_used_at</code> updates on every authenticated call.<br>
+            <strong>Web UI is off-limits to tokens</strong> — tokens authenticate <code>/api/*</code> only.
+          </p>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================================================
+   API Docs — copy buttons, filter, scroll-spy
+   ================================================ */
+
+const copyText = async (text) => {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+    }
+};
+
+document.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.getAttribute('data-copy'));
+        const ok = await copyText(target ? target.textContent : '');
+        if (typeof showToast === 'function') {
+            showToast(ok ? 'Copied to clipboard' : 'Copy failed', ok ? 'success' : 'error');
+        }
+    });
+});
+
+// Filter: hide sections/blocks that don't match
+(function initDocsFilter() {
+    const filter = document.getElementById('docsFilter');
+    const sections = document.querySelectorAll('.docs-section');
+    const noMatch = document.getElementById('docsNoMatch');
+    if (!filter) return;
+
+    filter.addEventListener('input', () => {
+        const q = filter.value.trim().toLowerCase();
+        let anyVisible = false;
+
+        sections.forEach((section) => {
+            let sectionVisible = false;
+            section.querySelectorAll('.endpoint-block').forEach((block) => {
+                const match = !q || block.textContent.toLowerCase().includes(q);
+                block.style.display = match ? '' : 'none';
+                if (match) sectionVisible = true;
+            });
+            // Keep section container visible only if a block (or the section text) matches
+            const headMatch = !q || (section.querySelector('h2') || {}).textContent?.toLowerCase().includes(q);
+            section.style.display = (sectionVisible || headMatch) ? '' : 'none';
+            if (sectionVisible || headMatch) anyVisible = true;
+        });
+
+        if (noMatch) noMatch.style.display = anyVisible ? 'none' : 'block';
+    });
+})();
+
+// Scroll-spy for the side nav
+(function initScrollSpy() {
+    const links = Array.from(document.querySelectorAll('.docs-nav a[data-nav]'));
+    const sections = links.map((a) => document.getElementById(a.getAttribute('data-nav')));
+    if (!('IntersectionObserver' in window) || sections.length === 0) return;
+
+    const setActive = (id) => {
+        links.forEach((a) => a.classList.toggle('active', a.getAttribute('data-nav') === id));
+    };
+
+    const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+            if (entry.isIntersecting) setActive(entry.target.id);
+        });
+    }, { rootMargin: '-20% 0px -65% 0px', threshold: 0 });
+
+    sections.forEach((s) => { if (s) observer.observe(s); });
+})();
+</script>
+
+<%- include('../partials/admin-footer') %>

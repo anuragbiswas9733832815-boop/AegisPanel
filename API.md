@@ -7,6 +7,9 @@ integration. It is separate from the (internal) endpoints the web UI uses.
 - **Versioning**: public endpoints live under `/api/v1/*`
 - **Auth**: `Authorization: Bearer aep_...`
 
+The same reference is available inside the panel for admins at **Admin → API Docs**
+(`/admin/api-docs`), with copyable examples.
+
 ---
 
 ## 1. API tokens
@@ -124,11 +127,22 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/servers
       "server_type": "paper",
       "node_id": 1,
       "node_name": "Node 1",
-      "created_at": "2026-12-31 06:00:00"
+      "created_at": "2026-12-31 06:00:00",
+      "lease": {
+        "expires_at": "2027-01-30T00:00:00.000Z",
+        "suspended": false,
+        "expired": false,
+        "user_renewed_at": null
+      }
     }
   ]
 }
 ```
+
+`lease.expires_at` is `null` for lifetime servers. `lease.suspended` is `true`
+when the server was auto-suspended for an expired lease; `lease.expired`
+also reflects a lease whose date has passed but which the watchdog has not
+yet re-checked. `user_renewed_at` records the owner's one-time self-renewal.
 
 ### Server details
 
@@ -150,6 +164,83 @@ curl -H "Authorization: Bearer $TOKEN" -X POST \
 ```json
 { "success": true, "action": "restart", "message": "Server restarted" }
 ```
+
+### Renew a server (extend lease)
+
+Extends the lease by `days` (1–36500) from `max(now, current expiry)`, or
+clears the expiry for a lifetime server. Same rules as the admin panel:
+admin unrestricted; a lifetime server cannot be extended (`400`); clearing
+`expiry_suspended` revives a suspended server.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST \
+     http://localhost:3000/api/v1/servers/2/renew \
+     -H 'Content-Type: application/json' \
+     -d '{"days":30}'
+```
+
+```json
+{ "success": true, "expires_at": "2027-02-28T00:00:00.000Z", "message": "Extended by 30 day(s) — now expires 2/28/2027, 12:00:00 AM." }
+```
+
+Lifetime (clear the expiry):
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST \
+     http://localhost:3000/api/v1/servers/2/renew \
+     -H 'Content-Type: application/json' \
+     -d '{"lifetime":true}'
+```
+
+```json
+{ "success": true, "lifetime": true, "message": "Expiry cleared — the server is now lifetime." }
+```
+
+### Set (or clear) a server's expiry
+
+Explicit lease control: `expires_at` as an ISO-8601 date, or `null` for lifetime.
+
+```bash
+# Set an expiry date
+curl -H "Authorization: Bearer $TOKEN" -X PUT \
+     http://localhost:3000/api/v1/servers/2/expiry \
+     -H 'Content-Type: application/json' \
+     -d '{"expires_at":"2027-03-01T00:00:00.000Z"}'
+
+# Clear the expiry (lifetime)
+curl -H "Authorization: Bearer $TOKEN" -X PUT \
+     http://localhost:3000/api/v1/servers/2/expiry \
+     -H 'Content-Type: application/json' \
+     -d '{"expires_at":null}'
+```
+
+- Setting a **past** date suspends the server immediately (same full-lockout
+  and force-stop path as the lease watchdog — 30s tick not required).
+- Setting a **future** date on a suspended server revives it.
+- `400` if `expires_at` is missing or not a valid date.
+
+### Renewal settings (read/update)
+
+```bash
+# Read the panel-wide renewal policy
+curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/settings/renewal
+```
+
+```json
+{ "userRenewalEnabled": true, "userRenewalDays": 30, "defaultLeaseDays": 0 }
+```
+
+```bash
+# Partial update; unset fields keep their current values
+curl -H "Authorization: Bearer $TOKEN" -X PATCH \
+     http://localhost:3000/api/v1/settings/renewal \
+     -H 'Content-Type: application/json' \
+     -d '{"userRenewalDays":14}'
+```
+
+Validation: `userRenewalDays` integer 1–3650 · `defaultLeaseDays` integer
+0–36500 (0 = lifetime default) · `userRenewalEnabled` boolean. Changes are
+persisted to the panel settings store immediately and are atomic per request.
 
 ### Console logs (internal UI endpoint, also token-compatible)
 
@@ -341,6 +432,10 @@ progress. Responses: JSON.
   broken automatically after 10 minutes if stale.
 
 Update log: `logs/update.log` (panel logs directory).
-`.env`, `config.json`, and `database.db` are never touched (untracked).
+`.env`, `config.json`, and `database.db` are never touched (untracked). The
+Wings daemon's `daemon/config.json` (node token) is likewise untracked and is
+never reverted by `install.sh update` / `update-wings`; those commands also
+snapshot the live config before pulling and restore it if it ever goes missing
+or reverts to the shipped placeholder.
 
 Running servers are not stopped by an update; only the panel restarts.

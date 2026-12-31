@@ -333,6 +333,21 @@
     animation: pulse 2s infinite;
 }
 
+.expiry-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 12px;
+    white-space: nowrap;
+    letter-spacing: 0.02em;
+}
+.expiry-lifetime { background: rgba(255,255,255,0.06); color: var(--text-muted); }
+.expiry-ok { background: var(--success-bg); color: var(--success); }
+.expiry-expired { background: var(--danger-bg); color: var(--danger); }
+
 /* ---------- Row actions ---------- */
 .row-actions {
     display: flex;
@@ -622,6 +637,7 @@
                             <th class="col-version">Version</th>
                             <th>Address</th>
                             <th>Resources</th>
+                            <th>Expiry</th>
                             <th>Status</th>
                             <th style="text-align:right;">Actions</th>
                         </tr>
@@ -648,11 +664,28 @@
                                     <%= s.cpu || 1 %> core<%= (s.cpu || 1) !== 1 ? 's' : '' %>
                                 </div>
                             </td>
+                            <td data-label="Expiry">
+                                <% if (!s.expires_at) { %>
+                                    <span class="expiry-badge expiry-lifetime"><i class="fas fa-infinity"></i> Lifetime</span>
+                                <% } else if (Number(s.expiry_suspended) === 1 || Date.parse(s.expires_at) <= Date.now()) { %>
+                                    <span class="expiry-badge expiry-expired" title="<%= new Date(s.expires_at).toLocaleString() %>"><i class="fas fa-hourglass-end"></i> Expired</span>
+                                <% } else { %>
+                                    <span class="expiry-badge expiry-ok" title="<%= new Date(s.expires_at).toLocaleString() %>"><i class="fas fa-hourglass-half"></i> <%= new Date(s.expires_at).toLocaleDateString() %></span>
+                                <% } %>
+                            </td>
                             <td data-label="Status">
                                 <span class="status-indicator <%= s.status %>"><%= s.status %></span>
                             </td>
                             <td class="cell-actions">
                                 <div class="row-actions">
+                                    <% if (s.expires_at) { %>
+                                    <button type="button" class="admin-btn quick-renew-btn"
+                                            data-server-id="<%= s.id %>"
+                                            data-server-name="<%= s.name %>"
+                                            title="Renew server">
+                                        <i class="fas fa-hourglass-start"></i>
+                                    </button>
+                                    <% } %>
                                     <a href="/servers/<%= s.id %>/dashboard" class="admin-btn" title="Manage">
                                         <i class="fas fa-cog"></i>
                                     </a>
@@ -715,12 +748,51 @@ async function deleteAdminServer(serverId, serverName) {
     }
 }
 
+async function quickRenewServer(id, name) {
+    const input = await Modal.prompt(`Extend "${name}" by how many days?`, '30', {
+        title: 'Renew Server',
+        inputType: 'number',
+        confirmText: 'Renew'
+    });
+    if (input === null) return; // cancelled
+
+    const days = parseInt(input, 10);
+    if (!days || days < 1 || days > 36500) {
+        showToast('Enter a valid number of days (1–36500)', 'warning');
+        return;
+    }
+
+    try {
+        const res = await fetch(`/admin/servers/${id}/renew`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ days })
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (data.success) {
+            showToast(data.message || 'Server renewed', 'success');
+            setTimeout(() => window.location.reload(), 700);
+        } else {
+            showToast(data.error || 'Failed to renew server', 'error');
+        }
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.delete-server-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const id = btn.dataset.serverId;
             const name = btn.dataset.serverName;
             deleteAdminServer(id, name);
+        });
+    });
+
+    document.querySelectorAll('.quick-renew-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            quickRenewServer(btn.dataset.serverId, btn.dataset.serverName);
         });
     });
 });

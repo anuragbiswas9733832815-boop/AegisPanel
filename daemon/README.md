@@ -68,7 +68,7 @@ The daemon supports environment variables and a `config.json` file in the daemon
 |---|---|---|
 | `PANEL_URL` | `http://localhost:3000` | Base URL of the AegisPanel API. Set this to the reachable panel URL. |
 | `NODE_ID` | `1` | Numeric node ID registered in the panel. |
-| `NODE_TOKEN` | Empty | Authentication token for the node. Required; the daemon exits if no token is configured. |
+| `NODE_TOKEN` | Empty | Authentication token for the node. Required; the daemon exits if no token is configured. `config.json` is **not** tracked in git and is never touched by updates. |
 | `DAEMON_PORT` | `8787` | Port used by the daemon's HTTP service. |
 | `BIND_HOST` | `0.0.0.0` | Address on which the daemon HTTP service binds. |
 
@@ -158,6 +158,30 @@ The panel and daemon must be configured with matching node IDs and credentials. 
 ### Daemon exits because no token is configured
 
 Set `NODE_TOKEN` or provide the `token` property in `config.json`. Restart the daemon after updating the configuration.
+
+### Node shows **offline** on the panel after an update
+
+Symptom: `pm2 logs aegispanel-wings` shows repeated `[heartbeat] failed (401 ...)`,
+or the panel shows the node as offline even though the Wings process is online.
+
+Cause (older installs): `daemon/config.json` used to be tracked in git. Every
+`install.sh update-wings` / `install.sh update` / panel pull performed a
+`git reset --hard`, which reverted the live `config.json` (with your real node
+token) to the shipped placeholder (`your-node-token`). The daemon kept running,
+but the panel rejected every heartbeat as unauthenticated.
+
+Recovery:
+
+1. Panel → **Nodes** → your node → **Reset Token** and copy the new token.
+2. Edit the live config (default `/etc/daemon/daemon/config.json`) and set
+   `"token"` to the copied value (file must be mode `600`).
+3. `pm2 restart aegispanel-wings`
+4. `pm2 logs aegispanel-wings` — you should see `[heartbeat] ok` within 20s.
+
+As of this version `daemon/config.json` is no longer tracked in git, and
+`config.json` is only ever written at install time — updates can no longer
+revert it. `install.sh update-wings` also snapshots the live config before
+pulling and restores it automatically if it ever goes missing or reverts.
 
 ### Panel connection or heartbeat fails
 
