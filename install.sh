@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# AegisPanel Installer v2.1
+# AegisPanel Installer v3.0
 # Author: AegisPanel
 # Repository: https://github.com/anuragbiswas9733832815-boop/AegisPanel
 # Process Manager: PM2
@@ -10,10 +10,16 @@
 #   Wings : /etc/daemon
 #
 # Usage:
-#   sudo bash install.sh            Interactive menu
-#   sudo bash install.sh panel      Install Panel only
-#   sudo bash install.sh wings      Install Wings (daemon) only
-#   sudo bash install.sh both       Install Panel + Wings
+#   sudo bash install.sh              Interactive menu
+#   sudo bash install.sh panel        Install Panel only
+#   sudo bash install.sh wings        Install Wings (daemon) only
+#   sudo bash install.sh both         Install Panel + Wings
+#   sudo bash install.sh update-panel Update Panel (pull, npm install, restart)
+#   sudo bash install.sh update-wings Update Wings (pull, npm install, restart)
+#   sudo bash install.sh update       Update Panel + Wings
+#   sudo bash install.sh java         Install Java 25 (default JVM, restarts Wings)
+#   sudo bash install.sh restart      Restart Panel / Wings / both
+#   sudo bash install.sh status       PM2 status + recent logs
 #
 
 set -Eeuo pipefail
@@ -122,11 +128,13 @@ valid_dir() {
 # BANNER
 # ==========================================
 
-clear 2>/dev/null || true
+print_banner() {
 
-echo -e "${CYAN}${BOLD}"
+    clear 2>/dev/null || true
 
-cat <<'EOF'
+    echo -e "${CYAN}${BOLD}"
+
+    cat <<'EOF'
 
      _  _____ __   __ _____   ___
     / \|_   _|\ \ / /|  _  | / _ \
@@ -135,11 +143,12 @@ cat <<'EOF'
  /_/   \_\_|    |_|  |_| |_| \___/
 
           AEGISPANEL
-          PM2 INSTALLER v2.1
+          PM2 INSTALLER v3.0
 
 EOF
 
-echo -e "${NC}"
+    echo -e "${NC}"
+}
 
 # ==========================================
 # SHARED STEPS
@@ -152,6 +161,7 @@ detect_os() {
     [[ -f /etc/os-release ]] ||
         die "Cannot detect operating system."
 
+    # shellcheck disable=SC1091
     source /etc/os-release
 
     info "Operating System: ${PRETTY_NAME:-Unknown}"
@@ -186,6 +196,9 @@ install_packages() {
             apt-get install -y \
                 ca-certificates \
                 curl \
+                wget \
+                gnupg \
+                lsb-release \
                 git \
                 build-essential \
                 python3 \
@@ -207,7 +220,10 @@ install_packages() {
         dnf)
             dnf install -y \
                 ca-certificates \
-                curl git \
+                curl wget \
+                gnupg2 \
+                gawk \
+                git \
                 gcc gcc-c++ \
                 make python3 \
                 procps-ng \
@@ -215,14 +231,17 @@ install_packages() {
                 util-linux \
                 coreutils \
                 findutils \
-                grep sed gawk \
+                grep sed \
                 tar gzip xz
             ;;
 
         yum)
             yum install -y \
                 ca-certificates \
-                curl git \
+                curl wget \
+                gnupg2 \
+                gawk \
+                git \
                 gcc gcc-c++ \
                 make python3 \
                 procps-ng \
@@ -230,14 +249,16 @@ install_packages() {
                 util-linux \
                 coreutils \
                 findutils \
-                grep sed gawk \
+                grep sed \
                 tar gzip xz
             ;;
 
         pacman)
             pacman -Sy --noconfirm \
                 ca-certificates \
-                curl git \
+                curl wget \
+                gnupg \
+                git \
                 base-devel \
                 python \
                 procps-ng \
@@ -344,7 +365,6 @@ ask_repo() {
 
 # Clone or update the repo into $1. Sets:
 #   CLONED_DIR   (the install directory)
-#   CLONED_SUB   (the component subdirectory for monorepos, else same as $1)
 clone_into() {
 
     local target="$1"
@@ -400,9 +420,31 @@ clone_into() {
     fi
 
     CLONED_DIR="$target"
-    CLONED_SUB="$target"
 
     log "Repository ready."
+}
+
+# Pull latest code for an already-installed component. Untracked files
+# (.env, config.json) are never touched by reset --hard.
+git_pull_into() {
+
+    local target="$1"
+
+    [[ -d "$target/.git" ]] ||
+        die "$target is not a Git repository. Use the Install option instead."
+
+    title "Pulling Latest ${BRANCH} → $target"
+
+    git -C "$target" fetch \
+        --depth 1 \
+        origin "$BRANCH"
+
+    git -C "$target" checkout -B \
+        "$BRANCH" "origin/$BRANCH"
+
+    git -C "$target" reset --hard "origin/$BRANCH"
+
+    log "Repository updated."
 }
 
 # Monorepo detection for the panel component.
@@ -472,6 +514,22 @@ install_pm2() {
     log "PM2 version: $(pm2 --version)"
 }
 
+# Echoes: online | stopped | not-found
+pm2_status_of() {
+
+    pm2 jlist | PROCESS_NAME="$1" node -e '
+        let data = "";
+        process.stdin.on("data", chunk => data += chunk);
+        process.stdin.on("end", () => {
+            const processes = JSON.parse(data);
+            const proc = processes.find(
+                p => p.name === process.env.PROCESS_NAME
+            );
+            console.log(proc?.pm2_env?.status || "not-found");
+        });
+    '
+}
+
 pm2_verify() {
 
     local process_name="$1"
@@ -481,20 +539,7 @@ pm2_verify() {
     sleep 3
 
     local status
-
-    status="$(
-        pm2 jlist | PROCESS_NAME="$process_name" node -e '
-            let data = "";
-            process.stdin.on("data", chunk => data += chunk);
-            process.stdin.on("end", () => {
-                const processes = JSON.parse(data);
-                const proc = processes.find(
-                    p => p.name === process.env.PROCESS_NAME
-                );
-                console.log(proc?.pm2_env?.status || "not-found");
-            });
-        '
-    )"
+    status="$(pm2_status_of "$process_name")"
 
     if [[ "$status" != "online" ]]; then
 
@@ -511,6 +556,37 @@ pm2_verify() {
     log "$process_name is online."
 }
 
+# Start or restart a PM2 process for an installed component.
+pm2_start_or_restart() {
+
+    local process_name="$1"
+    local dir="$2"
+    local entry="$3"
+
+    local status
+    status="$(pm2_status_of "$process_name")"
+
+    if [[ "$status" != "not-found" ]]; then
+
+        info "PM2 process $process_name exists ($status); restarting..."
+
+        pm2 restart "$process_name" --update-env
+
+    else
+
+        info "Starting $process_name..."
+
+        cd "$dir"
+
+        pm2 start "$entry" \
+            --name "$process_name" \
+            --time
+
+    fi
+
+    pm2 save
+}
+
 pm2_startup() {
 
     title "Configuring Automatic Startup"
@@ -524,6 +600,175 @@ pm2_startup() {
     pm2 save
 
     log "PM2 startup configured."
+}
+
+# ==========================================
+# JAVA 25 INSTALL (Eclipse Temurin LTS)
+# ==========================================
+
+# Installs Java 25, makes it the default JVM (update-alternatives +
+# /etc/profile.d), and restarts the Wings daemon so it picks up the
+# new default. Safe to run standalone or as part of component installs.
+install_java25() {
+
+    title "Installing Java 25"
+
+    if java -version 2>&1 | grep -q 'version "25\.'; then
+
+        log "Java 25 already installed: $(java -version 2>&1 | head -n1)"
+
+    else
+
+        case "$PKG_MANAGER" in
+
+            apt)
+                export DEBIAN_FRONTEND=noninteractive
+
+                # Adoptium repository for Temurin 25 LTS.
+                local codename
+                # shellcheck disable=SC1091
+                . /etc/os-release
+                codename="${VERSION_CODENAME:-"$(lsb_release -cs 2>/dev/null || echo noble)"}"
+
+                apt-get update
+
+                apt-get install -y wget gnupg gawk
+
+                wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public \
+                    | gpg --dearmor -o /etc/apt/trusted.gpg.d/adoptium.gpg
+
+                echo "deb https://packages.adoptium.net/artifactory/deb $codename main" \
+                    > /etc/apt/sources.list.d/adoptium.list
+
+                apt-get update
+
+                apt-get install -y temurin-25-jdk
+                ;;
+
+            dnf|yum)
+                if [[ "$PKG_MANAGER" == "dnf" ]]; then
+                    dnf install -y curl wget gnupg2 gawk rpm
+                else
+                    yum install -y curl wget gnupg2 gawk rpm
+                fi
+
+                curl -fsSL \
+                    https://packages.adoptium.net/artifactory/rpm/centos7/adoptium.repo \
+                    -o /etc/yum.repos.d/adoptium.repo
+
+                if [[ "$PKG_MANAGER" == "dnf" ]]; then
+                    dnf install -y temurin-25-jdk
+                else
+                    yum install -y temurin-25-jdk
+                fi
+                ;;
+
+            pacman)
+                pacman -Sy --noconfirm jdk25-openjdk
+                ;;
+
+        esac
+
+    fi
+
+    # ----------------------------------
+    # LOCATE THE JAVA 25 BINARY
+    # ----------------------------------
+
+    local java_bin=""
+
+    for candidate in \
+        /usr/lib/jvm/temurin-25-jdk-*/bin/java \
+        /usr/lib/jvm/java-25-openjdk-*/bin/java \
+        /usr/lib/jvm/jdk-25-openjdk/bin/java \
+        /usr/lib/jvm/jre-25-openjdk/bin/java \
+        /usr/lib/jvm/java-25-openj9*/bin/java; do
+
+        if [[ -x "$candidate" ]]; then
+            java_bin="$candidate"
+            break
+        fi
+    done
+
+    # Fallback: ask the package manager for the java 25 location.
+    if [[ -z "$java_bin" ]]; then
+
+        if command -v update-alternatives >/dev/null 2>&1; then
+            java_bin="$(update-alternatives --list java 2>/dev/null | grep -E '/(25|temurin-25|jdk-25)[^/]*/bin/java$|25[^/]*/bin/java$' | head -n1 || true)"
+        fi
+
+        if [[ -z "$java_bin" ]] && command -v java >/dev/null 2>&1; then
+            java_bin="$(command -v java)"
+        fi
+
+    fi
+
+    [[ -n "$java_bin" ]] ||
+        die "Java 25 installation failed: could not locate the java binary."
+
+    # ----------------------------------
+    # MAKE JAVA 25 THE DEFAULT JAVA
+    # ----------------------------------
+
+    local javac_bin
+    javac_bin="${java_bin%/bin/java}/bin/javac"
+
+    local java_home
+    java_home="$(dirname "$(dirname "$java_bin")")"
+
+    if command -v update-alternatives >/dev/null 2>&1; then
+
+        update-alternatives --install /usr/bin/java java "$java_bin" 2500 >/dev/null 2>&1 || true
+        update-alternatives --set java "$java_bin" >/dev/null 2>&1 || true
+
+        if [[ -x "$javac_bin" ]]; then
+            update-alternatives --install /usr/bin/javac javac "$javac_bin" 2500 >/dev/null 2>&1 || true
+            update-alternatives --set javac "$javac_bin" >/dev/null 2>&1 || true
+        fi
+
+    fi
+
+    # Export for this shell, all new login/interactive shells, and PM2.
+    export JAVA_HOME="$java_home"
+    export PATH="$java_home/bin:$PATH"
+
+    cat > /etc/profile.d/aegispanel-java25.sh <<EOF
+export JAVA_HOME="$java_home"
+export PATH="\$JAVA_HOME/bin:\$PATH"
+EOF
+
+    chmod 644 /etc/profile.d/aegispanel-java25.sh
+
+    log "Java default: $(java -version 2>&1 | head -n1)"
+    log "JAVA_HOME: $java_home"
+
+    # ----------------------------------
+    # RESTART WINGS SO IT USES THE NEW JVM
+    # ----------------------------------
+
+    if command -v pm2 >/dev/null 2>&1; then
+
+        local wings_status
+        wings_status="$(pm2_status_of "$WINGS_PROCESS" 2>/dev/null || echo "not-found")"
+
+        if [[ "$wings_status" == "online" ]]; then
+
+            info "Restarting Wings daemon to pick up Java 25..."
+
+            # --update-env propagates JAVA_HOME/PATH into the restarted process.
+            pm2 restart "$WINGS_PROCESS" --update-env
+
+            pm2 save
+
+            log "Wings daemon restarted."
+
+        else
+
+            info "Wings is not running ($wings_status); it will use Java 25 on next start."
+
+        fi
+
+    fi
 }
 
 # ==========================================
@@ -567,6 +812,12 @@ install_panel() {
     install_npm_deps "$panel_dir"
 
     log "npm dependencies installed successfully."
+
+    # ----------------------------------
+    # INSTALL JAVA 25
+    # ----------------------------------
+
+    install_java25
 
     # ----------------------------------
     # GENERATE .ENV
@@ -743,6 +994,12 @@ NODE
     log "Configuration generated: $config_path"
 
     # ----------------------------------
+    # INSTALL JAVA 25
+    # ----------------------------------
+
+    install_java25
+
+    # ----------------------------------
     # VERIFY WINGS
     # ----------------------------------
 
@@ -781,8 +1038,189 @@ NODE
 }
 
 # ==========================================
+# UPDATE PANEL
+# ==========================================
+
+update_panel() {
+
+    title "Update Panel"
+
+    ask "Panel install directory" "$DEFAULT_PANEL_DIR" PANEL_ROOT
+
+    valid_dir "$PANEL_ROOT"
+
+    git_pull_into "$PANEL_ROOT"
+
+    local panel_dir
+    panel_dir="$(resolve_panel_dir "$PANEL_ROOT")"
+
+    info "Panel source: $panel_dir"
+
+    # ----------------------------------
+    # INSTALL NPM DEPENDENCIES
+    # ----------------------------------
+
+    title "Updating Panel Dependencies"
+
+    install_npm_deps "$panel_dir"
+
+    node --check "$panel_dir/app.js"
+
+    # ----------------------------------
+    # ENSURE JAVA 25 IS THE DEFAULT JVM
+    # ----------------------------------
+
+    install_java25
+
+    # ----------------------------------
+    # RESTART PANEL
+    # ----------------------------------
+
+    title "Restarting AegisPanel"
+
+    pm2_start_or_restart "$PANEL_PROCESS" "$panel_dir" app.js
+
+    pm2_verify "$PANEL_PROCESS"
+
+    log "Panel updated."
+}
+
+# ==========================================
+# UPDATE WINGS
+# ==========================================
+
+update_wings() {
+
+    title "Update Wings (Remote Node Daemon)"
+
+    ask "Wings install directory" "$DEFAULT_WINGS_DIR" WINGS_ROOT
+
+    valid_dir "$WINGS_ROOT"
+
+    git_pull_into "$WINGS_ROOT"
+
+    local wings_dir
+    wings_dir="$(resolve_wings_dir "$WINGS_ROOT")"
+
+    info "Wings source: $wings_dir"
+
+    # ----------------------------------
+    # INSTALL NPM DEPENDENCIES
+    # ----------------------------------
+
+    title "Updating Wings Dependencies"
+
+    install_npm_deps "$wings_dir"
+
+    node --check "$wings_dir/agent.js"
+
+    # ----------------------------------
+    # ENSURE JAVA 25 IS THE DEFAULT JVM
+    # ----------------------------------
+
+    install_java25
+
+    # ----------------------------------
+    # RESTART WINGS
+    # ----------------------------------
+
+    title "Restarting AegisPanel Wings"
+
+    pm2_start_or_restart "$WINGS_PROCESS" "$wings_dir" agent.js
+
+    pm2_verify "$WINGS_PROCESS"
+
+    log "Wings updated."
+}
+
+# ==========================================
+# RESTART
+# ==========================================
+
+restart_component() {
+
+    local process_name="$1"
+    local label="$2"
+
+    local status
+    status="$(pm2_status_of "$process_name" 2>/dev/null || echo "not-found")"
+
+    if [[ "$status" == "not-found" ]]; then
+
+        warn "$label is not installed under PM2 (process $process_name not found); skipping."
+
+        return
+
+    fi
+
+    pm2 restart "$process_name" --update-env
+
+    pm2 save
+
+    log "$label restarted."
+}
+
+restart_menu() {
+
+    title "Restart Components"
+
+    echo "  1) Panel"
+    echo "  2) Wings"
+    echo "  3) Panel + Wings"
+    echo
+
+    ask "Select an option" "3" option
+
+    case "$option" in
+        1) restart_component "$PANEL_PROCESS" "Panel" ;;
+        2) restart_component "$WINGS_PROCESS" "Wings" ;;
+        3)
+            restart_component "$PANEL_PROCESS" "Panel"
+            restart_component "$WINGS_PROCESS" "Wings"
+            ;;
+        *) die "Invalid option: $option" ;;
+    esac
+}
+
+# ==========================================
+# STATUS / LOGS
+# ==========================================
+
+show_status() {
+
+    title "AegisPanel Status"
+
+    if ! command -v pm2 >/dev/null 2>&1; then
+        warn "PM2 is not installed."
+        return
+    fi
+
+    pm2 status
+
+    echo
+
+    for pair in "$PANEL_PROCESS:Panel" "$WINGS_PROCESS:Wings"; do
+        local process_name="${pair%%:*}"
+        local label="${pair##*:}"
+
+        local status
+        status="$(pm2_status_of "$process_name" 2>/dev/null || echo "not-found")"
+
+        if [[ "$status" != "not-found" ]]; then
+            echo -e "${BOLD}----- Last 15 log lines: $label ($process_name) [$status] -----${NC}"
+            pm2 logs "$process_name" --lines 15 --nostream || true
+            echo
+        else
+            info "$label ($process_name): not installed"
+        fi
+    done
+}
+
+# ==========================================
 # MAIN
 # ==========================================
+
+print_banner
 
 MODE="${1:-}"
 
@@ -790,54 +1228,136 @@ if [[ -z "$MODE" ]]; then
 
     info "Welcome to AegisPanel Installer!"
     echo
-    echo "  1) Install Panel   → ${DEFAULT_PANEL_DIR}"
-    echo "  2) Install Wings   → ${DEFAULT_WINGS_DIR}"
-    echo "  3) Install Panel + Wings"
-    echo "  4) Exit"
+    echo "  1)  Install Panel          → ${DEFAULT_PANEL_DIR}"
+    echo "  2)  Install Wings          → ${DEFAULT_WINGS_DIR}"
+    echo "  3)  Install Panel + Wings"
+    echo "  4)  Update Panel"
+    echo "  5)  Update Wings"
+    echo "  6)  Update Panel + Wings"
+    echo "  7)  Install Java 25 (default JVM, restarts Wings)"
+    echo "  8)  Restart Panel / Wings"
+    echo "  9)  Status & recent logs"
+    echo "  10) Exit"
     echo
 
     ask "Select an option" "1" option
 
     case "$option" in
-        1) MODE="panel" ;;
-        2) MODE="wings" ;;
-        3) MODE="both" ;;
-        4) die "Installation cancelled." ;;
-        *) die "Invalid option: $option" ;;
+        1)  MODE="panel" ;;
+        2)  MODE="wings" ;;
+        3)  MODE="both" ;;
+        4)  MODE="update-panel" ;;
+        5)  MODE="update-wings" ;;
+        6)  MODE="update" ;;
+        7)  MODE="java" ;;
+        8)  MODE="restart" ;;
+        9)  MODE="status" ;;
+        10) die "Installation cancelled." ;;
+        *)  die "Invalid option: $option" ;;
     esac
 fi
 
 case "$MODE" in
-    panel) MODE="panel" ;;
-    wings) MODE="wings" ;;
-    both)  MODE="both" ;;
-    *)     die "Usage: sudo bash install.sh [panel|wings|both]" ;;
+    panel|wings|both|update-panel|update-wings|update|java|restart|status)
+        ;;
+    *)
+        die "Usage: sudo bash install.sh [panel|wings|both|update-panel|update-wings|update|java|restart|status]"
+        ;;
+esac
+
+# Which modes need git + repo prompts?
+case "$MODE" in
+    panel|wings|both|update-panel|update-wings|update)
+        NEEDS_REPO=1
+        ;;
+    *)
+        NEEDS_REPO=0
+        ;;
+esac
+
+# Which modes need OS packages + Node.js + PM2?
+case "$MODE" in
+    panel|wings|both|update-panel|update-wings|update)
+        NEEDS_FULL_SETUP=1
+        ;;
+    *)
+        NEEDS_FULL_SETUP=0
+        ;;
 esac
 
 detect_os
-install_packages
-install_nodejs
-prepare_npm_path
-ask_repo
-install_pm2
+
+if (( NEEDS_FULL_SETUP )); then
+    install_packages
+    install_nodejs
+    prepare_npm_path
+    ask_repo
+    install_pm2
+fi
+
+# Java 25 install / restart need PM2 but not the full package setup.
+case "$MODE" in
+    java|restart)
+        if ! command -v pm2 >/dev/null 2>&1; then
+            warn "PM2 is not installed yet."
+            [[ "$MODE" == "java" ]] || die "Install Panel or Wings first."
+            info "PM2 will be installed now (needed to restart Wings)."
+            # minimal: just install pm2 globally
+            if command -v npm >/dev/null 2>&1; then
+                install_pm2
+            else
+                die "npm is not available. Install Node.js first."
+            fi
+        fi
+        ;;
+esac
 
 PANEL_URL_SUMMARY=""
 WINGS_URL_SUMMARY=""
 
 case "$MODE" in
-    panel) install_panel ;;
-    wings) install_wings ;;
-    both)
-        install_panel
-        install_wings
-        ;;
+    panel)        install_panel ;;
+    wings)        install_wings ;;
+    both)         install_panel; install_wings ;;
+    update-panel) update_panel ;;
+    update-wings) update_wings ;;
+    update)       update_panel; update_wings ;;
+    java)         install_java25 ;;
+    restart)      restart_menu ;;
+    status)       show_status ;;
 esac
 
-pm2_startup
+# PM2 boot persistence: only relevant when we installed/updated services.
+case "$MODE" in
+    panel|wings|both|update-panel|update-wings|update)
+        pm2_startup
+        ;;
+esac
 
 # ==========================================
 # INSTALLATION SUMMARY
 # ==========================================
+
+if [[ "$MODE" == "status" ]]; then
+    echo
+    info "Done."
+    exit 0
+fi
+
+if [[ "$MODE" == "restart" ]]; then
+    echo
+    log "Restart complete."
+    exit 0
+fi
+
+if [[ "$MODE" == "java" ]]; then
+    echo
+    title "JAVA 25 READY"
+    echo "JAVA_HOME : ${JAVA_HOME:-unknown}"
+    echo "java      : $(java -version 2>&1 | head -n1)"
+    echo
+    exit 0
+fi
 
 title "AEGISPANEL INSTALLATION COMPLETE"
 
@@ -851,20 +1371,21 @@ Mode                   : $MODE
 Repository             : $REPO_URL
 Branch                 : $BRANCH
 
-Node.js                : $(node --version)
-npm                    : $(npm --version)
-PM2                    : $(pm2 --version)
+Node.js                : $(node --version 2>/dev/null || echo "not installed")
+npm                    : $(npm --version 2>/dev/null || echo "not installed")
+PM2                    : $(pm2 --version 2>/dev/null || echo "not installed")
+Java                   : $(java -version 2>&1 | head -n1 || echo "not installed")
 EOF
 
-if [[ "$MODE" == "panel" || "$MODE" == "both" ]]; then
+if [[ "$MODE" == "panel" || "$MODE" == "both" || "$MODE" == "update-panel" || "$MODE" == "update" ]]; then
 cat <<EOF
 
 PANEL
 
 Process Name           : $PANEL_PROCESS
-Panel URL              : $PANEL_URL_SUMMARY
-Install Directory      : $PANEL_ROOT_SUMMARY
-Configuration          : $PANEL_CONFIG_SUMMARY
+Panel URL              : ${PANEL_URL_SUMMARY:-see install output}
+Install Directory      : ${PANEL_ROOT_SUMMARY:-$DEFAULT_PANEL_DIR}
+Configuration          : ${PANEL_CONFIG_SUMMARY:-${DEFAULT_PANEL_DIR}/.env}
 
 PM2 COMMANDS
 
@@ -875,15 +1396,15 @@ Logs:    pm2 logs $PANEL_PROCESS
 EOF
 fi
 
-if [[ "$MODE" == "wings" || "$MODE" == "both" ]]; then
+if [[ "$MODE" == "wings" || "$MODE" == "both" || "$MODE" == "update-wings" || "$MODE" == "update" ]]; then
 cat <<EOF
 
 WINGS (remote node daemon)
 
 Process Name           : $WINGS_PROCESS
-Listening              : $WINGS_URL_SUMMARY
-Install Directory      : $WINGS_ROOT_SUMMARY
-Configuration          : $WINGS_CONFIG_SUMMARY
+Listening              : ${WINGS_URL_SUMMARY:-see install output}
+Install Directory      : ${WINGS_ROOT_SUMMARY:-$DEFAULT_WINGS_DIR}
+Configuration          : ${WINGS_CONFIG_SUMMARY:-${DEFAULT_WINGS_DIR}/config.json}
 
 PM2 COMMANDS
 
