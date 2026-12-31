@@ -818,7 +818,13 @@ async function validatePorts() {
         const res = await fetch('/admin/validate-ports', { method: 'POST' });
         const d = await res.json().catch(() => ({}));
         if (d.success) {
-            toastSafe(`Ports validated: ${d.validCount || 0} valid, ${d.fixedCount || 0} fixed`, 'success');
+            const failed = d.failedCount || 0;
+            toastSafe(
+                failed > 0
+                    ? `Port check queued for ${d.validCount || 0} server(s) · ${failed} failed — see server logs for details`
+                    : `Port check queued for ${d.validCount || 0} server(s); nodes apply the fixes async`,
+                failed > 0 ? 'info' : 'success'
+            );
         } else {
             toastSafe(d.error || 'Port validation failed', 'error');
         }

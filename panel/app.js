@@ -2422,6 +2422,35 @@ async function validateAndFixServerPort(serverId) {
   }
 }
 
+// Validate & fix ports for every server. Remote-only architecture: each
+// server's port is reconciled on its node via the same properties-save /
+// update_port command used at startup, so failures (e.g. offline nodes) are
+// collected per server instead of aborting the whole run. The panel learns
+// the outcome asynchronously — nothing is rewritten synchronously here.
+async function validateAndFixAllServerPorts() {
+  const servers = await dbAll('SELECT id, node_id FROM servers ORDER BY id');
+  const failures = [];
+  let queued = 0;
+
+  for (const server of servers) {
+    try {
+      await validateAndFixServerPort(server.id);
+      queued++;
+    } catch (err) {
+      failures.push({ serverId: server.id, nodeId: server.node_id || null, error: err.message });
+    }
+  }
+
+  return {
+    total: servers.length,
+    validCount: queued,        // validation command queued successfully
+    fixedCount: 0,             // actual rewrites happen on the node, async
+    queuedCount: queued,
+    failedCount: failures.length,
+    failures
+  };
+}
+
 // ================================================
 // START SERVER
 // ================================================
