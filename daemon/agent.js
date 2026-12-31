@@ -62,6 +62,19 @@ if (fs.existsSync(CONFIG_FILE)) {
   }
 }
 
+// Normalize panelUrl: the daemon builds every panel route by appending
+// "/api/..." to this value, so a base URL that itself ends in /api
+// (a common config mistake) 404s EVERY call to the panel. Strip any
+// trailing slashes and any trailing /api segments, and say so loudly.
+{
+  const before = String(config.panelUrl || '').trim();
+  const normalized = before.replace(/\/+$/, '').replace(/(\/api)+$/i, '');
+  if (normalized !== before && normalized) {
+    console.error(`[config] panelUrl "${before}" ends in /api — normalized to "${normalized}". The daemon appends /api/... itself; keeping /api in the base URL would make every panel call return HTTP 404.`);
+  }
+  if (normalized) config.panelUrl = normalized;
+}
+
 if (!config.token) {
   console.error('[config] FATAL: No node token configured. Set NODE_TOKEN or config.json token.');
   process.exit(1);

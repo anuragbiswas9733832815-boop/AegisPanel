@@ -14618,6 +14618,14 @@ process.on('SIGINT', () => {
 
 // 404 handler (MUST be before error handler)
 app.use(async (req, res) => {
+    // API callers get JSON, not the HTML error page — mirror the 500 handler.
+    const isApiRequest = req.path.startsWith('/api/')
+        || req.xhr
+        || (req.headers.accept || '').toLowerCase().includes('application/json')
+        || (req.headers['content-type'] || '').toLowerCase().includes('application/json');
+    if (isApiRequest) {
+        return res.status(404).json({ error: 'Not found', path: req.path });
+    }
     res.status(404).render('error', await getTemplateVars(req, null, {
         message: 'Page not found',
         status: 404,
