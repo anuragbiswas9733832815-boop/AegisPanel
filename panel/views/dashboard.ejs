@@ -294,6 +294,17 @@
 .dash-status.stopping,
 .dash-status.suspended{ background: var(--warning-bg); color: var(--warning); }
 .dash-status.error    { background: var(--danger-bg);  color: var(--danger); }
+.dash-status.expired-badge { background: var(--danger-bg); color: var(--danger); }
+.renew-server-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 700; letter-spacing: .02em;
+    color: #5fe3a1; background: rgba(61,220,151,.12);
+    border: 1px solid rgba(64,192,128,.35); border-radius: 12px;
+    padding: 3px 10px; cursor: pointer; font-family: inherit;
+    transition: all .15s ease;
+}
+.renew-server-btn:hover { background: rgba(61,220,151,.22); border-color: rgba(64,192,128,.6); }
+.renew-server-btn.is-disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }
 
 /* ---------- Live stats ---------- */
 .dash-live-stats {
@@ -572,6 +583,14 @@
                 const sStatusLabel = sStatus.charAt(0).toUpperCase() + sStatus.slice(1);
                 const sAddress = (srv.node_ip_alias || srv.node_ip || srv.server_ip || 'localhost') + ':' + srv.port;
                 const isOwnServer = (user && user.id === srv.owner_id) ? 'true' : 'false';
+                const renewalOn = typeof settings !== 'undefined' && settings && settings.userRenewalEnabled === true;
+                const sExpired = Number(srv.expiry_suspended) === 1 || (srv.expires_at && Date.parse(srv.expires_at) <= Date.now());
+                const sRenewUsed = !!srv.user_renewed_at;
+                const sIsAdmin = user && user.role === 'admin';
+                // Expired servers can be revived once per server by the owner's unused
+                // one-time renewal (when the panel toggle allows it) or by any admin.
+                const sCanRenew = !!srv.expires_at && (sIsAdmin || (isOwnServer === 'true' && renewalOn && !sRenewUsed));
+                const sRenewDisabled = !!srv.expires_at && !sIsAdmin && renewalOn && sRenewUsed;
             %>
                 <a href="/servers/<%= srv.id %>/dashboard"
                    class="dash-server-card type-<%= sType %>"
@@ -590,6 +609,9 @@
                             <div class="dash-server-meta">
                                 <span class="badge-tag muted"><%= sTypeLabel %> <%= srv.version || 'latest' %></span>
                                 <span class="dash-status <%= sStatus %>" data-status="<%= srv.id %>"><%= sStatusLabel %></span>
+                                <% if (sExpired) { %><span class="dash-status expired-badge" title="Expired — renew this server to restore access">Expired</span><% } %>
+                                <% if (sCanRenew) { %><button type="button" class="renew-server-btn" data-id="<%= srv.id %>" data-name="<%= esc(srv.name) %>" title="<%= sIsAdmin ? 'Renew server (admin)' : (sExpired ? 'Use your one-time renewal to revive this server' : 'Use your one-time renewal for this server') %>"><i class="fas fa-hourglass-start"></i> <%= sExpired && !sIsAdmin ? 'Revive' : 'Renew' %></button><% } %>
+                                <% if (sRenewDisabled) { %><button type="button" class="renew-server-btn is-disabled" disabled title="You have already used your one-time server renewal. Please contact an administrator for further renewal."><i class="fas fa-hourglass-start"></i> Renew</button><% } %>
                                 <% if (user && user.role === 'admin' && !isOwnServer) { %>
                                     <span style="font-size: 10px; color: var(--text-muted); background: var(--bg-dark); padding: 2px 8px; border-radius: 20px;">by <%= esc(srv.owner_name || 'Unknown') %></span>
                                 <% } %>
@@ -830,6 +852,37 @@ function applyServerFilter() {
     socket.on('connect',    () => console.debug('[dashboard] live stats connected'));
     socket.on('disconnect', () => console.debug('[dashboard] live stats disconnected'));
 })();
+
+// Renew buttons on server cards (one-time self-renewal)
+document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.renew-server-btn');
+    if (!btn || btn.disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const id = btn.getAttribute('data-id');
+    const name = btn.getAttribute('data-name') || 'this server';
+    if (!confirm(`Renew "${name}" now?`)) return;
+
+    btn.disabled = true;
+    try {
+        const res = await fetch(`/servers/${encodeURIComponent(id)}/renew`, {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+            showToast(data.message || 'Server renewed', 'success');
+            setTimeout(() => window.location.reload(), 900);
+        } else {
+            showToast(data.error || 'Failed to renew server', 'error');
+            btn.disabled = false;
+        }
+    } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+        btn.disabled = false;
+    }
+});
 </script>
 
 <%- include('partials/footer') %>

@@ -392,6 +392,53 @@
 
             </div>
         </div>
+
+        <!-- Server Renewal Settings -->
+        <div class="admin-card settings-section" style="margin-top:20px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-hourglass-half"></i> Server Renewal Settings</h6>
+            </div>
+            <div class="admin-card-body">
+
+                <div class="admin-form-group" style="margin-bottom:16px;">
+                    <label>User Self-Renewal</label>
+                    <label class="checkbox-field" for="userRenewalEnabled">
+                        <input type="checkbox" id="userRenewalEnabled" <%= settings.userRenewalEnabled ? 'checked' : '' %>>
+                        <div class="cb-text">
+                            <span class="cb-label">Allow users to renew their own servers</span>
+                            <span class="cb-desc">Each user may consume a <strong>one-time</strong> self-renewal per server. Afterwards, only an administrator can renew that server.</span>
+                        </div>
+                    </label>
+                    <div class="admin-form-hint" style="margin-top:8px;">
+                        <i class="fas fa-shield-halved"></i> Administrators can always renew any server without restriction and are not limited by the one-time cap. One-time usage is tracked per server and persists across logouts.
+                    </div>
+                </div>
+
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Days Added per Renewal (X)</label>
+                        <input type="number" id="userRenewalDays" class="admin-form-control" min="1" max="3650" value="<%= settings.userRenewalDays || 30 %>">
+                        <div class="admin-form-hint">Each self-renewal extends the server's expiry by this many days</div>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Default Lease Days for New Servers</label>
+                        <input type="number" id="defaultLeaseDays" class="admin-form-control" min="0" max="36500" value="<%= settings.defaultLeaseDays || 0 %>">
+                        <div class="admin-form-hint">Prefills the expiry date on the create-server form · 0 = no default (lifetime)</div>
+                    </div>
+                </div>
+
+                <div class="admin-form-hint" style="margin-top:14px;">
+                    When a server reaches its expiry date it is <strong>suspended automatically</strong> (fully locked for the owner). It can then be revived only by an administrator, or once by its owner with their unused one-time renewal. Servers without an expiry date run for life.
+                </div>
+
+                <div class="settings-actions" style="margin-top:16px;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="saveRenewalBtn" onclick="saveRenewal()">
+                        <i class="fas fa-save"></i> Save Renewal Settings
+                    </button>
+                </div>
+
+            </div>
+        </div>
     </div>
 
     <!-- ========== BRANDING TAB ========== -->
@@ -639,6 +686,41 @@ async function saveGeneral() {
 }
 
 /* ============================================
+   Save Server Renewal Settings
+   ============================================ */
+async function saveRenewal() {
+    const btn = document.getElementById('saveRenewalBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+    try {
+        const res = await fetch('/admin/settings/renewal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                userRenewalEnabled: document.getElementById('userRenewalEnabled').checked,
+                userRenewalDays: document.getElementById('userRenewalDays').value,
+                defaultLeaseDays: document.getElementById('defaultLeaseDays').value
+            })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            toastSafe(d.message || 'Renewal settings saved', 'success');
+        } else {
+            toastSafe(d.error || 'Failed to save renewal settings', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
    Save Icons
    ============================================ */
 async function saveIcons() {
@@ -758,7 +840,7 @@ document.addEventListener('keydown', (e) => {
         const active = document.querySelector('.settings-tab-content.is-active');
         if (!active) return;
         const id = active.id.replace('tab-', '');
-        const saveMap = { general: saveGeneral, branding: saveIcons, theme: saveTheme };
+        const saveMap = { general: () => { saveGeneral(); saveRenewal(); }, branding: saveIcons, theme: saveTheme };
         if (saveMap[id]) saveMap[id]();
     }
 });

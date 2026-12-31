@@ -425,7 +425,8 @@ clone_into() {
 }
 
 # Pull latest code for an already-installed component. Untracked files
-# (.env, config.json) are never touched by reset --hard.
+# (panel .env / database.db, and wings daemon/config.json since it is no
+# longer tracked) are never touched by reset --hard.
 git_pull_into() {
 
     local target="$1"
@@ -1097,10 +1098,45 @@ update_wings() {
 
     valid_dir "$WINGS_ROOT"
 
-    git_pull_into "$WINGS_ROOT"
-
     local wings_dir
     wings_dir="$(resolve_wings_dir "$WINGS_ROOT")"
+
+    # Belt-and-braces: snapshot the LIVE wings config before pulling. Wings'
+    # node token is the one piece of runtime state a git pull could ever
+    # destroy; a lost token strands the node as "offline" until an admin
+    # re-issues it in the panel.
+    local config_path="$wings_dir/config.json"
+    local config_snapshot=""
+    if [[ -f "$config_path" ]]; then
+        config_snapshot="$(mktemp)"
+        cp -a "$config_path" "$config_snapshot"
+        info "Snapshot of wings config saved for this update."
+    fi
+
+    git_pull_into "$WINGS_ROOT"
+
+    # Re-resolve in case the checkout layout changed.
+    wings_dir="$(resolve_wings_dir "$WINGS_ROOT")"
+    config_path="$wings_dir/config.json"
+
+    # If the update lost or placeholder-rewrote the live config, restore it.
+    # (Cannot happen on current installs where daemon/config.json is
+    # untracked, but it rescues checkouts that were installed while the
+    # config was still tracked upstream.)
+    if [[ -n "$config_snapshot" && -f "$config_snapshot" ]]; then
+        local needs_restore=0
+        if [[ ! -f "$config_path" ]]; then
+            needs_restore=1
+        elif grep -qE '"(your-node-token|PASTE_YOUR_NODE_TOKEN_HERE)"' "$config_path" 2>/dev/null; then
+            needs_restore=1
+        fi
+        if (( needs_restore )); then
+            cp -a "$config_snapshot" "$config_path"
+            chmod 600 "$config_path" || true
+            warn "Wings config.json was lost or reverted by the update — the live configuration was restored from the pre-update snapshot."
+        fi
+        rm -f "$config_snapshot"
+    fi
 
     info "Wings source: $wings_dir"
 

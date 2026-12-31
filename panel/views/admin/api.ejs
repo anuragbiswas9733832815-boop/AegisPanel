@@ -122,6 +122,7 @@
 .method { flex:none; width:56px; text-align:center; font-family:'JetBrains Mono',monospace; font-size:9.5px; font-weight:800; letter-spacing:.05em; border-radius:6px; padding:4px 0; border:1px solid transparent; }
 .m-get { background:rgba(80,160,255,.13); color:#7ec2ff; border-color:rgba(80,160,255,.25); }
 .m-post { background:rgba(64,192,128,.13); color:#5fe3a1; border-color:rgba(64,192,128,.25); }
+.m-put { background:rgba(255,200,80,.12); color:#ffd166; border-color:rgba(255,200,80,.25); }
 .m-patch { background:rgba(255,200,80,.12); color:#ffd166; border-color:rgba(255,200,80,.25); }
 .m-delete { background:rgba(255,80,80,.12); color:#ff8b8b; border-color:rgba(255,80,80,.25); }
 .endpoint code { font-family:'JetBrains Mono',monospace; font-size:11px; color:#dfeeff; background:transparent; white-space:nowrap; }
@@ -146,6 +147,7 @@
         <p class="api-subtitle">Programmatic access to this panel with long-lived Bearer tokens — same privileges as your browser session, for automation and integrations.</p>
       </div>
     </div>
+    <a class="header-pill" href="/admin/api-docs" style="text-decoration:none"><i class="fas fa-book-open-reader"></i> Full API documentation</a>
     <span class="header-pill"><i class="fas fa-shield-halved"></i> Bearer auth · SHA-256 hashed at rest</span>
   </div>
 
@@ -259,6 +261,8 @@
             <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers</code><span class="ep-desc">List all servers</span></div>
             <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers/:id</code><span class="ep-desc">Server details (+ node)</span></div>
             <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/servers/:id/power</code><span class="ep-desc">Body: <code>{"action":"start|stop|restart|kill"}</code></span></div>
+            <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/servers/:id/renew</code><span class="ep-desc">Extend lease — <code>{"days":30}</code> or <code>{"lifetime":true}</code></span></div>
+            <div class="endpoint"><span class="method m-put">PUT</span><code>/api/v1/servers/:id/expiry</code><span class="ep-desc">Set/clear expiry — <code>{"expires_at":"2027-03-01T00:00:00.000Z"}</code> or <code>null</code>; past date suspends now</span></div>
             <div class="endpoint"><span class="method m-get">GET</span><code>/api/servers/:id/console-logs</code><span class="ep-desc">Console history (query: lines=50)</span></div>
           </div>
 
@@ -276,6 +280,12 @@
             <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/users/:id</code><span class="ep-desc">User details</span></div>
             <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/users</code><span class="ep-desc">Create user — bcrypt-hashed password</span></div>
             <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/v1/users/:id</code><span class="ep-desc">Update role / status</span></div>
+          </div>
+
+          <div class="endpoint-group">
+            <div class="endpoint-group-title"><i class="fas fa-sliders"></i> Renewal Settings</div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/settings/renewal</code><span class="ep-desc">Read lease policy (userRenewalEnabled, userRenewalDays, defaultLeaseDays)</span></div>
+            <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/v1/settings/renewal</code><span class="ep-desc">Partial update — <code>userRenewalDays</code> 1–3650 · <code>defaultLeaseDays</code> 0–36500 (0 = lifetime)</span></div>
           </div>
 
           <div class="endpoint-group">
@@ -321,7 +331,7 @@
      -d '{"username":"alice","email":"alice@example.com","password":"s3cure-passw0rd","role":"user"}'</pre>
         </div>
 
-        <p class="api-note"><strong>Errors</strong> are JSON: <code class="kbd">{"error":"…"}</code> with status <code class="kbd">400</code> bad input · <code class="kbd">401</code> missing/invalid/revoked token · <code class="kbd">403</code> insufficient privileges · <code class="kbd">404</code> not found · <code class="kbd">409</code> conflict · <code class="kbd">500</code> server error. Full reference lives in the repo at <code class="kbd">API.md</code>.</p>
+        <p class="api-note"><strong>Errors</strong> are JSON: <code class="kbd">{"error":"…"}</code> with status <code class="kbd">400</code> bad input · <code class="kbd">401</code> missing/invalid/revoked token · <code class="kbd">403</code> insufficient privileges · <code class="kbd">404</code> not found · <code class="kbd">409</code> conflict · <code class="kbd">500</code> server error. Full reference: <a href="/admin/api-docs"><code class="kbd">API Docs</code></a> in this panel, or <code class="kbd">API.md</code> in the repo.</p>
       </div>
 
     </div>

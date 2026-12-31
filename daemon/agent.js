@@ -67,6 +67,20 @@ if (!config.token) {
   process.exit(1);
 }
 
+// Placeholder-token detection. If Wings was previously installed from a git
+// checkout where daemon/config.json was tracked, an update can revert the live
+// config to the shipped placeholder. The daemon then starts normally but every
+// panel heartbeat is rejected (401) and the panel shows this node as offline.
+// Fail loudly here instead of dying silently at the first heartbeat.
+const PLACEHOLDER_TOKENS = new Set(['your-node-token', 'PASTE_YOUR_NODE_TOKEN_HERE', 'REPLACE_WITH_YOUR_NODE_TOKEN']);
+if (PLACEHOLDER_TOKENS.has(String(config.token).trim())) {
+  console.error('[config] WARNING: config.json contains a placeholder token.');
+  console.error('[config] The panel will reject every heartbeat and show this node as offline.');
+  console.error('[config] Fix: open the panel -> Nodes -> this node -> Reset Token, copy the new');
+  console.error('[config] token into the "token" field of ' + CONFIG_FILE + ' (mode 600), then run:');
+  console.error('[config]   pm2 restart aegispanel-wings');
+}
+
 // ------------------------------------------------------------
 // Logging
 // ------------------------------------------------------------
@@ -133,7 +147,11 @@ async function sendHeartbeat() {
   };
   const r = await panelFetch('POST', `/api/nodes/${config.nodeId}/heartbeat`, body, 10000);
   if (r.status !== 200) {
-    log(`[heartbeat] failed (status ${r.status}):`, JSON.stringify(r.data).slice(0, 200));
+    if (r.status === 401) {
+      log('[heartbeat] failed (401 Unauthorized): node token was rejected by the panel — this usually means the live config.json reverted to the placeholder after an update. Re-issue the token in the panel (Nodes -> Reset Token) and put it in ' + CONFIG_FILE);
+    } else {
+      log(`[heartbeat] failed (status ${r.status}):`, JSON.stringify(r.data).slice(0, 200));
+    }
   } else {
     log(`[heartbeat] ok`);
   }
