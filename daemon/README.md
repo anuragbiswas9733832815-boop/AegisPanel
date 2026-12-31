@@ -100,7 +100,7 @@ Create `config.json` in the daemon root if you prefer file-based configuration:
 }
 ```
 
-Replace the example URL, node ID, and token with your actual configuration. The daemon loads `config.json` and merges it with its defaults. Keep the token private and do not commit real credentials to GitHub.
+Replace the example URL, node ID, and token with your actual configuration. `panelUrl` must be the panel base URL only (e.g. `https://panel.example.com`) — do **not** append `/api`; the daemon appends `/api/...` itself, and a base URL ending in `/api` would make every call to the panel return HTTP 404. (The daemon now strips a trailing `/api` automatically and logs a warning, but set it correctly.) The daemon loads `config.json` and merges it with its defaults. Keep the token private and do not commit real credentials to GitHub.
 
 ---
 
