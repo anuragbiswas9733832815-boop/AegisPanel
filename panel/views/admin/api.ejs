@@ -1,195 +1,304 @@
 <%- include('../partials/admin-header') %>
 
 <style>
-.api-page { padding: 20px; max-width: 1280px; margin: 0 auto; }
-.api-header { display:flex; align-items:flex-start; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
-.api-title { margin:0 0 6px 0; font-size:26px; font-weight:700; color:var(--text-white); display:flex; align-items:center; gap:12px; line-height:1.2; }
-.api-title > i { opacity: .85; font-size:22px; }
-.api-subtitle { margin:0; color:var(--text-muted); font-size:13px; line-height:1.5; max-width:720px; }
+/* ================================================
+   API & Tokens — admin page
+   ================================================ */
+.api-page { padding: 22px 24px 30px; max-width: 1360px; margin: 0 auto; }
 
-.api-card { background: var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:18px 20px; margin-bottom:18px; }
-.api-card h2 { margin:0 0 4px 0; font-size:15px; font-weight:700; color:var(--text-white); display:flex; align-items:center; gap:10px; text-transform:uppercase; letter-spacing:.06em; }
-.api-card h2 > i { color:var(--primary); }
-.api-card .card-sub { color:var(--text-muted); font-size:12px; margin:0 0 14px 0; }
+/* ---------- Header ---------- */
+.api-header { display:flex; align-items:center; justify-content:space-between; gap:18px; margin-bottom:22px; flex-wrap:wrap; }
+.api-header-left { display:flex; align-items:center; gap:16px; }
+.api-title-tile { flex:none; width:54px; height:54px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:22px; color:#0b0f14; background:linear-gradient(135deg,var(--primary),var(--primary-hover)); box-shadow:0 6px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35); }
+.api-title { margin:0 0 5px 0; font-size:24px; font-weight:800; color:var(--text-white); letter-spacing:.01em; line-height:1.15; }
+.api-subtitle { margin:0; color:var(--text-muted); font-size:13px; line-height:1.55; max-width:640px; }
+.header-pill { display:inline-flex; align-items:center; gap:8px; font-size:11px; font-weight:700; color:var(--text-secondary); background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:20px; padding:7px 14px; white-space:nowrap; }
+.header-pill i { color:var(--primary); }
 
-.api-grid { display:grid; grid-template-columns: 380px 1fr; gap:18px; align-items:start; }
-@media (max-width: 1100px) { .api-grid { grid-template-columns: 1fr; } }
+/* ---------- Layout ---------- */
+.api-layout { display:grid; grid-template-columns: 400px 1fr; gap:18px; align-items:start; }
+@media (max-width: 1120px) { .api-layout { grid-template-columns: 1fr; } }
+.api-col { display:flex; flex-direction:column; gap:18px; }
 
-.api-input { width:100%; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--bg-input, rgba(255,255,255,.04)); color:var(--text-white); font-size:13px; outline:none; }
+/* ---------- Cards ---------- */
+.api-card { background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:18px 20px; }
+.api-card-head { display:flex; align-items:center; gap:12px; margin-bottom:4px; }
+.api-card-icon { flex:none; width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:14px; background:rgba(255,255,255,.05); color:var(--primary); border:1px solid rgba(255,255,255,.07); }
+.api-card h2 { margin:0; font-size:13px; font-weight:800; color:var(--text-white); text-transform:uppercase; letter-spacing:.09em; }
+.api-card .card-sub { color:var(--text-muted); font-size:12px; margin:8px 0 14px 0; line-height:1.5; }
+.count-chip { font-size:10px; font-weight:700; color:var(--text-secondary); background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:12px; padding:2px 8px; margin-left:8px; vertical-align:1px; }
+
+/* ---------- Create form ---------- */
+.token-create { display:flex; gap:8px; }
+.token-create .api-input { flex:1; min-width:0; }
+.api-input { width:100%; padding:11px 12px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--bg-input, rgba(255,255,255,.04)); color:var(--text-white); font-size:13px; outline:none; transition:border-color .15s ease; }
+.api-input::placeholder { color:var(--text-muted); }
 .api-input:focus { border-color:var(--primary); }
 
-.btn { display:inline-flex; align-items:center; gap:8px; padding:9px 16px; border-radius:var(--radius-sm); border:1px solid var(--border); background:var(--bg-card); color:var(--text-white); font-size:13px; font-weight:600; cursor:pointer; transition:transform .12s ease, opacity .12s ease; }
-.btn:hover { transform:translateY(-1px); }
-.btn:disabled { opacity:.6; cursor:not-allowed; transform:none; }
+.btn { display:inline-flex; align-items:center; gap:8px; padding:10px 16px; border-radius:var(--radius-sm); border:1px solid var(--border); background:rgba(255,255,255,.04); color:var(--text-white); font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; transition:all .15s ease; }
+.btn:hover { border-color:var(--border-hover); background:rgba(255,255,255,.07); }
+.btn:disabled { opacity:.55; cursor:not-allowed; }
 .btn-primary { background:linear-gradient(135deg,var(--primary),var(--primary-hover)); color:var(--bg-black); border:none; }
-.btn-danger { background:transparent; border:1px solid rgba(255,80,80,.4); color:#ff6b6b; }
-.btn-danger:hover { background:rgba(255,80,80,.12); }
+.btn-primary:hover { filter:brightness(1.08); background:linear-gradient(135deg,var(--primary),var(--primary-hover)); }
 .btn-ghost { background:transparent; }
 
-.token-banner { display:none; margin-top:14px; border:1px solid rgba(64,192,128,.45); background:rgba(64,192,128,.10); border-radius:var(--radius-sm); padding:14px; }
-.token-banner.show { display:block; }
-.token-banner .banner-title { font-size:12px; font-weight:700; color:#5fe3a1; text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
-.token-plain { font-family:'JetBrains Mono',monospace; font-size:12px; word-break:break-all; color:#d6ffe9; background:rgba(0,0,0,.35); padding:10px 12px; border-radius:6px; border:1px solid rgba(64,192,128,.25); display:flex; align-items:center; gap:10px; }
-.copy-btn { flex:none; border:none; background:rgba(64,192,128,.18); color:#5fe3a1; border-radius:6px; width:34px; height:34px; cursor:pointer; }
+/* icon-only button (revoke) */
+.icon-btn { flex:none; width:36px; height:36px; border-radius:9px; border:1px solid transparent; background:transparent; color:var(--text-muted); font-size:14px; cursor:pointer; transition:all .15s ease; display:inline-flex; align-items:center; justify-content:center; }
+.icon-btn:hover { color:#ff8b8b; background:rgba(255,80,80,.12); border-color:rgba(255,80,80,.35); }
+.icon-btn:disabled { opacity:.5; cursor:not-allowed; }
 
-.token-table { width:100%; border-collapse:collapse; font-size:12px; margin-top:6px; }
-.token-table th { text-align:left; color:var(--text-muted); font-weight:600; padding:8px 10px; border-bottom:1px solid var(--border); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
-.token-table td { padding:9px 10px; border-bottom:1px solid rgba(255,255,255,.05); color:var(--text-white); vertical-align:middle; }
-.token-table tr:last-child td { border-bottom:none; }
-.mono { font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--text-secondary); }
-.badge { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:20px; text-transform:uppercase; letter-spacing:.05em; }
-.badge-active { background:rgba(64,192,128,.18); color:#5fe3a1; }
-.badge-revoked { background:rgba(255,80,80,.15); color:#ff8b8b; }
-.empty-row td { text-align:center; color:var(--text-muted); padding:22px 10px; }
+:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:4px; }
 
-.endpoint-group { margin-bottom:16px; }
-.endpoint-group:last-child { margin-bottom:0; }
-.endpoint-group-title { font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
-.endpoint { display:flex; align-items:center; gap:12px; padding:8px 10px; border:1px solid rgba(255,255,255,.06); border-radius:8px; margin-bottom:6px; background:rgba(255,255,255,.02); }
-.method { flex:none; width:58px; text-align:center; font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:700; border-radius:6px; padding:4px 0; }
-.m-get { background:rgba(80,160,255,.16); color:#7ec2ff; }
-.m-post { background:rgba(64,192,128,.16); color:#5fe3a1; }
-.m-patch { background:rgba(255,200,80,.16); color:#ffd166; }
-.m-delete { background:rgba(255,80,80,.16); color:#ff8b8b; }
-.endpoint code { font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--text-white); background:transparent; }
-.endpoint .ep-desc { color:var(--text-muted); font-size:11.5px; margin-left:auto; text-align:right; }
-@media (max-width: 720px) { .endpoint { flex-wrap:wrap; } .endpoint .ep-desc { margin-left:0; width:100%; text-align:left; } }
+/* ---------- Created banner ---------- */
+.token-banner { display:none; margin-top:14px; border:1px solid rgba(64,192,128,.5); background:linear-gradient(180deg, rgba(64,192,128,.16), rgba(64,192,128,.07)); border-radius:var(--radius-md); padding:16px; box-shadow:0 0 0 4px rgba(64,192,128,.06); }
+.token-banner.show { display:block; animation:bannerIn .35s ease; }
+@keyframes bannerIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+.banner-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.banner-check { flex:none; width:28px; height:28px; border-radius:50%; background:#3ddc97; color:#062b1c; display:flex; align-items:center; justify-content:center; font-size:13px; }
+.banner-title { font-size:12px; font-weight:800; color:#5fe3a1; text-transform:uppercase; letter-spacing:.09em; }
+.banner-sub { font-size:11px; color:#7fe7b4; opacity:.85; margin-top:1px; text-transform:none; letter-spacing:0; font-weight:600; }
+.token-plain { display:flex; align-items:center; gap:10px; background:rgba(0,0,0,.4); border:1px solid rgba(64,192,128,.3); border-radius:var(--radius-sm); padding:11px 12px; }
+.token-plain code { flex:1; min-width:0; font-family:'JetBrains Mono',monospace; font-size:11.5px; line-height:1.6; word-break:break-all; color:#c9ffe3; user-select:all; }
+.copy-wide { flex:none; display:inline-flex; align-items:center; gap:6px; border:none; border-radius:8px; padding:9px 12px; font-size:11.5px; font-weight:800; cursor:pointer; background:#3ddc97; color:#062b1c; transition:filter .15s ease; }
+.copy-wide:hover { filter:brightness(1.1); }
 
-.code-block { position:relative; background:rgba(0,0,0,.4); border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:12px; }
-.code-block pre { margin:0; padding:14px 44px 14px 14px; overflow-x:auto; font-family:'JetBrains Mono',monospace; font-size:11.5px; line-height:1.55; color:#c9e4ff; white-space:pre; }
-.code-block .copy-btn { position:absolute; top:10px; right:10px; }
-.kbd { font-family:'JetBrains Mono',monospace; background:rgba(255,255,255,.06); padding:1px 6px; border-radius:4px; font-size:11px; }
+/* ---------- Token list ---------- */
+.token-list { list-style:none; margin:14px 0 0 0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.token-item { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid rgba(255,255,255,.06); border-radius:var(--radius-sm); background:rgba(255,255,255,.02); transition:border-color .15s ease; }
+.token-item:hover { border-color:rgba(255,255,255,.12); }
+.token-item.is-revoked { opacity:.62; }
+.token-avatar { flex:none; width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:15px; background:rgba(94,227,161,.12); color:#5fe3a1; border:1px solid rgba(64,192,128,.25); }
+.token-item.is-revoked .token-avatar { background:rgba(255,255,255,.04); color:var(--text-muted); border-color:rgba(255,255,255,.08); }
+.token-meta { flex:1; min-width:0; }
+.token-name { font-size:13px; font-weight:700; color:var(--text-white); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.token-sub { margin-top:2px; font-size:10.5px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.token-empty { text-align:center; padding:28px 16px; border:1px dashed rgba(255,255,255,.12); border-radius:var(--radius-sm); color:var(--text-muted); }
+.token-empty i { display:block; font-size:22px; opacity:.55; margin-bottom:8px; }
+.token-empty p { margin:0; font-size:12.5px; }
+
+.badge { display:inline-flex; align-items:center; gap:6px; font-size:9.5px; font-weight:800; padding:4px 10px; border-radius:20px; text-transform:uppercase; letter-spacing:.07em; flex:none; }
+.badge::before { content:''; width:5px; height:5px; border-radius:50%; background:currentColor; }
+.badge-active { background:rgba(64,192,128,.15); color:#5fe3a1; }
+.badge-revoked { background:rgba(255,80,80,.12); color:#ff9b9b; }
+
+/* ---------- Security notes ---------- */
+.security-grid { display:flex; flex-direction:column; gap:10px; margin-top:2px; }
+.security-item { display:flex; gap:11px; align-items:flex-start; }
+.security-icon { flex:none; width:28px; height:28px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:12px; }
+.si-shield { background:rgba(80,160,255,.12); color:#7ec2ff; }
+.si-layers { background:rgba(160,110,255,.14); color:#c39bff; }
+.si-lock { background:rgba(255,200,80,.12); color:#ffd166; }
+.si-bolt { background:rgba(255,80,80,.12); color:#ff8b8b; }
+.si-clock { background:rgba(64,192,128,.12); color:#5fe3a1; }
+.security-item p { margin:0; font-size:11.5px; color:var(--text-muted); line-height:1.55; }
+.security-item strong { color:var(--text-secondary); }
+.security-item code { font-family:'JetBrains Mono',monospace; font-size:10px; background:rgba(255,255,255,.06); padding:1px 5px; border-radius:4px; }
+
+/* ---------- Code blocks ---------- */
+.code-block { position:relative; border:1px solid var(--border); border-radius:var(--radius-sm); background:rgba(0,0,0,.42); margin-bottom:12px; overflow:hidden; }
+.code-block:last-child { margin-bottom:0; }
+.code-bar { display:flex; align-items:center; justify-content:space-between; padding:7px 10px 7px 14px; background:rgba(255,255,255,.03); border-bottom:1px solid rgba(255,255,255,.05); }
+.code-lang { font-family:'JetBrains Mono',monospace; font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--text-muted); display:flex; align-items:center; gap:8px; }
+.code-lang::before { content:''; width:8px; height:8px; border-radius:50%; background:#3ddc97; box-shadow:0 0 6px rgba(61,220,151,.6); }
+.copy-btn { border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.04); color:var(--text-secondary); border-radius:6px; width:28px; height:26px; cursor:pointer; font-size:11px; transition:all .15s ease; display:inline-flex; align-items:center; justify-content:center; }
+.copy-btn:hover { color:var(--text-white); border-color:var(--border-hover); background:rgba(255,255,255,.09); }
+.code-block pre { margin:0; padding:13px 14px; overflow-x:auto; font-family:'JetBrains Mono',monospace; font-size:11px; line-height:1.65; color:#b8d9ff; white-space:pre; }
+.kbd { font-family:'JetBrains Mono',monospace; background:rgba(255,255,255,.06); padding:1px 6px; border-radius:4px; font-size:10.5px; color:var(--text-secondary); }
 .api-note { font-size:12px; color:var(--text-muted); line-height:1.6; }
 .api-note strong { color:var(--text-secondary); }
-.api-list { margin:6px 0 0 18px; padding:0; color:var(--text-muted); font-size:12px; line-height:1.7; }
+
+/* ---------- Endpoint filter + list ---------- */
+.filter-row { display:flex; align-items:center; gap:8px; margin:10px 0 4px; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:var(--radius-sm); padding:0 12px; }
+.filter-row i { color:var(--text-muted); font-size:12px; }
+.filter-row input { flex:1; border:none; background:transparent; color:var(--text-white); font-size:12px; padding:10px 0; outline:none; }
+.filter-row input::placeholder { color:var(--text-muted); }
+
+.endpoint-group { margin-bottom:14px; }
+.endpoint-group:last-child { margin-bottom:0; }
+.endpoint-group-title { font-size:10px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:.1em; margin:12px 0 7px; display:flex; align-items:center; gap:8px; }
+.endpoint-group-title i { color:var(--primary); opacity:.85; }
+.endpoint { display:flex; align-items:center; gap:11px; padding:8px 11px; border:1px solid rgba(255,255,255,.05); border-radius:9px; margin-bottom:6px; background:rgba(255,255,255,.02); transition:all .15s ease; }
+.endpoint:hover { background:rgba(255,255,255,.045); border-color:rgba(255,255,255,.1); transform:translateX(3px); }
+.method { flex:none; width:56px; text-align:center; font-family:'JetBrains Mono',monospace; font-size:9.5px; font-weight:800; letter-spacing:.05em; border-radius:6px; padding:4px 0; border:1px solid transparent; }
+.m-get { background:rgba(80,160,255,.13); color:#7ec2ff; border-color:rgba(80,160,255,.25); }
+.m-post { background:rgba(64,192,128,.13); color:#5fe3a1; border-color:rgba(64,192,128,.25); }
+.m-patch { background:rgba(255,200,80,.12); color:#ffd166; border-color:rgba(255,200,80,.25); }
+.m-delete { background:rgba(255,80,80,.12); color:#ff8b8b; border-color:rgba(255,80,80,.25); }
+.endpoint code { font-family:'JetBrains Mono',monospace; font-size:11px; color:#dfeeff; background:transparent; white-space:nowrap; }
+.endpoint .ep-desc { color:var(--text-muted); font-size:10.5px; margin-left:auto; text-align:right; }
+.endpoint .ep-desc code { font-size:9.5px; color:var(--text-secondary); }
+.no-match { display:none; text-align:center; color:var(--text-muted); font-size:12px; padding:18px; border:1px dashed rgba(255,255,255,.1); border-radius:var(--radius-sm); }
+@media (max-width: 720px) { .endpoint { flex-wrap:wrap; } .endpoint .ep-desc { margin-left:0; width:100%; text-align:left; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .api-page * { animation:none !important; transition:none !important; }
+}
 </style>
 
 <div class="api-page">
+
+  <!-- ============ Header ============ -->
   <div class="api-header">
-    <div>
-      <h1 class="api-title"><i class="fas fa-code"></i> API &amp; Tokens</h1>
-      <p class="api-subtitle">
-        Programmatic access to this panel with long-lived bearer tokens — same admin
-        privileges as your browser session, for automation and integrations.
-        Manage your tokens below, and use the reference to build against the API.
-      </p>
+    <div class="api-header-left">
+      <div class="api-title-tile"><i class="fas fa-code"></i></div>
+      <div>
+        <h1 class="api-title">API &amp; Tokens</h1>
+        <p class="api-subtitle">Programmatic access to this panel with long-lived Bearer tokens — same privileges as your browser session, for automation and integrations.</p>
+      </div>
     </div>
+    <span class="header-pill"><i class="fas fa-shield-halved"></i> Bearer auth · SHA-256 hashed at rest</span>
   </div>
 
-  <div class="api-grid">
-    <!-- ============ LEFT: Tokens ============ -->
-    <div>
-      <div class="api-card">
-        <h2><i class="fas fa-key"></i> Your API Tokens</h2>
-        <p class="card-sub">Tokens are shown in full exactly once, at creation. Only a SHA-256 hash is stored.</p>
+  <div class="api-layout">
 
-        <form id="createTokenForm" autocomplete="off" style="display:flex; gap:8px; margin-bottom:14px;">
-          <input type="text" id="tokenName" class="api-input" placeholder="Token name — e.g. ci-deploy-bot" maxlength="80" required>
+    <!-- ============ LEFT COLUMN ============ -->
+    <div class="api-col">
+
+      <!-- Tokens card -->
+      <div class="api-card">
+        <div class="api-card-head">
+          <div class="api-card-icon"><i class="fas fa-key"></i></div>
+          <h2>Your API Tokens</h2>
+        </div>
+        <p class="card-sub">Shown in full exactly once, at creation. Only a SHA-256 hash is stored.</p>
+
+        <form id="createTokenForm" class="token-create" autocomplete="off">
+          <input type="text" id="tokenName" class="api-input" placeholder="Token name — e.g. ci-deploy-bot" maxlength="80" required aria-label="Token name">
           <button type="submit" class="btn btn-primary" id="createTokenBtn"><i class="fas fa-plus"></i> Create</button>
         </form>
 
-        <div class="token-banner" id="tokenBanner">
-          <div class="banner-title"><i class="fas fa-circle-check"></i> Token created — copy it now</div>
-          <div class="token-plain"><span id="createdTokenPlain"></span>
-            <button class="copy-btn" id="copyCreatedToken" title="Copy token"><i class="fas fa-copy"></i></button>
+        <div class="token-banner" id="tokenBanner" role="status">
+          <div class="banner-head">
+            <div class="banner-check"><i class="fas fa-check"></i></div>
+            <div>
+              <div class="banner-title">Token created — copy it now</div>
+              <div class="banner-sub">It won't be shown again. Store it somewhere safe.</div>
+            </div>
+          </div>
+          <div class="token-plain">
+            <code id="createdTokenPlain"></code>
+            <button class="copy-wide" id="copyCreatedToken"><i class="fas fa-copy"></i> Copy</button>
           </div>
         </div>
 
-        <table class="token-table">
-          <thead>
-            <tr><th>Name</th><th>Prefix</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr>
-          </thead>
-          <tbody id="tokenTableBody">
-            <tr class="empty-row"><td colspan="6">Loading tokens…</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="api-card">
-        <h2><i class="fas fa-shield-halved"></i> Security notes</h2>
-        <ul class="api-list">
-          <li><strong>Tokens are admin-equivalent.</strong> Store them like passwords; they can do anything an admin can in the panel.</li>
-          <li><strong>One token per integration</strong> so you can revoke selectively without breaking everything else.</li>
-          <li><strong>Tokens can't mint tokens.</strong> Creating, listing and revoking tokens requires a logged-in browser session — a leaked token cannot escalate to persistent access.</li>
-          <li><strong>Revocation is immediate.</strong> Deleted tokens fail authentication on the very next request.</li>
-          <li><strong>Audit trail.</strong> The <code class="mono">last_used_at</code> column updates on every authenticated call.</li>
+        <ul class="token-list" id="tokenList">
+          <li class="token-empty"><i class="fas fa-spinner fa-spin"></i><p>Loading tokens…</p></li>
         </ul>
       </div>
+
+      <!-- Security notes card -->
+      <div class="api-card">
+        <div class="api-card-head">
+          <div class="api-card-icon"><i class="fas fa-shield-halved"></i></div>
+          <h2>Security Notes</h2>
+        </div>
+        <div class="security-grid">
+          <div class="security-item"><div class="security-icon si-shield"><i class="fas fa-user-shield"></i></div>
+            <p><strong>Tokens are admin-equivalent.</strong> Store them like passwords — they can do anything an admin can in the panel.</p></div>
+          <div class="security-item"><div class="security-icon si-layers"><i class="fas fa-layer-group"></i></div>
+            <p><strong>One token per integration</strong>, so you can revoke selectively without breaking everything else.</p></div>
+          <div class="security-item"><div class="security-icon si-lock"><i class="fas fa-lock"></i></div>
+            <p><strong>Tokens can't mint tokens.</strong> Creating, listing and revoking tokens requires a logged-in browser session — a leaked token can't escalate to persistent access.</p></div>
+          <div class="security-item"><div class="security-icon si-bolt"><i class="fas fa-bolt"></i></div>
+            <p><strong>Revocation is immediate.</strong> Deleted tokens fail authentication on the very next request.</p></div>
+          <div class="security-item"><div class="security-icon si-clock"><i class="fas fa-clock-rotate-left"></i></div>
+            <p><strong>Audit trail.</strong> The <code>last_used_at</code> field updates on every authenticated call.</p></div>
+        </div>
+      </div>
+
     </div>
 
-    <!-- ============ RIGHT: Docs ============ -->
-    <div>
+    <!-- ============ RIGHT COLUMN ============ -->
+    <div class="api-col">
+
+      <!-- Quick start card -->
       <div class="api-card">
-        <h2><i class="fas fa-book"></i> Quick start</h2>
+        <div class="api-card-head">
+          <div class="api-card-icon"><i class="fas fa-rocket"></i></div>
+          <h2>Quick Start</h2>
+        </div>
         <p class="card-sub">Base URL and the authentication header every request needs.</p>
 
         <div class="code-block">
-          <button class="copy-btn" data-copy="base-url"><i class="fas fa-copy"></i></button>
+          <div class="code-bar"><span class="code-lang">Base URL</span><button class="copy-btn" data-copy="base-url" aria-label="Copy base URL"><i class="fas fa-copy"></i></button></div>
           <pre id="base-url">http://&lt;your-panel-host&gt;:3000</pre>
         </div>
         <div class="code-block">
-          <button class="copy-btn" data-copy="auth-header"><i class="fas fa-copy"></i></button>
+          <div class="code-bar"><span class="code-lang">Header</span><button class="copy-btn" data-copy="auth-header" aria-label="Copy auth header"><i class="fas fa-copy"></i></button></div>
           <pre id="auth-header">Authorization: Bearer aep_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre>
         </div>
         <div class="code-block">
-          <button class="copy-btn" data-copy="identity-check"><i class="fas fa-copy"></i></button>
+          <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="identity-check" aria-label="Copy identity check"><i class="fas fa-copy"></i></button></div>
           <pre id="identity-check">curl -H "Authorization: Bearer $AEP_TOKEN" \
      http://localhost:3000/api/v1</pre>
         </div>
-        <p class="api-note">
-          <code class="kbd">GET /api/v1</code> returns your token identity and API version —
-          the cheapest way to confirm credentials are valid. Tokens work on <code class="kbd">/api/*</code> only, never on web UI routes.
-        </p>
+        <p class="api-note"><code class="kbd">GET /api/v1</code> returns your token identity and API version — the cheapest way to confirm credentials work. Tokens only authenticate <code class="kbd">/api/*</code> routes, never the web UI.</p>
       </div>
 
+      <!-- Endpoint reference card -->
       <div class="api-card">
-        <h2><i class="fas fa-list"></i> Endpoint reference</h2>
-        <p class="card-sub">Public v1 resources plus the internal <code class="mono">/api/*</code> routes that accept Bearer tokens. All return JSON.</p>
+        <div class="api-card-head">
+          <div class="api-card-icon"><i class="fas fa-list-ul"></i></div>
+          <h2>Endpoint Reference<span class="count-chip" id="endpointCount"></span></h2>
+        </div>
+        <p class="card-sub">v1 resources plus the internal <code class="kbd">/api/*</code> routes that accept Bearer tokens. All return JSON.</p>
 
-        <div class="endpoint-group">
-          <div class="endpoint-group-title"><i class="fas fa-heart-pulse"></i> Health</div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1</code><span class="ep-desc">Identity check &amp; API status</span></div>
+        <div class="filter-row">
+          <i class="fas fa-magnifying-glass"></i>
+          <input type="text" id="endpointFilter" placeholder="Filter endpoints… e.g. servers, power, users" aria-label="Filter endpoints" autocomplete="off">
         </div>
 
-        <div class="endpoint-group">
-          <div class="endpoint-group-title"><i class="fas fa-server"></i> Servers</div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers</code><span class="ep-desc">List all servers</span></div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers/:id</code><span class="ep-desc">Server details (+ node)</span></div>
-          <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/servers/:id/power</code><span class="ep-desc">Body: <code>{"action":"start|stop|restart|kill"}</code></span></div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/servers/:id/console-logs</code><span class="ep-desc">Console history (query: lines=50)</span></div>
-        </div>
+        <div id="endpointList">
+          <div class="endpoint-group">
+            <div class="endpoint-group-title"><i class="fas fa-heart-pulse"></i> Health</div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1</code><span class="ep-desc">Identity check &amp; API status</span></div>
+          </div>
 
-        <div class="endpoint-group">
-          <div class="endpoint-group-title"><i class="fas fa-network-wired"></i> Nodes (Wings)</div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/nodes</code><span class="ep-desc">List nodes + live status &amp; server count</span></div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/nodes/:id</code><span class="ep-desc">Node details, port allocations, servers</span></div>
-          <div class="endpoint"><span class="method m-post">POST</span><code>/api/nodes</code><span class="ep-desc">Create node — Wings token shown once</span></div>
-          <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/nodes/:id</code><span class="ep-desc">Update name, limits, port ranges…</span></div>
-        </div>
+          <div class="endpoint-group">
+            <div class="endpoint-group-title"><i class="fas fa-server"></i> Servers</div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers</code><span class="ep-desc">List all servers</span></div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/servers/:id</code><span class="ep-desc">Server details (+ node)</span></div>
+            <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/servers/:id/power</code><span class="ep-desc">Body: <code>{"action":"start|stop|restart|kill"}</code></span></div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/servers/:id/console-logs</code><span class="ep-desc">Console history (query: lines=50)</span></div>
+          </div>
 
-        <div class="endpoint-group">
-          <div class="endpoint-group-title"><i class="fas fa-users"></i> Users</div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/users</code><span class="ep-desc">List users (no password hashes)</span></div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/users/:id</code><span class="ep-desc">User details</span></div>
-          <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/users</code><span class="ep-desc">Create user — bcrypt-hashed password</span></div>
-          <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/v1/users/:id</code><span class="ep-desc">Update <code>{"role":"user|admin"}</code> <code>{"status":"active|suspended"}</code></span></div>
-        </div>
+          <div class="endpoint-group">
+            <div class="endpoint-group-title"><i class="fas fa-network-wired"></i> Nodes (Wings)</div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/nodes</code><span class="ep-desc">List nodes + live status &amp; server count</span></div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/nodes/:id</code><span class="ep-desc">Node details, port allocations, servers</span></div>
+            <div class="endpoint"><span class="method m-post">POST</span><code>/api/nodes</code><span class="ep-desc">Create node — Wings token shown once</span></div>
+            <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/nodes/:id</code><span class="ep-desc">Update name, limits, port ranges…</span></div>
+          </div>
 
-        <div class="endpoint-group">
-          <div class="endpoint-group-title"><i class="fas fa-key"></i> Token management (browser session only)</div>
-          <div class="endpoint"><span class="method m-post">POST</span><code>/api/admin/api-tokens</code><span class="ep-desc">Create — <code>{"name":"my-bot"}</code></span></div>
-          <div class="endpoint"><span class="method m-get">GET</span><code>/api/admin/api-tokens</code><span class="ep-desc">List — never exposes secrets</span></div>
-          <div class="endpoint"><span class="method m-delete">DELETE</span><code>/api/admin/api-tokens/:id</code><span class="ep-desc">Revoke — immediate</span></div>
+          <div class="endpoint-group">
+            <div class="endpoint-group-title"><i class="fas fa-users"></i> Users</div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/users</code><span class="ep-desc">List users (no password hashes)</span></div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/v1/users/:id</code><span class="ep-desc">User details</span></div>
+            <div class="endpoint"><span class="method m-post">POST</span><code>/api/v1/users</code><span class="ep-desc">Create user — bcrypt-hashed password</span></div>
+            <div class="endpoint"><span class="method m-patch">PATCH</span><code>/api/v1/users/:id</code><span class="ep-desc">Update role / status</span></div>
+          </div>
+
+          <div class="endpoint-group">
+            <div class="endpoint-group-title"><i class="fas fa-key"></i> Token Management <span style="opacity:.65">(browser session only)</span></div>
+            <div class="endpoint"><span class="method m-post">POST</span><code>/api/admin/api-tokens</code><span class="ep-desc">Create — <code>{"name":"my-bot"}</code></span></div>
+            <div class="endpoint"><span class="method m-get">GET</span><code>/api/admin/api-tokens</code><span class="ep-desc">List — never exposes secrets</span></div>
+            <div class="endpoint"><span class="method m-delete">DELETE</span><code>/api/admin/api-tokens/:id</code><span class="ep-desc">Revoke — immediate</span></div>
+          </div>
+          <div class="no-match" id="endpointNoMatch">No endpoints match that filter.</div>
         </div>
       </div>
 
+      <!-- Examples card -->
       <div class="api-card">
-        <h2><i class="fas fa-terminal"></i> Examples</h2>
-        <p class="card-sub">Replace <code class="mono">$AEP_TOKEN</code> with a real token.</p>
+        <div class="api-card-head">
+          <div class="api-card-icon"><i class="fas fa-terminal"></i></div>
+          <h2>Examples</h2>
+        </div>
+        <p class="card-sub">Replace <code class="kbd">$AEP_TOKEN</code> with a real token.</p>
 
         <p class="api-note" style="margin-bottom:6px;"><strong>Restart a server</strong></p>
         <div class="code-block">
-          <button class="copy-btn" data-copy="example-power"><i class="fas fa-copy"></i></button>
+          <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="example-power" aria-label="Copy example"><i class="fas fa-copy"></i></button></div>
           <pre id="example-power">curl -X POST "http://localhost:3000/api/v1/servers/2/power" \
      -H "Authorization: Bearer $AEP_TOKEN" \
      -H "Content-Type: application/json" \
@@ -198,35 +307,30 @@
 
         <p class="api-note" style="margin-bottom:6px;"><strong>List nodes and their status</strong></p>
         <div class="code-block">
-          <button class="copy-btn" data-copy="example-nodes"><i class="fas fa-copy"></i></button>
+          <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="example-nodes" aria-label="Copy example"><i class="fas fa-copy"></i></button></div>
           <pre id="example-nodes">curl -H "Authorization: Bearer $AEP_TOKEN" \
      "http://localhost:3000/api/v1/nodes"</pre>
         </div>
 
         <p class="api-note" style="margin-bottom:6px;"><strong>Create a user</strong></p>
         <div class="code-block">
-          <button class="copy-btn" data-copy="example-user"><i class="fas fa-copy"></i></button>
+          <div class="code-bar"><span class="code-lang">bash</span><button class="copy-btn" data-copy="example-user" aria-label="Copy example"><i class="fas fa-copy"></i></button></div>
           <pre id="example-user">curl -X POST "http://localhost:3000/api/v1/users" \
      -H "Authorization: Bearer $AEP_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"username":"alice","email":"alice@example.com","password":"s3cure-passw0rd","role":"user"}'</pre>
         </div>
 
-        <p class="api-note">
-          <strong>Errors</strong> are JSON: <code class="mono">{"error":"..."}</code> with status
-          <code class="kbd">400</code> bad input · <code class="kbd">401</code> missing/invalid/revoked token ·
-          <code class="kbd">403</code> insufficient privileges · <code class="kbd">404</code> not found ·
-          <code class="kbd">409</code> conflict · <code class="kbd">500</code> server error.
-          The full markdown reference lives in the repository at <code class="kbd">API.md</code>.
-        </p>
+        <p class="api-note"><strong>Errors</strong> are JSON: <code class="kbd">{"error":"…"}</code> with status <code class="kbd">400</code> bad input · <code class="kbd">401</code> missing/invalid/revoked token · <code class="kbd">403</code> insufficient privileges · <code class="kbd">404</code> not found · <code class="kbd">409</code> conflict · <code class="kbd">500</code> server error. Full reference lives in the repo at <code class="kbd">API.md</code>.</p>
       </div>
+
     </div>
   </div>
 </div>
 
 <script>
 /* ================================================
-   Admin API page — token management + copy-to-clipboard
+   Admin API & Tokens — token management, copy, filter
    ================================================ */
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -234,14 +338,14 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
 }[c]));
 
 const formatDate = (value) => {
-    if (!value) return '—';
+    if (!value) return 'never';
     const d = new Date(String(value).replace(' ', 'T') + 'Z');
     if (isNaN(d.getTime())) return escapeHtml(value);
-    return d.toLocaleString();
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
 async function loadTokens() {
-    const tbody = document.getElementById('tokenTableBody');
+    const list = document.getElementById('tokenList');
     try {
         const res = await fetch('/api/admin/api-tokens', { headers: { 'Accept': 'application/json' } });
         const data = await res.json();
@@ -251,23 +355,24 @@ async function loadTokens() {
         const tokens = data.tokens || [];
 
         if (tokens.length === 0) {
-            tbody.innerHTML = '<tr class="empty-row"><td colspan="6">No tokens yet — create your first token above.</td></tr>';
+            list.innerHTML = `<li class="token-empty"><i class="fas fa-key"></i><p>No tokens yet — create your first one above.</p></li>`;
             return;
         }
 
-        tbody.innerHTML = tokens.map((t) => {
+        list.innerHTML = tokens.map((t) => {
             const revoked = !!t.revoked_at;
-            return `<tr>
-                <td>${escapeHtml(t.name)}</td>
-                <td class="mono">${escapeHtml(t.prefix)}…</td>
-                <td>${formatDate(t.created_at)}</td>
-                <td>${formatDate(t.last_used_at)}</td>
-                <td><span class="badge ${revoked ? 'badge-revoked' : 'badge-active'}">${revoked ? 'Revoked' : 'Active'}</span></td>
-                <td style="text-align:right;">${revoked ? '' : `<button class="btn btn-danger revoke-btn" data-id="${t.id}" data-name="${escapeHtml(t.name)}"><i class="fas fa-trash"></i> Revoke</button>`}</td>
-            </tr>`;
+            return `<li class="token-item${revoked ? ' is-revoked' : ''}">
+                <div class="token-avatar"><i class="fas ${revoked ? 'fa-key-skeleton' : 'fa-key'}"></i></div>
+                <div class="token-meta">
+                    <div class="token-name" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
+                    <div class="token-sub"><span class="mono">${escapeHtml(t.prefix)}…</span> · created ${formatDate(t.created_at)} · last used ${formatDate(t.last_used_at)}</div>
+                </div>
+                <span class="badge ${revoked ? 'badge-revoked' : 'badge-active'}">${revoked ? 'Revoked' : 'Active'}</span>
+                ${revoked ? '' : `<button class="icon-btn revoke-btn" data-id="${escapeHtml(t.id)}" data-name="${escapeHtml(t.name)}" title="Revoke token" aria-label="Revoke token"><i class="fas fa-trash"></i></button>`}
+            </li>`;
         }).join('');
     } catch (err) {
-        tbody.innerHTML = `<tr class="empty-row"><td colspan="6">Failed to load tokens: ${escapeHtml(err.message)}</td></tr>`;
+        list.innerHTML = `<li class="token-empty"><i class="fas fa-triangle-exclamation"></i><p>Failed to load tokens: ${escapeHtml(err.message)}</p></li>`;
     }
 }
 
@@ -309,7 +414,7 @@ document.getElementById('createTokenForm').addEventListener('submit', async (e) 
     }
 });
 
-document.getElementById('tokenTableBody').addEventListener('click', async (e) => {
+document.getElementById('tokenList').addEventListener('click', async (e) => {
     const btn = e.target.closest('.revoke-btn');
     if (!btn) return;
 
@@ -336,6 +441,35 @@ document.getElementById('tokenTableBody').addEventListener('click', async (e) =>
         btn.disabled = false;
     }
 });
+
+// Endpoint filter + count
+(function initEndpointTools() {
+    const filter = document.getElementById('endpointFilter');
+    const groups = document.querySelectorAll('#endpointList .endpoint-group');
+    const noMatch = document.getElementById('endpointNoMatch');
+    const countEl = document.getElementById('endpointCount');
+
+    if (countEl) countEl.textContent = document.querySelectorAll('#endpointList .endpoint').length + ' endpoints';
+    if (!filter) return;
+
+    filter.addEventListener('input', () => {
+        const q = filter.value.trim().toLowerCase();
+        let anyVisible = false;
+
+        groups.forEach((group) => {
+            let groupVisible = false;
+            group.querySelectorAll('.endpoint').forEach((ep) => {
+                const match = !q || ep.textContent.toLowerCase().includes(q);
+                ep.style.display = match ? '' : 'none';
+                if (match) groupVisible = true;
+            });
+            group.style.display = groupVisible ? '' : 'none';
+            if (groupVisible) anyVisible = true;
+        });
+
+        if (noMatch) noMatch.style.display = anyVisible ? 'none' : 'block';
+    });
+})();
 
 // Copy buttons (banner + code blocks)
 const copyText = async (text) => {
