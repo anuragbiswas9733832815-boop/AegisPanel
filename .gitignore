@@ -1,0 +1,12 @@
+node_modules/
+*.log
+logs/
+.env
+.session-secret
+panel/database.db
+daemon/database.db
+*.sqlite
+*.sqlite3
+.aegispanel-update.lock/
+.aegispanel-update-status.json
+.aegispanel-update-status.json.tmp

@@ -1,7 +1,7 @@
 {
   "name": "aegispanel",
-  "version": "1.0.0",
-  "description": "Minecraft Server Panel - AegisPanel v1.0.0",
+  "version": "1.0.2",
+  "description": "Minecraft Server Panel - AegisPanel v1.0.2",
   "main": "app.js",
   "scripts": {
     "start": "node app.js",

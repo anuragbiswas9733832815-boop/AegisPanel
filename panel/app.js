@@ -8,7 +8,7 @@ require('dotenv').config();
 // PANEL VERSION CONFIGURATION
 // ================================================
 
-const panel_version = process.env.PANEL_VERSION || '1.0.1';
+const panel_version = process.env.PANEL_VERSION || '1.0.2';
 const PANEL_VERSION = panel_version;
 const NODE_PANEL_VERSION = panel_version;
 
@@ -921,6 +921,19 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
 
 // Create tables
 db.serialize(() => {
+    // API tokens table (public API authentication; SHA-256 hashes only)
+    db.run(`CREATE TABLE IF NOT EXISTS api_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        prefix TEXT NOT NULL,
+        token_hash TEXT UNIQUE NOT NULL,
+        created_by INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        last_used_at DATETIME,
+        revoked_at DATETIME,
+        FOREIGN KEY (created_by) REFERENCES users (id)
+    )`);
+
     // Users table
     db.run(`CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1318,6 +1331,59 @@ const sessionMiddleware = session({
     }
 });
 app.use(sessionMiddleware);
+
+// ================================================
+// API TOKEN INJECTION (Bearer aep_...)
+// Admin-created API tokens authenticate /api/* requests as the
+// admin who created them — the same trust level as the admin's
+// browser session, without cookies. Token management itself is
+// restricted to browser sessions below.
+// ================================================
+function sha256Hex(value) {
+    return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+async function resolveApiToken(rawToken) {
+    try {
+        const tokenHash = sha256Hex(rawToken);
+        const row = await dbGet('SELECT * FROM api_tokens WHERE token_hash = ?', [tokenHash]);
+        if (!row || row.revoked_at) return null;
+        // Fire-and-forget: record usage without blocking the request.
+        dbRun('UPDATE api_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?', [row.id]).catch(() => {});
+        const user = await dbGet('SELECT id, username, email, role, status FROM users WHERE id = ?', [row.created_by]);
+        if (!user || user.status !== 'active') return null;
+        return { token: row, user };
+    } catch (err) {
+        console.error('[api-tokens] resolve error:', err.message);
+        return null;
+    }
+}
+
+const API_TOKEN_PATTERN = /^Bearer\s+(aep_[A-Za-z0-9_-]{20,100})$/;
+
+app.use(async (req, res, next) => {
+    const match = API_TOKEN_PATTERN.exec(req.headers.authorization || '');
+    if (!match) return next();
+    if (!req.path.startsWith('/api/')) return next(); // tokens are API-only, never the web UI
+
+    const resolved = await resolveApiToken(match[1]);
+    if (!resolved) {
+        return res.status(401).json({ error: 'Invalid or revoked API token' });
+    }
+
+    req.session.user = {
+        id: resolved.user.id,
+        username: resolved.user.username,
+        email: resolved.user.email,
+        role: resolved.user.role
+    };
+    req.apiToken = {
+        id: resolved.token.id,
+        name: resolved.token.name,
+        prefix: resolved.token.prefix
+    };
+    next();
+});
 
 // Security Headers (Clickjacking, MIME-Sniffing, XSS protection)
 app.use((req, res, next) => {
@@ -5041,6 +5107,73 @@ app.get('/admin', requireAdmin, async (req, res) => {
 });
 
 // ================================================
+// IN-APP UPDATE ("Update Now")
+//
+// POST /api/admin/update-now (browser-session admins only) spawns the
+// repo-root updater `panel-update.sh` detached; it survives the PM2
+// restart it triggers. Result is read back via `.aegispanel-update-status.json`
+// (repo root) and surfaced in the version-check response as `lastUpdate`.
+// Disabled with PANEL_IN_APP_UPDATE=0. PM2 process name overridable via
+// PANEL_PM2_NAME (default aegispanel).
+// ================================================
+
+// Browser-session-only guard for sensitive admin routes (API token
+// management and the in-panel updater) — API tokens are remote credentials.
+const rejectApiToken = (req, res, next) => {
+    if (req.apiToken) {
+        return res.status(403).json({ error: 'This action requires a browser session (API tokens are not allowed)' });
+    }
+    next();
+};
+
+function isInAppUpdateDisabled() {
+    return process.env.PANEL_IN_APP_UPDATE === '0';
+}
+
+// Layouts: monorepo -> process.cwd() is <repo>/panel (repo root has .git + version);
+//          flat      -> process.cwd() is the repo root itself.
+function resolveRepoRoot() {
+    try {
+        const cwd = process.cwd();
+        if (fs.existsSync(path.join(cwd, '.git')) && fs.existsSync(path.join(cwd, 'version'))) return cwd;
+        if (fs.existsSync(path.join(cwd, 'app.js'))) {
+            const parent = path.dirname(cwd);
+            if (fs.existsSync(path.join(parent, '.git')) && fs.existsSync(path.join(parent, 'version'))) return parent;
+        }
+        return null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function isInAppUpdateSupported() {
+    if (isInAppUpdateDisabled()) return false;
+    const root = resolveRepoRoot();
+    if (!root) return false;
+    return fs.existsSync(path.join(root, 'panel-update.sh'));
+}
+
+function readLastUpdate() {
+    const root = resolveRepoRoot();
+    if (!root) return null;
+    try {
+        const raw = fs.readFileSync(path.join(root, '.aegispanel-update-status.json'), 'utf8');
+        const data = JSON.parse(raw);
+        const safeVersion = s => (typeof s === 'string' && /^[0-9A-Za-z._-]{1,32}$/.test(s) ? s : 'unknown');
+        return {
+            result: data.result === 'success' ? 'success' : 'failed',
+            stage: typeof data.stage === 'string' ? data.stage.slice(0, 64) : 'unknown',
+            fromVersion: safeVersion(data.fromVersion),
+            toVersion: safeVersion(data.toVersion),
+            finishedAt: typeof data.finishedAt === 'string' ? data.finishedAt.slice(0, 40) : null,
+            message: typeof data.message === 'string' ? data.message.slice(0, 200) : ''
+        };
+    } catch (e) {
+        return null;
+    }
+}
+
+// ================================================
 // VERSION CHECK API
 // ================================================
 app.get('/api/admin/version-check', requireAdmin, async (req, res) => {
@@ -5081,7 +5214,9 @@ app.get('/api/admin/version-check', requireAdmin, async (req, res) => {
             currentVersion,
             latestVersion,
             updateAvailable,
-            error
+            error,
+            updateSupported: isInAppUpdateSupported(),
+            lastUpdate: readLastUpdate()
         });
     } catch (err) {
         logger.error('Version check endpoint error', { error: err.message });
@@ -5089,8 +5224,72 @@ app.get('/api/admin/version-check', requireAdmin, async (req, res) => {
             currentVersion: NODE_PANEL_VERSION,
             latestVersion: null,
             updateAvailable: false,
+            updateSupported: isInAppUpdateSupported(),
+            lastUpdate: null,
             error: 'Internal server error during version check.'
         });
+    }
+});
+
+// Trigger the in-panel updater (panel-update.sh) detached. Browser-session
+// admins only — API tokens are remote credentials and must not be able to
+// restart or re-image the panel.
+app.post('/api/admin/update-now', requireAdmin, rejectApiToken, (req, res) => {
+    try {
+        if (isInAppUpdateDisabled()) {
+            return res.status(403).json({ error: 'In-app updates are disabled on this panel (PANEL_IN_APP_UPDATE=0). Use: sudo bash install.sh update' });
+        }
+        const repoRoot = resolveRepoRoot();
+        if (!repoRoot) {
+            return res.status(400).json({ error: 'Panel is not running from a Git checkout, so it cannot update itself. Use: sudo bash install.sh update' });
+        }
+        const updater = path.join(repoRoot, 'panel-update.sh');
+        if (!fs.existsSync(updater)) {
+            return res.status(400).json({ error: 'panel-update.sh not found in the repository root. Use: sudo bash install.sh update' });
+        }
+
+        // Best-effort early rejection; the worker's lock dir is the real arbiter
+        // against concurrent POSTs racing each other.
+        const lockDir = path.join(repoRoot, '.aegispanel-update.lock');
+        try {
+            const st = fs.statSync(lockDir);
+            if (Date.now() - st.mtimeMs < 10 * 60 * 1000) {
+                return res.status(409).json({ error: 'An update is already in progress.' });
+            }
+        } catch (e) { /* no lock — fine */ }
+
+        const logsDir = path.join(__dirname, 'logs');
+        try { fs.mkdirSync(logsDir, { recursive: true }); } catch (e) {}
+        const logFd = fs.openSync(path.join(logsDir, 'update.log'), 'a');
+        const { spawn } = require('child_process');
+        const child = spawn('bash', [updater, repoRoot], {
+            detached: true,
+            stdio: ['ignore', logFd, logFd],
+            env: { ...process.env, PANEL_PM2_NAME: process.env.PANEL_PM2_NAME || 'aegispanel' }
+        });
+        child.unref();
+        try { fs.closeSync(logFd); } catch (e) {}
+
+        logger.info('In-app update started', { by: req.session.user && req.session.user.username, repoRoot });
+        res.status(202).json({ ok: true, message: 'Update started. The panel will restart shortly.' });
+    } catch (err) {
+        logger.error('update-now error', { error: err.message });
+        res.status(500).json({ error: 'Failed to start the update.' });
+    }
+});
+
+// Dismiss the persisted update result shown on the admin dashboard.
+app.delete('/api/admin/update-status', requireAdmin, rejectApiToken, (req, res) => {
+    try {
+        const root = resolveRepoRoot();
+        if (root) {
+            const statusFile = path.join(root, '.aegispanel-update-status.json');
+            if (fs.existsSync(statusFile)) fs.unlinkSync(statusFile);
+        }
+        res.json({ ok: true });
+    } catch (err) {
+        logger.error('update-status dismiss error', { error: err.message });
+        res.status(500).json({ error: 'Failed to clear update status.' });
     }
 });
 
@@ -5992,6 +6191,15 @@ app.get('/admin/settings', requireAdmin, async (req, res) => {
         title: 'Panel Settings',
         DB_PATH,
         LOGS_DIR
+    }));
+});
+
+// Admin API documentation & token management page
+app.get('/admin/api', requireAdmin, async (req, res) => {
+    res.render('admin/api', await getTemplateVars(req, null, {
+        settings: globalSettings,
+        currentPage: 'admin-api',
+        title: 'API & Tokens'
     }));
 });
 
@@ -13069,7 +13277,7 @@ app.get('/api/nodes/:id', requireAdmin, async(req,res)=>{ try { const n=await db
     
     const ports=await dbAll('SELECT port,server_id,protocol FROM node_port_allocations WHERE node_id=? ORDER BY port',[n.id]); 
     const servers=await dbAll('SELECT id,name,ram,cpu,disk,port,status,server_type,version FROM servers WHERE node_id=? ORDER BY id',[n.id]); 
-    res.json({node:{...n,status:actualStatus,token_hash:undefined,port_ranges:JSON.parse(n.port_ranges||'[]'),resources:JSON.parse(n.resources_json||'null')},ports,servers,availablePorts:await getNodeAvailablePorts(n.id)}); }catch(e){nodeError(res,e,500);} });
+    res.json({node:{...n,status:actualStatus,token_hash:undefined,token:undefined,port_ranges:JSON.parse(n.port_ranges||'[]'),resources:JSON.parse(n.resources_json||'null')},ports,servers,availablePorts:await getNodeAvailablePorts(n.id)}); }catch(e){nodeError(res,e,500);} });
 app.patch('/api/nodes/:id', requireAdmin, async(req,res)=>{ 
   try { 
     const id=nodeInt(req.params.id,1,2147483647,'id');
@@ -13242,6 +13450,478 @@ setInterval(async()=>{
 
 // Periodically mark stale agents offline without touching local servers.
 setInterval(async()=>{try{await dbRun("UPDATE nodes SET status='offline' WHERE status='online' AND name != 'Local Node' AND (last_heartbeat IS NULL OR last_heartbeat < datetime('now','-90 seconds'))");}catch(e){console.error('[nodes] stale check',e.message);}},30000).unref?.();
+
+// ================================================
+// AEGISPANEL API v1 (public, token-authenticated)
+//
+// Authentication: create a token with a browser admin session via
+//   POST /api/admin/api-tokens
+// then send:  Authorization: Bearer aep_...
+//
+// Tokens carry admin privileges identical to the creating admin's
+// browser session, and work on ALL /api/* routes. Management of
+// tokens themselves requires a browser session — tokens cannot
+// mint, list, or revoke tokens.
+// ================================================
+
+const sanitizeApiTokenRow = (row) => ({
+    id: row.id,
+    name: row.name,
+    prefix: row.prefix,
+    created_by: row.created_by,
+    created_by_username: row.created_by_username || undefined,
+    created_at: row.created_at,
+    last_used_at: row.last_used_at,
+    revoked_at: row.revoked_at
+});
+
+// Create an API token. Plaintext is returned exactly once.
+app.post('/api/admin/api-tokens', requireAdmin, rejectApiToken, async (req, res) => {
+    try {
+        const name = String(req.body?.name || '').trim();
+
+        if (!name || name.length > 80) {
+            return res.status(400).json({ error: 'Token name required (1-80 characters)' });
+        }
+
+        const rawToken = 'aep_' + crypto.randomBytes(32).toString('base64url');
+        const prefix = rawToken.slice(0, 12);
+        const tokenHash = sha256Hex(rawToken);
+
+        const result = await dbRun(
+            'INSERT INTO api_tokens (name, prefix, token_hash, created_by) VALUES (?, ?, ?, ?)',
+            [name, prefix, tokenHash, req.session.user.id]
+        );
+
+        const row = await dbGet('SELECT * FROM api_tokens WHERE id = ?', [result.lastID]);
+
+        res.status(201).json({
+            ...sanitizeApiTokenRow(row),
+            token: rawToken,
+            warning: 'Copy this token now. Only its hash is stored; it cannot be retrieved later.'
+        });
+    } catch (err) {
+        console.error('[api-tokens] create error:', err);
+        res.status(500).json({ error: 'Failed to create API token' });
+    }
+});
+
+// List API tokens (never includes hashes or plaintext).
+app.get('/api/admin/api-tokens', requireAdmin, rejectApiToken, async (req, res) => {
+    try {
+        const rows = await dbAll(`
+            SELECT t.id, t.name, t.prefix, t.created_by, t.created_at, t.last_used_at, t.revoked_at,
+                   u.username AS created_by_username
+            FROM api_tokens t
+            LEFT JOIN users u ON u.id = t.created_by
+            ORDER BY t.id DESC
+        `);
+        res.json({ tokens: rows.map(sanitizeApiTokenRow) });
+    } catch (err) {
+        console.error('[api-tokens] list error:', err);
+        res.status(500).json({ error: 'Failed to list API tokens' });
+    }
+});
+
+// Revoke an API token (irreversible; the row is kept for audit).
+app.delete('/api/admin/api-tokens/:id', requireAdmin, rejectApiToken, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid token id' });
+        }
+
+        const row = await dbGet('SELECT * FROM api_tokens WHERE id = ?', [id]);
+        if (!row) return res.status(404).json({ error: 'Token not found' });
+        if (row.revoked_at) return res.status(400).json({ error: 'Token already revoked' });
+
+        await dbRun('UPDATE api_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
+
+        res.json({ success: true, id, revoked_at: new Date().toISOString() });
+    } catch (err) {
+        console.error('[api-tokens] revoke error:', err);
+        res.status(500).json({ error: 'Failed to revoke API token' });
+    }
+});
+
+// Health/identity check for tokens.
+app.get('/api/v1', requireAdmin, (req, res) => {
+    res.json({
+        api: 'AegisPanel API',
+        version: 'v1',
+        authenticated_as: req.session.user.username,
+        ...(req.apiToken ? { token: { id: req.apiToken.id, name: req.apiToken.name, prefix: req.apiToken.prefix } } : { token: null })
+    });
+});
+
+// ------------------------------------------------
+// v1 SERVERS
+// ------------------------------------------------
+
+const V1_SERVER_COLUMNS = 'id,name,description,owner_id,ram,cpu,disk,port,status,server_ip,ip_alias,port_alias,additional_ports,version,server_type,node_id,allocation_limit,created_at';
+
+const serializeV1Server = (s) => {
+    let additionalPorts = [];
+    try { additionalPorts = JSON.parse(s.additional_ports || '[]'); } catch (_) {}
+    return {
+        id: s.id,
+        name: s.name,
+        description: s.description || '',
+        owner_id: s.owner_id,
+        limits: {
+            ram_mb: s.ram,
+            cpu: s.cpu,
+            disk_mb: s.disk
+        },
+        port: s.port,
+        status: s.status,
+        server_ip: s.server_ip || '',
+        ip_alias: s.ip_alias || null,
+        port_alias: s.port_alias || null,
+        additional_ports: additionalPorts,
+        allocation_limit: s.allocation_limit ?? 5,
+        version: s.version,
+        server_type: s.server_type,
+        node_id: s.node_id,
+        created_at: s.created_at
+    };
+};
+
+// List all servers (with node name when attached to a node).
+app.get('/api/v1/servers', requireAdmin, async (req, res) => {
+    try {
+        const rows = await dbAll(`
+            SELECT s.${V1_SERVER_COLUMNS.split(',').join(', s.')}, n.name AS node_name
+            FROM servers s
+            LEFT JOIN nodes n ON n.id = s.node_id
+            ORDER BY s.id
+        `);
+
+        res.json({
+            servers: rows.map((s) => ({
+                ...serializeV1Server(s),
+                node_name: s.node_name || null
+            }))
+        });
+    } catch (err) {
+        console.error('[api/v1] list servers error:', err);
+        res.status(500).json({ error: 'Failed to list servers' });
+    }
+});
+
+// Server details.
+app.get('/api/v1/servers/:id', requireAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid server id' });
+        }
+
+        const s = await dbGet(`SELECT ${V1_SERVER_COLUMNS} FROM servers WHERE id = ?`, [id]);
+        if (!s) return res.status(404).json({ error: 'Server not found' });
+
+        const node = s.node_id
+            ? await dbGet('SELECT id, name, ip_address, daemon_port, status FROM nodes WHERE id = ?', [s.node_id])
+            : null;
+
+        res.json({ server: serializeV1Server(s), node });
+    } catch (err) {
+        console.error('[api/v1] get server error:', err);
+        res.status(500).json({ error: 'Failed to fetch server' });
+    }
+});
+
+// Power a server: { action: start | stop | restart | kill }
+app.post('/api/v1/servers/:id/power', requireAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid server id' });
+        }
+
+        const action = String(req.body?.action || '').toLowerCase();
+        if (!['start', 'stop', 'restart', 'kill'].includes(action)) {
+            return res.status(400).json({ error: 'action must be one of: start, stop, restart, kill' });
+        }
+
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [id]);
+        if (!server) return res.status(404).json({ error: 'Server not found' });
+
+        if (action === 'start') {
+            if (await isServerRunning(id)) {
+                return res.status(400).json({ error: 'Server already running' });
+            }
+            if (!global.localUptimeTracker) global.localUptimeTracker = {};
+            global.localUptimeTracker[id] = {
+                startTime: null, lastRemoteUptime: 0, lastStatus: 'offline', receivedTime: Date.now()
+            };
+            const started = await startServer(id);
+            return res.status(started ? 200 : 500).json({ success: !!started, action, message: started ? 'Server started' : 'Failed to start server' });
+        }
+
+        if (action === 'stop') {
+            const stopped = await stopServer(id);
+            return res.status(stopped ? 200 : 500).json({ success: !!stopped, action, message: stopped ? 'Server stopped' : 'Failed to stop server' });
+        }
+
+        if (action === 'kill') {
+            const killed = await stopServer(id, true);
+            return res.status(killed ? 200 : 500).json({ success: !!killed, action, message: killed ? 'Server killed' : 'Failed to kill server' });
+        }
+
+        // restart
+        if (server.status !== 'running') {
+            return res.status(400).json({ error: 'Server not running' });
+        }
+        const stopped = await stopServer(id);
+        if (!stopped) return res.status(500).json({ success: false, action, error: 'Failed to stop server' });
+        await new Promise(r => setTimeout(r, 2000));
+        const started = await startServer(id);
+        res.status(started ? 200 : 500).json({ success: !!started, action, message: started ? 'Server restarted' : 'Failed to start server after stopping' });
+    } catch (err) {
+        console.error('[api/v1] power error:', err);
+        res.status(500).json({ error: err.message || 'Failed to change power state' });
+    }
+});
+
+// ------------------------------------------------
+// v1 NODES
+// ------------------------------------------------
+
+const serializeV1Node = (n) => {
+    let portRanges = [];
+    let resources = null;
+    try { portRanges = JSON.parse(n.port_ranges || '[]'); } catch (_) {}
+    try { resources = JSON.parse(n.resources_json || 'null'); } catch (_) {}
+    // Never expose token / token_hash.
+    return {
+        id: n.id,
+        name: n.name,
+        description: n.description || '',
+        location: n.location || '',
+        country_code: n.country_code || '',
+        ip_address: n.ip_address,
+        ip_alias: n.ip_alias || null,
+        daemon_port: n.daemon_port,
+        port_ranges: portRanges,
+        ram_mb: n.ram_mb,
+        cpu_cores: n.cpu_cores,
+        disk_mb: n.disk_mb,
+        enabled: !!n.enabled,
+        status: n.status,
+        last_heartbeat: n.last_heartbeat,
+        daemon_version: n.daemon_version || null,
+        nodejs_version: n.nodejs_version || null,
+        os_info: n.os_info || null,
+        resources,
+        created_at: n.created_at
+    };
+};
+
+const recomputeNodeStatus = (n) => {
+    const last = n.last_heartbeat ? new Date(n.last_heartbeat).getTime() : null;
+    const stale = !last || (Date.now() - last) > NODE_HEARTBEAT_TIMEOUT_MS;
+    return stale ? 'offline' : 'online';
+};
+
+// List nodes (token fields are never returned).
+app.get('/api/v1/nodes', requireAdmin, async (req, res) => {
+    try {
+        const rows = await dbAll('SELECT * FROM nodes ORDER BY id');
+
+        const nodes = await Promise.all(rows.map(async (n) => {
+            const serverCount = await dbGet('SELECT COUNT(*) AS c FROM servers WHERE node_id = ?', [n.id]);
+            return {
+                ...serializeV1Node(n),
+                status: recomputeNodeStatus(n),
+                server_count: serverCount?.c || 0
+            };
+        }));
+
+        res.json({ nodes });
+    } catch (err) {
+        console.error('[api/v1] list nodes error:', err);
+        res.status(500).json({ error: 'Failed to list nodes' });
+    }
+});
+
+// Node details with allocations and attached servers.
+app.get('/api/v1/nodes/:id', requireAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid node id' });
+        }
+
+        const n = await dbGet('SELECT * FROM nodes WHERE id = ?', [id]);
+        if (!n) return res.status(404).json({ error: 'Node not found' });
+
+        const ports = await dbAll('SELECT port, server_id, protocol FROM node_port_allocations WHERE node_id = ? ORDER BY port', [id]);
+        const servers = await dbAll('SELECT id, name, ram, cpu, disk, port, status, server_type, version FROM servers WHERE node_id = ? ORDER BY id', [id]);
+
+        res.json({
+            node: { ...serializeV1Node(n), status: recomputeNodeStatus(n) },
+            ports,
+            servers
+        });
+    } catch (err) {
+        console.error('[api/v1] get node error:', err);
+        res.status(500).json({ error: 'Failed to fetch node' });
+    }
+});
+
+// ------------------------------------------------
+// v1 USERS
+// ------------------------------------------------
+
+const USERNAME_PATTERN = /^[A-Za-z0-9_.-]{3,40}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const USER_ROLES = ['user', 'admin'];
+const USER_STATUSES = ['active', 'suspended'];
+
+const serializeV1User = (u) => ({
+    id: u.id,
+    username: u.username,
+    email: u.email,
+    role: u.role,
+    status: u.status,
+    display_name: u.display_name || null,
+    created_at: u.created_at,
+    updated_at: u.updated_at
+});
+
+// List users (password hashes are never returned).
+app.get('/api/v1/users', requireAdmin, async (req, res) => {
+    try {
+        const rows = await dbAll('SELECT id, username, email, role, status, display_name, created_at, updated_at FROM users ORDER BY id');
+        res.json({ users: rows.map(serializeV1User) });
+    } catch (err) {
+        console.error('[api/v1] list users error:', err);
+        res.status(500).json({ error: 'Failed to list users' });
+    }
+});
+
+// User details.
+app.get('/api/v1/users/:id', requireAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid user id' });
+        }
+
+        const user = await dbGet('SELECT id, username, email, role, status, display_name, created_at, updated_at FROM users WHERE id = ?', [id]);
+        if (!user) return res.status(404).json({ error: 'User not found' });
+
+        res.json({ user: serializeV1User(user) });
+    } catch (err) {
+        console.error('[api/v1] get user error:', err);
+        res.status(500).json({ error: 'Failed to fetch user' });
+    }
+});
+
+// Create a user. Passwords are bcrypt-hashed (cost 10).
+app.post('/api/v1/users', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const username = String(b.username || '').trim();
+        const email = String(b.email || '').trim().toLowerCase();
+        const password = String(b.password || '');
+        const role = String(b.role || 'user').toLowerCase();
+        const status = String(b.status || 'active').toLowerCase();
+
+        if (!USERNAME_PATTERN.test(username)) {
+            return res.status(400).json({ error: 'Username must be 3-40 chars: letters, digits, _ . -' });
+        }
+        if (!EMAIL_PATTERN.test(email) || email.length > 253) {
+            return res.status(400).json({ error: 'Invalid email address' });
+        }
+        if (password.length < 8) {
+            return res.status(400).json({ error: 'Password must be at least 8 characters' });
+        }
+        if (!USER_ROLES.includes(role)) {
+            return res.status(400).json({ error: 'role must be "user" or "admin"' });
+        }
+        if (!USER_STATUSES.includes(status)) {
+            return res.status(400).json({ error: 'status must be "active" or "suspended"' });
+        }
+
+        const existing = await dbGet('SELECT id FROM users WHERE username = ? OR email = ?', [username, email]);
+        if (existing) {
+            return res.status(409).json({ error: 'Username or email already exists' });
+        }
+
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const result = await dbRun(
+            'INSERT INTO users (username, email, password, role, status) VALUES (?, ?, ?, ?, ?)',
+            [username, email, hashedPassword, role, status]
+        );
+
+        const user = await dbGet('SELECT id, username, email, role, status, display_name, created_at, updated_at FROM users WHERE id = ?', [result.lastID]);
+
+        res.status(201).json({ user: serializeV1User(user) });
+    } catch (err) {
+        console.error('[api/v1] create user error:', err);
+        res.status(500).json({ error: 'Failed to create user' });
+    }
+});
+
+// Update a user's role/status (at least one of role|status required).
+app.patch('/api/v1/users/:id', requireAdmin, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'Invalid user id' });
+        }
+
+        const existing = await dbGet('SELECT id, role, status FROM users WHERE id = ?', [id]);
+        if (!existing) return res.status(404).json({ error: 'User not found' });
+
+        const b = req.body || {};
+        const updates = [];
+        const values = [];
+
+        if (b.role !== undefined) {
+            const role = String(b.role).toLowerCase();
+            if (!USER_ROLES.includes(role)) {
+                return res.status(400).json({ error: 'role must be "user" or "admin"' });
+            }
+            // Guard against locking ourselves out: demoting the last admin is rejected.
+            if (role !== 'admin' && existing.role === 'admin') {
+                const admins = await dbGet(`SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND status = 'active'`);
+                if ((admins?.c || 0) <= 1) {
+                    return res.status(400).json({ error: 'Cannot demote the last active admin' });
+                }
+            }
+            updates.push('role = ?');
+            values.push(role);
+        }
+
+        if (b.status !== undefined) {
+            const status = String(b.status).toLowerCase();
+            if (!USER_STATUSES.includes(status)) {
+                return res.status(400).json({ error: 'status must be "active" or "suspended"' });
+            }
+            updates.push('status = ?');
+            values.push(status);
+        }
+
+        if (updates.length === 0) {
+            return res.status(400).json({ error: 'Provide role and/or status to update' });
+        }
+
+        updates.push("updated_at = datetime('now')");
+        values.push(id);
+
+        await dbRun(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, values);
+
+        const user = await dbGet('SELECT id, username, email, role, status, display_name, created_at, updated_at FROM users WHERE id = ?', [id]);
+
+        res.json({ user: serializeV1User(user) });
+    } catch (err) {
+        console.error('[api/v1] update user error:', err);
+        res.status(500).json({ error: 'Failed to update user' });
+    }
+});
 
 // START SERVER
 // ================================================

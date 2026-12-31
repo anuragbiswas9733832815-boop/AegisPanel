@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# AegisPanel Installer v3.0
+# AegisPanel Installer v3.1
 # Author: AegisPanel
 # Repository: https://github.com/anuragbiswas9733832815-boop/AegisPanel
 # Process Manager: PM2
@@ -1378,11 +1378,18 @@ Java                   : $(java -version 2>&1 | head -n1 || echo "not installed"
 EOF
 
 if [[ "$MODE" == "panel" || "$MODE" == "both" || "$MODE" == "update-panel" || "$MODE" == "update" ]]; then
+# Resolve the repo-level version file (repo root; parent of panel/ in the monorepo layout)
+panel_root_for_version="${PANEL_ROOT_SUMMARY:-$DEFAULT_PANEL_DIR}"
+panel_version_file="$panel_root_for_version/version"
+[[ -f "$panel_version_file" ]] || panel_version_file="$panel_root_for_version/../version"
+PANEL_VERSION_SUMMARY="$(tr -d '[:space:]' < "$panel_version_file" 2>/dev/null || echo "unknown")"
+
 cat <<EOF
 
 PANEL
 
 Process Name           : $PANEL_PROCESS
+Panel Version          : ${PANEL_VERSION_SUMMARY:-unknown}
 Panel URL              : ${PANEL_URL_SUMMARY:-see install output}
 Install Directory      : ${PANEL_ROOT_SUMMARY:-$DEFAULT_PANEL_DIR}
 Configuration          : ${PANEL_CONFIG_SUMMARY:-${DEFAULT_PANEL_DIR}/.env}
