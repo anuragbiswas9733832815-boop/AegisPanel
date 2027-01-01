@@ -17,3 +17,6 @@ panel/eggs-cache/
 # Node runtime data — must never be committed
 daemon/servers/
 daemon/logs/
+
+# Local scratch / verification harness — never committed
+.scratch/

@@ -889,19 +889,25 @@ async function cmdStart(serverId, payload) {
     applyEggConfigFiles(dir, egg.config_files, { port: payload.port || 25565, env: egg.env || {} });
     const startup = eggSubstitution(egg.startup_raw || '', { port: payload.port || 25565, env: egg.env || {} }).trim();
     if (!startup) throw new Error('Egg startup command is empty — re-import the egg');
-    const startParts = eggSplitArgs(startup).map(eggUnquote);
-    if (!startParts.length) throw new Error('Egg startup command could not be parsed');
     const containerName = eggContainerName(serverId);
+    // Runtime layout matches the wings convention eggs are written for:
+    // server files at /home/container. /mnt/server and /data are mounted too
+    // for eggs that reference those paths (and for backwards compatibility).
+    // The startup is run through bash because catalog eggs routinely contain
+    // bashisms ([[ … ]]) and ${VAR} expansions resolved from the egg env that
+    // the panel injected via -e. Signal stop falls back to docker kill after
+    // the usual grace period if bash stays in the foreground.
     const dockerArgs = [
       'run', '--rm', '-i',
       '--name', containerName,
       '--network', 'host',
+      '-v', `${dir}:/home/container`,
       '-v', `${dir}:/mnt/server`,
       '-v', `${dir}:/data`,
-      '-w', '/mnt/server',
+      '-w', '/home/container',
       ...eggEnvArgs(egg.env || {}),
       String(egg.image || ''),
-      ...startParts
+      '/bin/bash', '-c', startup
     ];
     log(`[egg] starting ${containerName} from ${egg.image}: ${startup}`);
     child = spawn('docker', dockerArgs, {
@@ -1146,7 +1152,7 @@ async function cmdStop(serverId, payload) {
 }
 
 async function cmdRestart(serverId, payload) {
-  await cmdStop(serverId, { force: payload.force });
+  await cmdStop(serverId, { force: payload.force, egg: payload && payload.egg });
   await new Promise(r => setTimeout(r, 2000));
   return await cmdStart(serverId, payload);
 }
@@ -1236,8 +1242,8 @@ async function cmdReinstall(serverId, payload) {
   return { ok: true, result: { type, version } };
 }
 
-async function cmdDelete(serverId) {
-  await cmdStop(serverId, { force: true });
+async function cmdDelete(serverId, payload) {
+  await cmdStop(serverId, { force: true, egg: payload && payload.egg });
   const dir = serverDir(serverId);
   if (fs.existsSync(dir)) {
     await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
@@ -1489,13 +1495,6 @@ function applyEggConfigFiles(dir, configFiles, ctx) {
   }
 }
 
-function eggSplitArgs(startup) {
-  return String(startup || '').match(/(?:[^\s"]+|"[^"]*")+/g) || [];
-}
-function eggUnquote(arg) {
-  return arg.replace(/^"(.*)"$/, '$1');
-}
-
 // Runs the egg's install script inside Docker — only ever called for eggs the
 // admin explicitly trusted on the review card (payload.egg.install is set by
 // the panel only in that case). Script is piped to the entrypoint on stdin.
@@ -1507,6 +1506,7 @@ async function eggRunInstall(serverId, egg, dir) {
     'run', '--rm', '-i',
     '--name', eggContainerName(serverId) + '-install',
     '-v', `${dir}:/mnt/server`,
+    '-v', `${dir}:/home/container`,
     '-v', `${dir}:/data`,
     '-w', '/mnt/server',
     ...envArgs,

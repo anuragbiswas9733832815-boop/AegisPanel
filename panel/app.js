@@ -60,6 +60,32 @@ function resolveStartupForDisplay(command, server) {
     return cmd.replace(/\{xms\}/g, xms).replace(/\{ram\}/g, ram).replace(/\{jar\}/g, 'server.jar');
 }
 
+// Egg (Docker) servers: the runtime spec — image, env vars, startup and stop
+// command — is stored on the server row in `egg_config`. Every lifecycle
+// payload to the node must carry it, or the daemon falls back to the plain-jar
+// path and the container never starts.
+function parseEggSpec(server) {
+    try {
+        if (!server || !server.egg_config) return null;
+        const spec = JSON.parse(server.egg_config);
+        return spec && typeof spec === 'object' && !Array.isArray(spec) ? spec : null;
+    } catch { return null; }
+}
+// Preview substitution matching the daemon's eggSubstitution(): {{VAR}},
+// {{env.VAR}}, {{server.build.env.VAR}} and {{server.build.default.port}}.
+// ${VAR} is NOT substituted — the container's shell expands those at boot.
+function substituteEggStartup(startupRaw, env, port) {
+    return String(startupRaw == null ? '' : startupRaw).replace(/\{\{\s*([^}\s][^}]*?)\s*\}\}/g, (whole, innerRaw) => {
+        const inner = String(innerRaw).trim();
+        const lower = inner.toLowerCase();
+        if (lower === 'server.build.default.port') return String(port == null ? 25565 : port);
+        let m = /^server\.build\.env\.([A-Za-z_][A-Za-z0-9_]*)$/i.exec(inner) || /^env\.([A-Za-z_][A-Za-z0-9_]*)$/i.exec(inner);
+        if (m) { const v = env ? env[m[1]] : undefined; return v == null ? whole : String(v); }
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(inner)) { const v = env ? env[inner] : undefined; return v == null ? whole : String(v); }
+        return whole; // leave unknown placeholders visible rather than blank them
+    });
+}
+
 // Run an async worker over items with a bounded number of concurrent tasks.
 // Used for fan-out jobs (e.g. per-server remote status checks) so a large fleet
 // finishes in ~ceil(N/limit) rounds instead of N sequential round-trips, without
@@ -2340,6 +2366,19 @@ async function getTemplateVars(req, server = null, additionalVars = {}) {
         }
     }
     
+    // Let every template hide Minecraft-only UI for eggs/runtimes without
+    // each route having to compute it. additionalVars may override.
+    let serverRuntime = null;
+    if (server) {
+        const _t = String(server.server_type || '').toLowerCase();
+        serverRuntime = {
+            kind: server.egg_config ? 'egg' : (_t === 'static' || _t === 'nodeapp') ? 'runtime'
+                : (_t === 'velocity' || _t === 'bungeecord' || _t === 'waterfall') ? 'proxy' : 'minecraft',
+            isEgg: !!server.egg_config,
+            showMcSidebar: !isEggOrRuntimeServer(server)
+        };
+    }
+
     return {
         settings: globalSettings,
         user: userWithTheme,
@@ -2347,6 +2386,7 @@ async function getTemplateVars(req, server = null, additionalVars = {}) {
         server: server,
         unreadCount: unreadCount,
         req: req, // Pass request object for path detection
+        serverRuntime,
         ...additionalVars
     };
 }
@@ -2536,6 +2576,13 @@ async function autoEnableRcon(serverId) {
     const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
     if (!server) return false;
     
+    // Eggs and app runtimes have no server.properties and no RCON — enabling
+    // it there would be a no-op masquerading as a fix.
+    if (isEggOrRuntimeServer(server)) {
+        console.log(`RCON auto-enable skipped for server ${serverId} — not a Minecraft server`);
+        return false;
+    }
+    
     // Remote-only architecture: all servers must have node_id
     if (!server.node_id) {
       console.error(`❌ Cannot enable RCON for server ${serverId} - no node_id assigned (remote-only architecture)`);
@@ -2658,6 +2705,63 @@ async function getServerNode(serverId) {
   return server.node_id;
 }
 
+// Classify a server so the UI can hide Minecraft-only affordances.
+// Egg installs are Docker containers (egg_config set) and app runtimes are
+// not Java servers either — both get the generic treatment. Proxies keep the
+// old behavior (jar plugins still exist there); a wrongly-blocked page is
+// worse than an extra link someone ignores.
+function isEggOrRuntimeServer(server) {
+    if (!server) return false;
+    if (server.egg_config) return true;
+    const t = String(server.server_type || '').toLowerCase();
+    return t === 'static' || t === 'nodeapp';
+}
+// Resolve everything the startup page needs for an egg server in one place.
+// Read-only: image/env/commands come from the row's egg_config snapshot, with
+// variable metadata (editable/viewable/description) joined from the egg type
+// when it is still imported. Preview substitution mirrors the daemon.
+async function buildEggView(server) {
+    const spec = parseEggSpec(server);
+    if (!spec) return null;
+    let meta = new Map();
+    try {
+        const type = spec.egg_key ? await getCustomType(spec.egg_key) : null;
+        let variables = [];
+        try { variables = JSON.parse((type && type.variables) || '[]') || []; } catch { variables = []; }
+        for (const v of (Array.isArray(variables) ? variables : [])) {
+            const key = String(v.env_variable || '').trim();
+            if (key) meta.set(key, v);
+        }
+    } catch (err) {
+        console.warn(`[egg] could not load variable metadata for ${spec.egg_key}:`, err.message);
+    }
+    const env = (spec.env && typeof spec.env === 'object') ? spec.env : {};
+    const envList = Object.keys(env).sort().map(key => {
+        const m = meta.get(key) || {};
+        return {
+            key,
+            value: String(env[key] == null ? '' : env[key]),
+            description: String(m.description || '').slice(0, 300),
+            userEditable: m.user_editable !== false,
+            userViewable: m.user_viewable !== false,
+            isDefault: false
+        };
+    });
+    return {
+        name: String(spec.name || 'Egg'),
+        eggKey: String(spec.egg_key || ''),
+        image: String(spec.image || ''),
+        stopCommand: String(spec.stop_command || '^C'),
+        startupRaw: String(spec.startup_raw || ''),
+        preview: substituteEggStartup(spec.startup_raw, env, server.port),
+        installTrusted: !!(spec.install && spec.install.script),
+        configFiles: (Array.isArray(spec.config_files) ? spec.config_files : [])
+            .map(f => (f && typeof f === 'object') ? String(f.file || '') : '')
+            .filter(Boolean).slice(0, 20),
+        env: envList
+    };
+}
+
 // ================================================
 // PORT PROTECTION & VALIDATION
 // ================================================
@@ -2665,8 +2769,14 @@ async function getServerNode(serverId) {
 // Validate and fix server port before startup
 async function validateAndFixServerPort(serverId) {
   try {
-    const server = await dbGet('SELECT id, port, node_id FROM servers WHERE id = ?', [serverId]);
+    const server = await dbGet('SELECT id, port, node_id, server_type, egg_config FROM servers WHERE id = ?', [serverId]);
     if (!server) throw new Error('Server not found');
+    
+    // Eggs and app runtimes have no server.properties to port-correct; the
+    // daemon would no-op anyway, so don't queue the no-op.
+    if (isEggOrRuntimeServer(server)) {
+        return { status: 'skipped', reason: 'not a minecraft server', port: server.port };
+    }
     
     // Remote-only architecture: all servers must have node_id
     if (!server.node_id) {
@@ -2741,10 +2851,12 @@ async function startServer(serverId) {
   await dbRun("UPDATE servers SET status = 'starting' WHERE id = ?", [serverId]);
   try {
     // Queue the command with startup_command from database and PORT from database
+    const startEgg = parseEggSpec(server);
     await queueNodeAction(server.node_id, serverId, 'start', { 
       startup_command: server.startup_command,
       ram: server.ram,
-      port: server.port  // CRITICAL: Pass actual database port to remote node
+      port: server.port,  // CRITICAL: Pass actual database port to remote node
+      ...(startEgg ? { egg: startEgg } : {})
     });
     console.log(`✅ Start command queued with port ${server.port} for server ${serverId}`);
     emitConsoleLog(serverId, 'Start command queued to remote node. Server should be starting...', 'system');
@@ -2770,7 +2882,8 @@ async function stopServer(serverId, force = false) {
   await dbRun("UPDATE servers SET status = 'stopping' WHERE id = ?", [serverId]);
   try {
     // Just queue the command, don't wait for result
-    await queueNodeAction(remoteServer.node_id, serverId, 'stop', { force: !!force });
+    const stopEgg = parseEggSpec(remoteServer);
+    await queueNodeAction(remoteServer.node_id, serverId, 'stop', { force: !!force, ...(stopEgg ? { egg: stopEgg } : {}) });
     emitConsoleLog(serverId, 'Stop command queued to remote node. Server should be stopping...', 'system');
     return true;
   } catch (err) {
@@ -6280,10 +6393,33 @@ app.get('/admin/servers/:id/edit', requireAdmin, async (req, res) => {
         }
         
         const users = await dbAll('SELECT id, username, email FROM users ORDER BY username ASC');
-        
+
+        // Egg servers get the Egg Runtime card instead of the Java command field
+        let eggInfo = null;
+        const eggSpecForEdit = parseEggSpec(editServer);
+        if (eggSpecForEdit) {
+            let images = [];
+            try {
+                const customType = eggSpecForEdit.egg_key ? await getCustomType(eggSpecForEdit.egg_key) : null;
+                images = Object.entries(JSON.parse((customType && customType.docker_images) || '{}') || {})
+                    .filter(([, img]) => typeof img === 'string' && img.trim())
+                    .map(([label, image]) => ({ label, image }));
+            } catch (e) { console.warn('Could not load egg images for edit page:', e.message); }
+            eggInfo = {
+                name: eggSpecForEdit.name || 'egg',
+                eggKey: eggSpecForEdit.egg_key || '',
+                images,
+                current: String(eggSpecForEdit.image || ''),
+                currentStartup: String(eggSpecForEdit.startup_raw || ''),
+                currentStop: String(eggSpecForEdit.stop_command || '^C'),
+                installTrusted: !!(eggSpecForEdit.install && eggSpecForEdit.install.script)
+            };
+        }
+
         res.render('admin/server-edit', await getTemplateVars(req, null, {
             editServer,
             users,
+            eggInfo,
             currentPage: 'admin-server-edit',
             title: `Edit Server - ${editServer.name}`
         }));
@@ -6609,9 +6745,35 @@ app.post('/admin/servers/:id/update', requireAdmin, async (req, res) => {
         }
         
         // Get current server info
-        const currentServer = await dbGet('SELECT port, node_id, server_type FROM servers WHERE id = ?', [serverId]);
+        const currentServer = await dbGet('SELECT port, node_id, server_type, egg_config, startup_command FROM servers WHERE id = ?', [serverId]);
         if (!currentServer) {
             return res.status(404).json({ error: 'Server not found' });
+        }
+        // Egg servers: the Advanced card posts egg_* fields instead of
+        // startup_command — apply them to the egg snapshot first (the node
+        // container reads egg_config, not servers.startup_command).
+        let effectiveStartupCommand = null;
+        if (currentServer.egg_config) {
+            try {
+                const spec = JSON.parse(currentServer.egg_config);
+                let specChanged = false;
+                const cleanField = (v, max) => typeof v === 'string' ? v.replace(/[\r\n\0]/g, '').trim().slice(0, max) : '';
+                const newStartup = cleanField(req.body.egg_startup_raw, 1500);
+                if (newStartup && newStartup !== String(spec.startup_raw || '')) { spec.startup_raw = newStartup; specChanged = true; }
+                const newStop = cleanField(req.body.egg_stop_command, 100);
+                if (newStop && newStop !== String(spec.stop_command || '')) { spec.stop_command = newStop; specChanged = true; }
+                const newImage = cleanField(req.body.egg_image, 300);
+                if (newImage && newImage !== String(spec.image || '')) { spec.image = newImage; specChanged = true; }
+                if (specChanged) {
+                    await dbRun('UPDATE servers SET egg_config = ? WHERE id = ?', [JSON.stringify(spec), serverId]);
+                }
+                effectiveStartupCommand = String(spec.startup_raw || currentServer.startup_command || '');
+            } catch (err) {
+                console.error('Egg runtime update failed for server', serverId, err);
+                return res.status(500).json({ error: 'Could not update the egg runtime for this server' });
+            }
+        } else {
+            effectiveStartupCommand = startup_command || DEFAULT_STARTUP_COMMAND;
         }
         
         // Check if new port is different and if it's already in use
@@ -6631,7 +6793,7 @@ app.post('/admin/servers/:id/update', requireAdmin, async (req, res) => {
         // Update server including the port if changed and allocation_limit
         await dbRun(
             'UPDATE servers SET name = ?, description = ?, ram = ?, cpu = ?, disk = ?, server_ip = ?, ip_alias = ?, port_alias = ?, port = ?, owner_id = ?, startup_command = ?, backup_limit = ?, allocation_limit = ? WHERE id = ?',
-            [name, description, ram, cpu, disk, server_ip, ip_alias, port_alias, port, owner_id || currentServer.owner_id, startup_command || DEFAULT_STARTUP_COMMAND, parseInt(backup_limit) || 10, parseInt(allocation_limit) || 5, serverId]
+            [name, description, ram, cpu, disk, server_ip, ip_alias, port_alias, port, owner_id || currentServer.owner_id, effectiveStartupCommand, parseInt(backup_limit) || 10, parseInt(allocation_limit) || 5, serverId]
         );
         
         // Update server configuration with new port
@@ -6706,8 +6868,9 @@ app.post('/admin/servers/:id/delete', requireAdmin, async (req, res) => {
         }
         
         // Queue delete command to remote node
+        const adminDelEgg = parseEggSpec(server);
         try {
-            await queueNodeAction(server.node_id, serverId, 'delete', {});
+            await queueNodeAction(server.node_id, serverId, 'delete', { ...(adminDelEgg ? { egg: adminDelEgg } : {}) });
         } catch (err) {
             console.error(`Failed to queue delete command for node ${server.node_id}:`, err.message);
             return res.status(500).json({ error: 'Failed to queue server deletion on remote node: ' + err.message });
@@ -6768,6 +6931,22 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
             try { stored = JSON.parse(server.egg_config || '{}') || {}; } catch { stored = {}; }
             try {
                 const spec = buildEggSpecFromType(customType, { image: stored.image, envOverrides: stored.env });
+                // buildEggSpecFromType only applies env overrides to user_editable
+                // variables, so a stored value for a hidden (secret) variable would be
+                // silently reset to the type default here. The stored env is the
+                // server's own state, not user input — keep it for every variable the
+                // type still declares.
+                if (stored.env && typeof stored.env === 'object' && spec.env && typeof spec.env === 'object') {
+                    for (const key of Object.keys(spec.env)) {
+                        const ov = stored.env[key];
+                        if (ov != null && String(ov) !== '') spec.env[key] = String(ov).replace(/[\r\n\0]/g, '').slice(0, 500);
+                    }
+                }
+                // Admin edits to the running container's startup/stop commands
+                // (Egg Runtime card) must survive a reinstall — the type's
+                // import-time values are the defaults, not an override.
+                if (typeof stored.startup_raw === 'string' && stored.startup_raw.trim()) spec.startup_raw = stored.startup_raw.slice(0, 1500);
+                if (typeof stored.stop_command === 'string' && stored.stop_command.trim()) spec.stop_command = stored.stop_command.slice(0, 100);
                 reinstallPayload.egg = spec;
                 await dbRun('UPDATE servers SET egg_config = ? WHERE id = ?', [JSON.stringify(spec), serverId]);
             } catch (err) {
@@ -8304,6 +8483,12 @@ app.post('/servers/:id/command', requireAuth, async (req, res) => {
                         action: 'restart'
                     });
                 } else {
+                    const _srv = await dbGet('SELECT server_type, egg_config FROM servers WHERE id = ?', [serverId]).catch(() => null);
+                    if (isEggOrRuntimeServer(_srv)) {
+                        return res.status(400).json({
+                            error: 'This server type does not support RCON — console commands are not available for it from here.'
+                        });
+                    }
                     return res.status(400).json({ 
                         error: 'Could not enable RCON automatically. Please enable RCON manually in server.properties.',
                         hint: 'Add: enable-rcon=true, rcon.port=25575, rcon.password=admin123'
@@ -9583,8 +9768,10 @@ app.get('/servers/:id/settings', requireAuth, requirePermission('settings'), asy
         if (!server) return res.status(404).render('error', await getTemplateVars(req, null, { message: 'Server not found', status: 404, title: 'Error' }));
         
         const serverSettings = JSON.parse(server.settings || '{}');
-        const versions = await fetchMinecraftVersions(server.server_type);
-        const serverSoftware = getAvailableServerSoftware();
+        const eggView = await buildEggView(server);
+        // Eggs have no Minecraft version manifest — skip the (failing) fetch entirely
+        const versions = eggView ? [] : await fetchMinecraftVersions(server.server_type);
+        const serverSoftware = eggView ? {} : getAvailableServerSoftware();
         
         // Disk usage: fetch from remote node stats
         let diskUsage = 0;
@@ -9619,6 +9806,7 @@ app.get('/servers/:id/settings', requireAuth, requirePermission('settings'), asy
             serverSettings,
             versions,
             serverSoftware,
+            eggView,
             diskUsage: formatFileSize(diskUsage),
             diskUsagePercent,
             serverId,
@@ -9699,6 +9887,13 @@ app.post('/servers/:id/settings/update', requireAuth, requirePermission('setting
             return res.status(404).json({ error: 'Server not found' });
         }
         
+        // Eggs and app runtimes are not type-swappable from the settings page —
+        // their runtime comes from the egg/runtime, not from server_type.
+        const allowTypeChange = !!(version && serverType) && !isEggOrRuntimeServer(server);
+        if ((version || serverType) && !allowTypeChange) {
+            console.log(`Server ${serverId}: ignoring serverType/version change — egg/runtime server (${server.server_type})`);
+        }
+        
         if (server.owner_id !== req.session.user.id && req.session.user.role !== 'admin') {
             return res.status(403).json({ error: 'Access denied' });
         }
@@ -9713,8 +9908,8 @@ app.post('/servers/:id/settings/update', requireAuth, requirePermission('setting
         
         let message = 'Settings updated successfully';
         
-        // If version and serverType are provided, update them too
-        if (version && serverType) {
+        // If version and serverType are provided, update them too (MC-like servers only)
+        if (allowTypeChange) {
             updateQuery += ', version = ?, server_type = ?';
             updateFields.push(version, serverType);
             
@@ -9734,7 +9929,7 @@ app.post('/servers/:id/settings/update', requireAuth, requirePermission('setting
         await dbRun(updateQuery, updateFields);
         
         // If server type changed, update configuration files with existing port
-        if (version && serverType && serverType !== server.server_type) {
+        if (allowTypeChange && serverType !== server.server_type) {
             try {
                 // Use the existing port (don't change it)
                 await updateServerConfigurationPort(serverId, serverType, server.port);
@@ -10122,7 +10317,8 @@ app.post('/servers/:id/delete', requireAuth, async (req, res) => {
         // If remote server, queue action to daemon
         if (server.node_id) {
             console.log(`📤 Queuing delete command for remote node ${server.node_id}, server ${serverId}`);
-            await queueNodeAction(server.node_id, serverId, 'delete', {});
+            const delEgg = parseEggSpec(server);
+            await queueNodeAction(server.node_id, serverId, 'delete', { ...(delEgg ? { egg: delEgg } : {}) });
             // Delete from database
             await dbRun('DELETE FROM servers WHERE id = ?', [serverId]);
             return res.json({ success: true, message: 'Server deletion queued on remote node' });
@@ -10169,11 +10365,13 @@ app.post('/servers/:id/settings/reinstall', requireAuth, requirePermission('sett
         if (server.node_id) {
             console.log(`📤 Queuing reinstall command for remote node ${server.node_id}, server ${serverId}`);
             const _rtType = String(req.body.server_type || server.server_type || '');
+            const _egg = parseEggSpec(server);
             await queueNodeAction(server.node_id, serverId, 'reinstall', {
                 version: req.body.version || server.version,
                 serverType: _rtType,
                 ...((_rtType === 'static' || _rtType === 'nodeapp') ? { runtime: { kind: _rtType } } : {}),
-                ...((_rtType === 'nodeapp' && server.startup_command) ? { startup_command: server.startup_command } : {})
+                ...((_rtType === 'nodeapp' && server.startup_command) ? { startup_command: server.startup_command } : {}),
+                ...(_egg ? { egg: _egg } : {})
             });
             return res.json({ 
                 success: true, 
@@ -10263,6 +10461,27 @@ app.get('/servers/:id/startup', requireAuth, requirePermission('startup'), async
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) return res.status(404).send('Server not found');
 
+        const eggView = await buildEggView(server);
+
+        // Egg servers have no server.properties — skip the live-read entirely
+        // and hand the template the egg runtime instead of an empty editor.
+        if (eggView) {
+            return res.render('servers/startup', await getTemplateVars(req, server, {
+                startup: eggView.startupRaw,
+                eggView,
+                source: 'egg',
+                sourceError: null,
+                fileMtime: null,
+                groupedPropsJson: '[]',
+                success: req.query.success,
+                error: req.query.error,
+                serverId: server.id,
+                activePage: 'startup',
+                currentPage: 'startup',
+                title: `${server.name} - Startup`
+            }));
+        }
+
         const startup = resolveStartupForDisplay(server.startup_command, server);
 
         const live = await loadLiveProperties(server);
@@ -10304,6 +10523,7 @@ app.get('/servers/:id/startup/properties', requireAuth, requirePermission('start
         if (!await isAuthorized(req, serverId)) return res.status(403).json({ ok: false, error: 'Access denied' });
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) return res.status(404).json({ ok: false, error: 'Server not found' });
+        if (isEggOrRuntimeServer(server)) return res.status(400).json({ ok: false, error: 'server.properties is only available for Minecraft servers' });
 
         const live = await loadLiveProperties(server);
         if (!live.ok) return res.status(502).json({ ok: false, reason: live.reason, error: live.error || 'server.properties is not readable' });
@@ -10327,6 +10547,49 @@ app.post('/servers/:id/startup/update', requireAuth, requirePermission('startup'
         if (!server) return fail(404, 'Server not found');
 
         const body = req.body || {};
+
+        // ---- Egg servers: this route edits the egg's environment variables ----
+        // (user_editable only, per the egg type — never keys the egg did not opt
+        // into). The node picks them up on the next (re)start from egg_config.
+        const eggSpec = parseEggSpec(server);
+        if (eggSpec) {
+            const type = eggSpec.egg_key ? await getCustomType(eggSpec.egg_key) : null;
+            let typeVars = [];
+            try { typeVars = JSON.parse((type && type.variables) || '[]') || []; } catch { typeVars = []; }
+            if (!Array.isArray(typeVars)) typeVars = [];
+            const editable = new Map();
+            for (const v of typeVars) {
+                const key = String(v.env_variable || '').trim();
+                if (key && v.user_editable !== false) editable.set(key, v);
+            }
+            const currentEnv = (eggSpec.env && typeof eggSpec.env === 'object') ? { ...eggSpec.env } : {};
+            const submitted = body.egg_env && typeof body.egg_env === 'object' ? body.egg_env : {};
+            let changed = 0;
+            for (const [key, raw] of Object.entries(submitted)) {
+                if (!editable.has(key)) continue; // not egg-editable, or not an egg variable — ignored
+                const value = Array.isArray(raw) ? raw[raw.length - 1] : raw;
+                const clean = String(value == null ? '' : value).replace(/[\r\n\0]/g, '').slice(0, 500);
+                if (String(currentEnv[key] == null ? '' : currentEnv[key]) !== clean) {
+                    currentEnv[key] = clean;
+                    changed++;
+                }
+            }
+            if (changed) {
+                eggSpec.env = currentEnv;
+                const mirror = String(eggSpec.startup_raw || '').trim();
+                if (mirror) {
+                    await dbRun('UPDATE servers SET egg_config = ?, startup_command = ? WHERE id = ?',
+                        [JSON.stringify(eggSpec), mirror, serverId]);
+                } else {
+                    await dbRun('UPDATE servers SET egg_config = ? WHERE id = ?', [JSON.stringify(eggSpec), serverId]);
+                }
+            }
+            const message = changed
+                ? `${changed} environment variable${changed === 1 ? '' : 's'} saved — restart the server to apply`
+                : 'No environment changes were needed';
+            if (wantsJson) return res.json({ ok: true, message, changed });
+            return res.redirect(`/servers/${serverId}/startup?success=${encodeURIComponent(message)}`);
+        }
 
         // The file on the node is the baseline: nothing is written blind and no
         // key the file doesn't have can be injected through this form.
@@ -11372,6 +11635,9 @@ app.get('/servers/:id/plugins', requireAuth, requirePermission('plugins'), async
         }
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) return res.status(404).send('Server not found');
+        if (isEggOrRuntimeServer(server)) {
+            return res.redirect(`/servers/${serverId}/startup?error=${encodeURIComponent('Plugins are only available for Minecraft servers')}`);
+        }
         
 
         if (server.node_id) {
@@ -11511,6 +11777,9 @@ app.get('/servers/:id/players', requireAuth, requirePermission('players'), async
         if (!await isAuthorized(req, serverId)) return res.status(403).send('Access denied');
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) return res.status(404).send('Server not found');
+        if (isEggOrRuntimeServer(server)) {
+            return res.redirect(`/servers/${serverId}/startup?error=${encodeURIComponent('Players are only available for Minecraft servers')}`);
+        }
         let ops, whitelist, bannedPlayers, bannedIps, online, whitelistEnabled = false, maxPlayers = 20;
 
         if (server.node_id) {
@@ -12133,6 +12402,9 @@ app.get('/servers/:id/worlds', requireAuth, requirePermission('worlds'), async (
     if (!(await isAuthorized(req, serverId))) return res.status(403).send('Access denied');
     try {
       const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+      if (server && isEggOrRuntimeServer(server)) {
+          return res.redirect(`/servers/${serverId}/startup?error=${encodeURIComponent('Worlds are only available for Minecraft servers')}`);
+      }
       
 
       if (server.node_id) {
@@ -13327,6 +13599,9 @@ app.get('/servers/:id/properties', requireAuth, async (req, res) => {
         if (!server) {
             return res.status(404).send('Server not found');
         }
+        if (isEggOrRuntimeServer(server)) {
+            return res.redirect(`/servers/${serverId}/startup?error=${encodeURIComponent('server.properties is only available for Minecraft servers')}`);
+        }
 
         res.render('servers/properties', await getTemplateVars(req, server, {
             activePage: 'properties',
@@ -13349,6 +13624,9 @@ app.get('/servers/:id/properties/get', requireAuth, async (req, res) => {
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) {
             return res.status(404).json({ error: 'Server not found' });
+        }
+        if (isEggOrRuntimeServer(server)) {
+            return res.status(400).json({ error: 'server.properties is only available for Minecraft servers' });
         }
 
         // Same live source the startup editor uses. The old local read could only
@@ -13381,6 +13659,10 @@ app.post('/servers/:id/properties/save', requireAuth, async (req, res) => {
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) {
             return res.status(404).json({ error: 'Server not found' });
+        }
+
+        if (isEggOrRuntimeServer(server)) {
+            return res.status(400).json({ error: 'server.properties is only available for Minecraft servers' });
         }
 
         const { properties } = req.body;
@@ -13424,6 +13706,9 @@ app.post('/servers/:id/properties/reset', requireAuth, async (req, res) => {
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         if (!server) {
             return res.status(404).json({ error: 'Server not found' });
+        }
+        if (isEggOrRuntimeServer(server)) {
+            return res.status(400).json({ error: 'server.properties is only available for Minecraft servers' });
         }
 
         // Get default properties and ensure correct port
@@ -14865,13 +15150,13 @@ app.post('/api/nodes/:nodeId/commands/:commandId/result',requireNodeAgent,async(
     if (isServerExpired(_srv)) status = 'suspended';
   } catch (e) { console.error('[nodes] expiry check failed:', e.message); }
   await dbRun('UPDATE servers SET status=? WHERE id=? AND node_id=?',[status,cmd.server_id,req.node.id]);
-  if (!ok) emitConsoleLog(cmd.server_id, `Remote ${cmd.action} failed: ${cmd.error || 'unknown error'}`, 'error');
+  if (!ok) emitConsoleLog(cmd.server_id, `Remote ${cmd.action} failed: ${req.body && req.body.error ? String(req.body.error).slice(0, 500) : 'Remote action failed'}`, 'error');
 }if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}if(cmd.server_id&&ok&&cmd.action==='backup-create'){const _fn=(req.body&&req.body.result&&req.body.result.fileName)||null;if(_fn){offsiteBackupCopy(req.node.id,cmd.server_id,_fn).then(r=>{if(r&&r.ok)console.log('[backup-storage] offsite copy complete:',r.key);}).catch(err=>{console.error('[backup-storage] offsite copy failed:',err.message);logAudit(null,'backup.offsite_copy_failed','server',String(cmd.server_id),{fileName:_fn,error:String(err.message).slice(0,300)});});}}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:nodeId/commands/:commandId/progress',requireNodeAgent,async(req,res)=>{try{const id=nodeInt(req.params.commandId,1,2147483647,'commandId'),cmd=await dbGet('SELECT id,server_id,action FROM node_commands WHERE id=? AND node_id=?',[id,req.node.id]);if(!cmd)return res.status(404).json({error:'Command not found'});const b=req.body||{};const info=commandOpMap.get(id)||{opId:null};let percent=Number(b.percent)||0,current=Number(b.current)||0,total=Number(b.total)||0;let message=String(b.message||'').slice(0,300);if(info.bulk){percent=Math.round(((info.index+percent/100)/info.total)*100);current=info.index+1;total=info.total;message=`[${info.index+1}/${info.total}] ${info.path} — ${message}`;}if(info.opId&&percent<(info.lastPercent||0))return res.json({ok:true,dropped:'out-of-order'});if(info.opId)info.lastPercent=percent;if(cmd.server_id){io.to(`server:${cmd.server_id}`).emit('file-op-progress',{opId:info.opId||null,commandId:id,action:cmd.action,percent,current,total,message});}res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.get('/api/nodes/:nodeId/commands/:commandId',requireAdmin,async(req,res)=>{try{const c=await dbGet('SELECT id,node_id,server_id,action,status,result_json,error,created_at,updated_at FROM node_commands WHERE id=? AND node_id=?',[nodeInt(req.params.commandId,1,2147483647,'commandId'),nodeInt(req.params.nodeId,1,2147483647,'nodeId')]);if(!c)return res.status(404).json({error:'Command not found'});res.json({...c,result:JSON.parse(c.result_json||'null')});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:id/servers',requireAdmin,async(req,res)=>{try{const nodeId=nodeInt(req.params.id,1,2147483647,'nodeId'),b=req.body||{},node=await dbGet('SELECT * FROM nodes WHERE id=? AND enabled=1',[nodeId]);if(!node)return res.status(404).json({error:'Node not found or disabled'});const ram=nodeInt(b.ram,128,node.ram_mb,'ram'),cpu=Number(b.cpu||1),disk=nodeInt(b.disk||1024,256,node.disk_mb,'disk');if(!Number.isFinite(cpu)||cpu<=0||cpu>node.cpu_cores)throw new Error('CPU request exceeds node capacity');const used=await dbGet('SELECT COALESCE(SUM(ram),0) ram,COALESCE(SUM(cpu),0) cpu,COALESCE(SUM(disk),0) disk FROM servers WHERE node_id=?',[nodeId]);if(used.ram+ram>node.ram_mb||used.cpu+cpu>node.cpu_cores||used.disk+disk>node.disk_mb) return res.status(409).json({error:'Insufficient node resources'});const ports=await getNodeAvailablePorts(nodeId);const requested=b.port===undefined?ports[0]:nodeInt(b.port,1024,65535,'port');if(!ports.includes(requested))return res.status(409).json({error:'Port is outside node ranges or already allocated'});const name=nodeText(b.name||`Server-${Date.now()}`,100),ownerId=nodeInt(b.ownerId||req.session.user.id,1,2147483647,'ownerId');const owner=await dbGet('SELECT id FROM users WHERE id=?',[ownerId]);if(!owner)throw new Error('Owner user not found');const ins=await dbRun(`INSERT INTO servers(name,owner_id,ram,cpu,disk,port,server_ip,ip_alias,status,version,server_type,node_id,settings) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[name,ownerId,ram,cpu,disk,requested,node.ip_address,node.ip_alias||null,'stopped',String(b.version||'latest').slice(0,40),String(b.serverType||'paper').slice(0,30),nodeId,JSON.stringify({remote:true})]);const chosenProto = ['tcp', 'udp', 'both'].includes(String(b.protocol).toLowerCase()) ? String(b.protocol).toLowerCase() : 'both';
 await dbRun('INSERT INTO node_port_allocations(node_id,port,server_id,protocol,is_primary,notes,ip_address,ip_alias) VALUES(?,?,?,?,1,?,?,?)',[nodeId,requested,ins.lastID,chosenProto,'Primary Allocation',node.ip_address,node.ip_alias||'']);const commandId=await queueNodeAction(nodeId,ins.lastID,'create',{name,ram,cpu,disk,port:requested,serverType:String(b.serverType||'paper'),version:String(b.version||'latest'),serverPath:String(ins.lastID)});res.status(202).json({serverId:ins.lastID,nodeId,port:requested,commandId,status:'queued'});}catch(e){nodeError(res,e,/UNIQUE/.test(e.message)?409:400);}});
-app.post('/api/nodes/:nodeId/servers/:serverId/actions/:action',requireAdmin,async(req,res)=>{try{const nodeId=nodeInt(req.params.nodeId,1,2147483647,'nodeId'),serverId=nodeInt(req.params.serverId,1,2147483647,'serverId'),action=req.params.action;const s=await dbGet('SELECT * FROM servers WHERE id=? AND node_id=?',[serverId,nodeId]);if(!s)return res.status(404).json({error:'Remote server not found'});const payload={};if(action==='reinstall'){payload.serverType=String(req.body?.serverType||s.server_type);payload.version=String(req.body?.version||s.version);payload.ram=s.ram;payload.cpu=s.cpu;payload.disk=s.disk;payload.port=s.port;}if(action.startsWith('file-')){payload.path=String(req.body?.path||'');if(action==='file-write')payload.content=String(req.body?.content||'');}const commandId=await queueNodeAction(nodeId,serverId,action,payload);res.status(202).json({commandId,status:'queued'});}catch(e){nodeError(res,e);}});
+app.post('/api/nodes/:nodeId/servers/:serverId/actions/:action',requireAdmin,async(req,res)=>{try{const nodeId=nodeInt(req.params.nodeId,1,2147483647,'nodeId'),serverId=nodeInt(req.params.serverId,1,2147483647,'serverId'),action=req.params.action;const s=await dbGet('SELECT * FROM servers WHERE id=? AND node_id=?',[serverId,nodeId]);if(!s)return res.status(404).json({error:'Remote server not found'});const payload={};const _apiEgg=parseEggSpec(s);if(_apiEgg&&['start','stop','restart','reinstall','delete'].includes(action))payload.egg=_apiEgg;if(action==='reinstall'){payload.serverType=String(req.body?.serverType||s.server_type);payload.version=String(req.body?.version||s.version);payload.ram=s.ram;payload.cpu=s.cpu;payload.disk=s.disk;payload.port=s.port;}if(action.startsWith('file-')){payload.path=String(req.body?.path||'');if(action==='file-write')payload.content=String(req.body?.content||'');}const commandId=await queueNodeAction(nodeId,serverId,action,payload);res.status(202).json({commandId,status:'queued'});}catch(e){nodeError(res,e);}});
 app.get('/api/nodes/:id/status',requireAdmin,async(req,res)=>{try{const id=nodeInt(req.params.id,1,2147483647,'id'),n=await dbGet('SELECT id,status,last_heartbeat,daemon_version,nodejs_version,os_info,resources_json,ram_mb,cpu_cores,disk_mb FROM nodes WHERE id=?',[id]);if(!n)return res.status(404).json({error:'Node not found'});const stale=!n.last_heartbeat||Date.now()-Date.parse(n.last_heartbeat)>NODE_HEARTBEAT_TIMEOUT_MS;res.json({nodeId:id,status:stale?'offline':n.status,lastHeartbeat:n.last_heartbeat,daemonVersion:n.daemon_version,nodeVersion:n.nodejs_version,panelVersion:NODE_PANEL_VERSION,os:n.os_info,resources:JSON.parse(n.resources_json||'null'),limits:{ramMb:n.ram_mb,cpuCores:n.cpu_cores,diskMb:n.disk_mb}});}catch(e){nodeError(res,e,500);}});
 
 // Get live node health status from daemon (proxied through panel to avoid CORS issues)

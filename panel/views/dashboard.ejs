@@ -579,7 +579,13 @@
                     mohist:'fa-layer-group', catserver:'fa-cat', bukkit:'fa-hammer'
                 };
                 const tIcon = typeIcons[sType] || 'fa-cube';
-                const sTypeLabel = sType.charAt(0).toUpperCase() + sType.slice(1);
+                let sTypeLabel = sType.charAt(0).toUpperCase() + sType.slice(1);
+                try {
+                    if (srv.egg_config) {
+                        const _egg = JSON.parse(srv.egg_config);
+                        if (_egg && _egg.name) sTypeLabel = String(_egg.name);
+                    }
+                } catch (e) { /* keep the capitalized type as the label */ }
                 const sStatusLabel = sStatus.charAt(0).toUpperCase() + sStatus.slice(1);
                 const sAddress = (srv.node_ip_alias || srv.node_ip || srv.server_ip || 'localhost') + ':' + srv.port;
                 const isOwnServer = (user && user.id === srv.owner_id) ? 'true' : 'false';
