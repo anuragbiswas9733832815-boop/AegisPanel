@@ -587,3 +587,40 @@ not match the venv's actual interpreter.
 Explicit start commands are never rewritten; the generic first word
 (`python`, `python3`, `py`) is substituted with the resolved interpreter
 (venv python when `.venv` exists). `gunicorn`, `uvicorn`, etc. run as given.
+
+## 11. Public status endpoints (no auth)
+
+Two endpoints power the public status page and are meant for external
+monitors such as Uptime Kuma. They are **unauthenticated by design** and
+never expose IPs, ports, tokens, paths or user data — only component state,
+fleet counts, and sampled uptime.
+
+- `GET /status` — HTML status page (banner, database probe, per-node cards
+  with 24h / 7d uptime sampled from agent heartbeats).
+- `GET /status.json` — machine-readable equivalent (`no-store`):
+
+```json
+{
+  "ok": true,
+  "status": "operational | degraded | outage",
+  "panel": "1.1.0",
+  "generatedAt": "2026-12-31T00:00:00.000Z",
+  "components": {
+    "panel": "operational",
+    "database": "operational",
+    "nodes": [
+      { "name": "node-1", "status": "operational",
+        "lastHeartbeat": "2026-12-31T00:00:00.000Z",
+        "agentVersion": "1.4.0", "agentDrift": "current",
+        "serverCount": 3, "uptime24h": 0.98, "uptime7d": 0.95 }
+    ]
+  },
+  "servers": 12
+}
+```
+
+Uptime is **sampled** from `node_metrics` (one row per online node-minute,
+30-day retention): distinct sampled minutes ÷ minutes the node has been
+observed. It is not a promise of 100% availability. Both endpoints stay
+available while maintenance mode is on; the JSON includes a `maintenance`
+object when maintenance mode is enabled.
