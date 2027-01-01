@@ -145,9 +145,19 @@
 
                 <div class="admin-form-group">
                     <label>Docker images <% if (Object.keys(eggImages).length > 1) { %><span style="color:var(--text-secondary);font-weight:normal;">(admin picks one per server)</span><% } %></label>
-                    <ul style="margin:4px 0 0 0;padding-left:18px;font-size:0.84rem;font-family:monospace;">
-                        <% Object.entries(eggImages).forEach(function(pair) { %><li><%= pair[0] %> → <%= pair[1] %></li><% }) %>
-                    </ul>
+                    <textarea name="egg_images" id="eggImages" class="admin-form-control" rows="6" spellcheck="false" style="font-family:monospace;font-size:0.84rem;line-height:1.6;white-space:pre;overflow:auto;"><% Object.entries(eggImages).forEach(function(pair) { %><%= pair[0] %>=<%= pair[1] %>
+<% }) %></textarea>
+                    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                        <span style="font-size:0.78rem;color:var(--text-muted);">Quick-add newer Node.js (upstream yolks):</span>
+                        <button type="button" class="admin-btn" style="font-size:11px;padding:4px 10px;" onclick="quickAddImage('Node.js 22 LTS = ghcr.io/pelican-eggs/yolks:nodejs_22')">+ Node 22 LTS</button>
+                        <button type="button" class="admin-btn" style="font-size:11px;padding:4px 10px;" onclick="quickAddImage('Node.js 24 LTS = ghcr.io/pelican-eggs/yolks:nodejs_24')">+ Node 24 LTS</button>
+                        <button type="button" class="admin-btn" style="font-size:11px;padding:4px 10px;" onclick="quickAddImage('Node.js 25 Current = ghcr.io/pelican-eggs/yolks:nodejs_25')">+ Node 25 Current</button>
+                    </div>
+                    <div class="admin-form-hint" style="margin-top:6px;">
+                        One <code>Label = image</code> per line (first <code>=</code> is the divider, so avoid <code>=</code> in labels) — the first line is the default for new servers.
+                        The upstream <code>pelican-eggs/yolks</code> registry (ghcr.io/pelican-eggs/yolks) publishes nodejs_20/21/22/23/24/25/26; the legacy <code>parkervcp/yolks</code> namespace stops at nodejs_21.
+                        Servers already running an image that gets removed here keep working — the server keeps its current image as a selectable "(current)" entry.
+                    </div>
                 </div>
 
                 <div class="admin-form-group">
@@ -347,7 +357,18 @@
 </div>
 
 <script>
-document.getElementById('previewBtn').addEventListener('click', async function () {
+// Quick-add one "Label = image" line to the egg images textarea (idempotent)
+function quickAddImage(entry) {
+    const ta = document.getElementById('eggImages');
+    if (!ta) return;
+    const existing = ta.value.split('\n').map(l => l.trim()).filter(Boolean);
+    if (existing.includes(entry.trim())) return;
+    const sep = ta.value.trim().length ? '\n' : '';
+    ta.value = ta.value.replace(/\s+$/, '') + sep + entry.trim();
+}
+// previewBtn only exists for non-egg types — don't throw on egg review pages
+const previewBtnEl = document.getElementById('previewBtn');
+if (previewBtnEl) previewBtnEl.addEventListener('click', async function () {
     const box = document.getElementById('previewResult');
     box.style.display = 'block';
     box.style.background = 'rgba(255,255,255,0.05)';
