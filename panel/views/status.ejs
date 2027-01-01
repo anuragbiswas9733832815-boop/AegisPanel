@@ -1,24 +1,82 @@
 <%- include('partials/header') %>
 <meta http-equiv="refresh" content="30">
 <style>
-.status-page { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
-.status-banner { border-radius: 16px; padding: 28px 24px; text-align: center; color: #fff; margin: 18px 0 26px; }
+.status-page { max-width: 1060px; margin: 0 auto; padding: 32px 20px 64px; }
+
+/* ---------- Banner ---------- */
+.status-banner { border-radius: 16px; padding: 26px 24px; text-align: center; color: #fff; margin: 18px 0 18px; box-shadow: 0 10px 40px rgba(0,0,0,0.35); }
 .status-banner.operational { background: linear-gradient(135deg, #15803d, #16a34a); }
-.status-banner.degraded { background: linear-gradient(135deg, #b45309, #d97706); }
-.status-banner.outage { background: linear-gradient(135deg, #b91c1c, #ef4444); }
-.status-banner h1 { margin: 0; font-size: 1.6rem; }
-.status-banner p { margin: 8px 0 0; opacity: 0.9; font-size: 0.9rem; }
+.status-banner.degraded    { background: linear-gradient(135deg, #b45309, #d97706); }
+.status-banner.outage      { background: linear-gradient(135deg, #b91c1c, #ef4444); }
+.status-banner h1 { margin: 0; font-size: 1.65rem; letter-spacing: 0.2px; }
+.status-banner p { margin: 8px 0 0; opacity: 0.92; font-size: 0.92rem; }
+
+/* ---------- Maintenance notice ---------- */
+.status-maintenance {
+    display: flex; gap: 10px; align-items: center;
+    border: 1px solid rgba(245,158,11,0.45); background: rgba(245,158,11,0.12);
+    color: #fbbf24; border-radius: 12px; padding: 12px 16px; margin: 0 0 18px; font-size: 0.9rem; line-height: 1.5;
+}
+.status-maintenance strong { color: #fde68a; }
+
+/* ---------- Component cards ---------- */
+.status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-bottom: 18px; }
 .status-card { background: var(--card-bg, rgba(255,255,255,0.04)); border: 1px solid var(--border, rgba(255,255,255,0.1)); border-radius: 12px; overflow: hidden; }
-.status-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border, rgba(255,255,255,0.08)); }
+.status-card-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 16px; border-bottom: 1px solid var(--border, rgba(255,255,255,0.08));
+    font-size: 0.72rem; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-muted, #9ca3af);
+}
+.status-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 16px; border-bottom: 1px solid var(--border, rgba(255,255,255,0.07)); }
 .status-row:last-child { border-bottom: none; }
-.status-row .label { font-weight: 600; }
-.status-badge { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; padding: 4px 12px; border-radius: 999px; }
-.status-badge.up { background: rgba(34,197,94,0.18); color: #4ade80; }
-.status-badge.down { background: rgba(239,68,68,0.18); color: #f87171; }
-.status-foot { color: var(--text-muted, #888); font-size: 0.78rem; text-align: center; margin-top: 22px; line-height: 1.7; }
+.status-row .label { font-weight: 600; min-width: 0; }
+.status-row .sub { display: block; font-weight: 400; font-size: 0.74rem; color: var(--text-muted, #8b8b8b); margin-top: 2px; }
+.status-badge { flex-shrink: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
+.status-badge.up   { background: rgba(34,197,94,0.18);  color: #4ade80; }
+.status-badge.down { background: rgba(239,68,68,0.18);  color: #f87171; }
+.status-badge.warn { background: rgba(245,158,11,0.18); color: #fbbf24; }
+.status-badge.idle { background: rgba(148,163,184,0.15); color: #cbd5e1; }
+
+/* ---------- Node cards ---------- */
+.node-card { display: flex; flex-direction: column; gap: 0; }
+.node-card-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.node-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.node-name { font-size: 1.02rem; font-weight: 700; color: var(--text-white, #fff); display: flex; align-items: center; gap: 9px; min-width: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.dot.up   { background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,0.7); animation: pulse 2s infinite; }
+.dot.down { background: #ef4444; box-shadow: 0 0 8px rgba(239,68,68,0.6); }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
+.node-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.76rem; color: var(--text-muted, #9ca3af); }
+.node-meta b { color: var(--text-primary, #e5e7eb); font-weight: 600; }
+.drift { font-size: 0.68rem; font-weight: 700; color: #fbbf24; background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.35); border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+.uptime-row { display: flex; align-items: center; gap: 10px; font-size: 0.74rem; color: var(--text-muted, #9ca3af); }
+.uptime-row .bar { flex: 1; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.uptime-row .bar > span { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); border-radius: 999px; }
+.uptime-row .bar > span.low { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.uptime-row .bar > span.bad { background: linear-gradient(90deg, #ef4444, #f87171); }
+.uptime-row .pct { width: 88px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- Footer ---------- */
+.status-foot { color: var(--text-muted, #888); font-size: 0.78rem; text-align: center; margin-top: 22px; line-height: 1.8; }
+.status-foot code { font-size: 0.72rem; background: rgba(255,255,255,0.06); border-radius: 6px; padding: 1px 6px; }
 </style>
 
+<%
+  const _uptimeSec = typeof processUptimeSec === 'number' ? processUptimeSec : 0;
+  const _fmtUptime = (s) => {
+      const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+      if (d > 0) return d + 'd ' + h + 'h';
+      if (h > 0) return h + 'h ' + m + 'm';
+      return m + 'm';
+  };
+  const _hb = (sec) => sec == null ? 'never' : (sec < 90 ? sec + 's ago' : Math.floor(sec / 60) + 'm ago');
+  const _pct = (u) => u == null ? '—' : (u * 100).toFixed(1) + '%';
+  const _barClass = (u) => u == null ? '' : (u >= 0.99 ? '' : (u >= 0.95 ? 'low' : 'bad'));
+  const _mnt = (typeof maintenance !== 'undefined' && maintenance && maintenance.enabled) ? maintenance : null;
+%>
+
 <div class="status-page">
+
     <div class="status-banner <%= overall %>">
         <% if (overall === 'operational') { %>
         <h1><i class="fas fa-check-circle"></i> All Systems Operational</h1>
@@ -32,31 +90,76 @@
         <% } %>
     </div>
 
-    <div class="status-card">
+    <% if (_mnt) { %>
+    <div class="status-maintenance">
+        <i class="fas fa-wrench"></i>
+        <div><strong>Scheduled maintenance in progress.</strong><%= _mnt.message ? ' ' + _mnt.message : ' Non-admin access is temporarily restricted.' %></div>
+    </div>
+    <% } %>
+
+    <div class="status-card" style="margin-bottom:18px;">
+        <div class="status-card-header"><span><i class="fas fa-layer-group"></i> Components</span><span>live</span></div>
         <div class="status-row">
-            <span class="label"><i class="fas fa-globe"></i> Panel (this website)</span>
+            <span class="label"><i class="fas fa-globe"></i> Panel (this website)
+                <span class="sub">v<%= panelVersion %> · up <%= _fmtUptime(_uptimeSec) %></span>
+            </span>
             <span class="status-badge up">Operational</span>
         </div>
         <div class="status-row">
-            <span class="label"><i class="fas fa-database"></i> Database</span>
-            <span class="status-badge up">Operational</span>
+            <span class="label"><i class="fas fa-database"></i> Database
+                <span class="sub"><%= dbHealthy ? ('responding in ' + (dbLatencyMs == null ? '?' : dbLatencyMs) + ' ms') : 'not responding' %></span>
+            </span>
+            <% if (dbHealthy) { %><span class="status-badge up">Operational</span><% } else { %><span class="status-badge down">Outage</span><% } %>
         </div>
+        <div class="status-row">
+            <span class="label"><i class="fas fa-server"></i> Node fleet
+                <span class="sub"><%= onlineCount %>/<%= totalNodes %> online · <%= fleetTotal %> server<%= fleetTotal === 1 ? '' : 's' %> managed</span>
+            </span>
+            <% if (!nodes.length) { %><span class="status-badge idle">None configured</span>
+            <% } else if (onlineCount === totalNodes) { %><span class="status-badge up">Operational</span>
+            <% } else if (onlineCount === 0) { %><span class="status-badge down">Outage</span>
+            <% } else { %><span class="status-badge warn">Degraded</span><% } %>
+        </div>
+    </div>
+
+    <div class="status-grid">
+        <% nodes.forEach(function(n) { %>
+        <div class="status-card node-card">
+            <div class="status-card-header"><span><i class="fas fa-server"></i> Node</span><span><%= n.serverCount %> server<%= n.serverCount === 1 ? '' : 's' %></span></div>
+            <div class="node-card-body">
+                <div class="node-head">
+                    <span class="node-name"><span class="dot <%= n.online ? 'up' : 'down' %>"></span><%= n.name %></span>
+                    <% if (n.online) { %><span class="status-badge up">Online</span><% } else { %><span class="status-badge down">Offline</span><% } %>
+                </div>
+                <div class="node-meta">
+                    <span>Last heartbeat <b><%= _hb(n.heartbeatAgeSec) %></b></span>
+                    <% if (n.agentVersion) { %><span>Agent <b>v<%= n.agentVersion %></b><% if (n.agentDrift === 'outdated') { %><span class="drift">update available</span><% } %></span><% } %>
+                    <% if (n.nodeVersion) { %><span>Node.js <b>v<%= String(n.nodeVersion).replace(/^v/, '') %></b></span><% } %>
+                </div>
+                <div class="uptime-row" title="Sampled from agent heartbeats (1-minute buckets, 30-day retention)">
+                    <span style="width:34px;">24h</span>
+                    <div class="bar"><span class="<%= _barClass(n.uptime && n.uptime.d1) %>" style="width: <%= n.uptime ? Math.round(n.uptime.d1 * 100) : 0 %>%"></span></div>
+                    <span class="pct"><%= _pct(n.uptime && n.uptime.d1) %></span>
+                </div>
+                <div class="uptime-row" title="Sampled from agent heartbeats (1-minute buckets, 30-day retention)">
+                    <span style="width:34px;">7d</span>
+                    <div class="bar"><span class="<%= _barClass(n.uptime && n.uptime.d7) %>" style="width: <%= n.uptime ? Math.round(n.uptime.d7 * 100) : 0 %>%"></span></div>
+                    <span class="pct"><%= _pct(n.uptime && n.uptime.d7) %></span>
+                </div>
+            </div>
+        </div>
+        <% }) %>
         <% if (!nodes.length) { %>
-        <div class="status-row">
-            <span class="label"><i class="fas fa-server"></i> Nodes</span>
-            <span class="status-badge up">None configured</span>
+        <div class="status-card node-card">
+            <div class="status-card-header"><span><i class="fas fa-server"></i> Nodes</span></div>
+            <div class="node-card-body"><span class="sub" style="color:var(--text-muted,#9ca3af);font-size:0.88rem;">No enabled nodes are configured yet. Add one under Admin → Nodes to see live status here.</span></div>
         </div>
-        <% } else { nodes.forEach(function(n) { %>
-        <div class="status-row">
-            <span class="label"><i class="fas fa-server"></i> Node — <%= n.name %></span>
-            <% if (n.online) { %><span class="status-badge up">Operational</span><% } else { %><span class="status-badge down">Offline</span><% } %>
-        </div>
-        <% }) } %>
+        <% } %>
     </div>
 
     <div class="status-foot">
-        <%= fleetTotal %> server<%= fleetTotal === 1 ? '' : 's' %> under management · updated <%= new Date(generatedAt).toLocaleString() %><br>
-        Component status is computed from live node heartbeats and refreshes every 30 seconds. Historical uptime is not tracked.
+        <%= fleetTotal %> server<%= fleetTotal === 1 ? '' : 's' %> under management · panel v<%= panelVersion %><%= expectedAgentVersion ? ' · agent v' + expectedAgentVersion + ' expected' : '' %> · updated <%= new Date(generatedAt).toLocaleString() %><br>
+        Refreshing automatically every 30 seconds. Also available as JSON: <code>/status.json</code>. Uptime is sampled from agent heartbeats (1-minute buckets, 30-day retention), not a promise of 100.000%.
     </div>
 </div>
 

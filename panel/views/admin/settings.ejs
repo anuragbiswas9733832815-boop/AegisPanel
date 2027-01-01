@@ -314,6 +314,65 @@
     line-height: 1.6 !important;
     tab-size: 2;
 }
+/* ---------- Search toolbar ---------- */
+.settings-toolbar {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap;
+}
+.settings-search {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: 10px 14px; flex: 1; min-width: 240px;
+    transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.settings-search:focus-within { border-color: var(--text-white); box-shadow: 0 0 0 2px rgba(255,255,255,0.08); }
+.settings-search i { color: var(--text-muted); font-size: 14px; }
+.settings-search input {
+    background: transparent; border: none; outline: none; color: var(--text-white);
+    font-size: 14px; width: 100%; font-family: inherit;
+}
+.settings-search input::placeholder { color: var(--text-muted); }
+.settings-search kbd {
+    font-size: 10px; color: var(--text-muted); border: 1px solid var(--border);
+    border-radius: 6px; padding: 2px 6px; background: var(--bg-black); white-space: nowrap;
+}
+.match-count { font-size: 12px; color: var(--text-muted); min-width: 72px; text-align: right; }
+.search-empty {
+    display: none; text-align: center; color: var(--text-muted);
+    border: 1px dashed var(--border); border-radius: var(--radius-md);
+    padding: 40px 20px; font-size: 14px; margin-top: 8px;
+}
+.settings-page.searching .settings-tabs { display: none; }
+.settings-page.searching .settings-tab-content { display: block; margin-bottom: 20px; }
+.settings-page.searching .settings-tab-content::after {
+    content: attr(data-tab-label); display: block; font-size: 11px; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--text-muted); margin: 4px 4px 8px; font-weight: 700;
+}
+.settings-page.searching .settings-section.search-hidden { display: none; }
+.settings-page.searching .search-empty.has-zero { display: block; }
+
+/* ---------- Section status badges ---------- */
+.sec-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase;
+    border-radius: 999px; padding: 3px 10px; border: 1px solid; white-space: nowrap; align-self: center;
+}
+.sec-badge.on   { color: #4ade80; border-color: rgba(74,222,128,0.4); background: rgba(34,197,94,0.12); }
+.sec-badge.off  { color: var(--text-muted); border-color: var(--border); background: transparent; }
+.sec-badge.warn { color: #fbbf24; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.12); }
+
+/* ---------- Panel info grid ---------- */
+.info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.info-cell {
+    background: var(--bg-black); border: 1px solid var(--border); border-radius: var(--radius-md);
+    padding: 12px 14px;
+}
+.info-cell .k { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+.info-cell .v { font-size: 15px; font-weight: 700; color: var(--text-white); font-variant-numeric: tabular-nums; word-break: break-all; }
+.info-cell .v small { font-weight: 400; color: var(--text-muted); font-size: 11px; }
+
+@media (max-width: 640px) {
+    .settings-toolbar { flex-direction: column; align-items: stretch; }
+    .match-count { text-align: left; }
+}
 </style>
 
 <div class="settings-page">
@@ -329,29 +388,46 @@
                 Configure global panel behavior and appearance
             </p>
         </div>
+        <div style="margin-left:auto;align-self:center;">
+            <button type="button" class="admin-btn admin-btn-secondary" id="exportSettingsBtn" onclick="exportSettings()" title="Download panel settings as JSON with all secrets redacted">
+                <i class="fas fa-file-export"></i> Export (redacted)
+            </button>
+        </div>
     </div>
 
+    <!-- ========== SEARCH TOOLBAR ========== -->
+    <div class="settings-toolbar">
+        <div class="settings-search" role="search">
+            <i class="fas fa-magnifying-glass"></i>
+            <input type="text" id="settingsSearch" placeholder="Filter settings… (e.g. renewal, smtp, discord, backup, ddos)" autocomplete="off" aria-label="Filter settings sections">
+            <kbd>/</kbd>
+        </div>
+        <span class="match-count" id="searchMatchCount" aria-live="polite"></span>
+    </div>
+    <div class="search-empty" id="searchEmpty">No settings sections match “<span id="searchEmptyQuery"></span>”.</div>
+
     <!-- ========== TABS ========== -->
-    <div class="settings-tabs" role="tablist">
-        <button type="button" class="settings-tab is-active" data-tab="general" role="tab">
+    <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" class="settings-tab is-active" data-tab="general" role="tab" id="tabbtn-general" aria-controls="tab-general" aria-selected="true" tabindex="0">
             <i class="fas fa-sliders-h"></i> General
         </button>
-        <button type="button" class="settings-tab" data-tab="branding" role="tab">
+        <button type="button" class="settings-tab" data-tab="branding" role="tab" id="tabbtn-branding" aria-controls="tab-branding" aria-selected="false" tabindex="-1">
             <i class="fas fa-icons"></i> Branding
         </button>
-        <button type="button" class="settings-tab" data-tab="theme" role="tab">
+        <button type="button" class="settings-tab" data-tab="theme" role="tab" id="tabbtn-theme" aria-controls="tab-theme" aria-selected="false" tabindex="-1">
             <i class="fas fa-palette"></i> Theme
         </button>
-        <button type="button" class="settings-tab" data-tab="system" role="tab">
+        <button type="button" class="settings-tab" data-tab="system" role="tab" id="tabbtn-system" aria-controls="tab-system" aria-selected="false" tabindex="-1">
             <i class="fas fa-database"></i> System
         </button>
     </div>
 
     <!-- ========== GENERAL TAB ========== -->
-    <div class="settings-tab-content is-active" id="tab-general">
+    <div class="settings-tab-content is-active" id="tab-general" role="tabpanel" aria-labelledby="tabbtn-general" data-tab-label="General" tabindex="0">
         <div class="admin-card settings-section">
             <div class="admin-card-header">
                 <h6><i class="fas fa-sliders-h"></i> General Settings</h6>
+                <span class="sec-badge <%= settings.registrationEnabled ? 'on' : 'off' %>" id="badge-registration"><%= settings.registrationEnabled ? 'Registration on' : 'Registration off' %></span>
             </div>
             <div class="admin-card-body">
 
@@ -397,6 +473,7 @@
         <div class="admin-card settings-section" style="margin-top:20px;">
             <div class="admin-card-header">
                 <h6><i class="fas fa-hourglass-half"></i> Server Renewal Settings</h6>
+                <span class="sec-badge <%= settings.userRenewalEnabled ? 'on' : 'off' %>" id="badge-renewal"><%= settings.userRenewalEnabled ? 'Renewals on' : 'Renewals off' %></span>
             </div>
             <div class="admin-card-body">
 
@@ -444,6 +521,8 @@
         <div class="admin-card settings-section" style="margin-top:20px;">
             <div class="admin-card-header">
                 <h6><i class="fas fa-cloud-upload-alt"></i> Offsite Backup Storage (S3 / B2)</h6>
+                <% const _bse = settings.backupStorageConfig && settings.backupStorageConfig.enabled; %>
+                <span class="sec-badge <%= _bse ? 'on' : 'off' %>" id="badge-backup"><%= _bse ? 'Enabled' : 'Disabled' %></span>
             </div>
             <div class="admin-card-body">
                 <% const bsc = (settings && settings.backupStorageConfig) || {}; %>
@@ -515,7 +594,7 @@
     </div>
 
     <!-- ========== BRANDING TAB ========== -->
-    <div class="settings-tab-content" id="tab-branding">
+    <div class="settings-tab-content" id="tab-branding" role="tabpanel" aria-labelledby="tabbtn-branding" data-tab-label="Branding" tabindex="0">
         <div class="icon-grid">
 
             <!-- Upload card -->
@@ -597,10 +676,11 @@
     </div>
 
     <!-- ========== THEME TAB ========== -->
-    <div class="settings-tab-content" id="tab-theme">
+    <div class="settings-tab-content" id="tab-theme" role="tabpanel" aria-labelledby="tabbtn-theme" data-tab-label="Theme" tabindex="0">
         <div class="admin-card settings-section">
             <div class="admin-card-header">
                 <h6><i class="fas fa-palette"></i> Theme Settings</h6>
+                <span class="sec-badge <%= settings.theme && settings.theme !== 'default' ? 'on' : 'off' %>" id="badge-theme">Theme: <%= settings.theme || 'default' %></span>
             </div>
             <div class="admin-card-body">
 
@@ -634,7 +714,43 @@
     </div>
 
     <!-- ========== SYSTEM TAB ========== -->
-    <div class="settings-tab-content" id="tab-system">
+    <div class="settings-tab-content" id="tab-system" role="tabpanel" aria-labelledby="tabbtn-system" data-tab-label="System" tabindex="0">
+
+        <!-- Panel info -->
+        <div class="admin-card settings-section" style="margin-bottom:20px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-microchip"></i> Panel Info</h6>
+                <span class="sec-badge on">v<%= PANEL_VERSION %></span>
+            </div>
+            <div class="admin-card-body">
+                <div class="info-grid">
+                    <div class="info-cell">
+                        <div class="k">Panel version</div>
+                        <div class="v">v<%= PANEL_VERSION %><br><small>expected agent v<%= EXPECTED_AGENT_VERSION || 'n/a' %></small></div>
+                    </div>
+                    <div class="info-cell">
+                        <div class="k">Node.js</div>
+                        <div class="v">v<%= nodeVersion %></div>
+                    </div>
+                    <div class="info-cell">
+                        <div class="k">Platform</div>
+                        <div class="v" style="font-size:13px;"><%= platform %><br><small>pid <%= processPid %></small></div>
+                    </div>
+                    <div class="info-cell">
+                        <div class="k">Process uptime</div>
+                        <div class="v"><%= uptimeStr %></div>
+                    </div>
+                    <div class="info-cell">
+                        <div class="k">Memory (RSS)</div>
+                        <div class="v"><%= memRssMb %> <small>MB</small></div>
+                    </div>
+                    <div class="info-cell">
+                        <div class="k">Settings store</div>
+                        <div class="v" style="font-size:13px;">panel_settings<br><small>table + boot defaults</small></div>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- Paths -->
         <div class="admin-card settings-section" style="margin-bottom:20px;">
@@ -682,6 +798,8 @@
         <div class="admin-card settings-section" style="margin-top:20px;">
             <div class="admin-card-header">
                 <h6><i class="fas fa-envelope"></i> SMTP — Outbound Mail</h6>
+                <% const _sm = settings.smtpConfig && settings.smtpConfig.enabled; %>
+                <span class="sec-badge <%= _sm ? 'on' : 'off' %>" id="badge-smtp"><%= _sm ? 'Mail on' : 'Mail off' %></span>
             </div>
             <div class="admin-card-body">
                 <div class="admin-form-hint" style="margin-bottom:14px;">
@@ -752,11 +870,75 @@
             </div>
         </div>
 
+        <!-- Discord login -->
+        <% const dcc = (settings && settings.discordConfig) || {}; %>
+        <% const discordLive = (typeof discordEffective !== 'undefined') ? discordEffective : (dcc.enabled && dcc.clientId && dcc.clientSecret); %>
+        <% const discordSrc = (typeof discordSource !== 'undefined') ? discordSource : (dcc.saved ? 'settings' : 'env'); %>
+        <div class="admin-card settings-section" style="margin-top:20px;" id="discord">
+            <div class="admin-card-header">
+                <h6><i class="fab fa-discord"></i> Discord — Login with Discord</h6>
+                <span class="sec-badge <%= discordLive ? 'on' : 'off' %>" id="badge-discord" title="Effective state — source: <%= discordSrc %>"><%= discordLive ? 'Discord login on' : 'Discord login off' %></span>
+            </div>
+            <div class="admin-card-body">
+                <div class="admin-form-hint" style="margin-bottom:14px;">
+                    Let players sign in with their Discord account. Create an application at
+                    <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" style="color:var(--text-white);">discord.com/developers/applications</a>,
+                    then under <strong>OAuth2</strong> copy the Client ID + Client Secret, add the redirect URL shown below under
+                    <strong>OAuth2 → Redirects</strong>, and set the scopes <code>identify</code> + <code>email</code>.
+                    Discord sign-in only works for accounts already linked from <strong>Profile → Discord</strong> — or auto-registers a new account when public registration is enabled.
+                    Saved settings here <strong>override</strong> the <code>DISCORD_CLIENT_ID</code> / <code>DISCORD_CLIENT_SECRET</code> / <code>PANEL_URL</code> environment variables (legacy installs with nothing saved keep working untouched).
+                </div>
+                <label class="checkbox-field" for="discordEnabled" style="margin-bottom:14px;">
+                    <input type="checkbox" id="discordEnabled" <%= dcc.enabled ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Enable “Sign in with Discord”</span>
+                        <span class="cb-desc">Shows the Discord button on the login page and activates the OAuth callback</span>
+                    </div>
+                </label>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Client ID</label>
+                        <input type="text" id="discordClientId" class="admin-form-control" inputmode="numeric" autocomplete="off" placeholder="123456789012345678" value="<%= dcc.clientId || '' %>">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Client Secret</label>
+                        <input type="password" id="discordClientSecret" class="admin-form-control" autocomplete="off" value="<%= dcc.clientSecret || '' %>">
+                        <div class="admin-form-hint">Stored as plain text in panel settings (admin-only page)</div>
+                    </div>
+                </div>
+                <div class="admin-form-group" style="margin-bottom:12px;">
+                    <label>Public Panel URL <span style="font-weight:400;color:var(--text-muted);">(optional)</span></label>
+                    <input type="url" id="discordPanelUrl" class="admin-form-control" autocomplete="off" placeholder="https://panel.example.com" value="<%= dcc.panelUrl || '' %>">
+                    <div class="admin-form-hint">Leave empty to derive from the request (<code>X-Forwarded-Proto</code> is honored behind a reverse proxy), or set it if Discord rejects the redirect behind your proxy</div>
+                </div>
+                <div class="admin-form-group" style="margin-bottom:12px;">
+                    <label>Redirect URL to register in Discord</label>
+                    <div style="display:flex;gap:8px;align-items:stretch;">
+                        <code id="discordRedirectPreview" style="flex:1;align-self:center;background:var(--bg-black);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;font-size:12px;word-break:break-all;color:var(--text-primary);">—</code>
+                        <button type="button" class="admin-btn admin-btn-secondary" style="flex-shrink:0;" onclick="copyDiscordRedirect()" title="Copy redirect URL">
+                            <i class="fas fa-copy"></i> Copy
+                        </button>
+                    </div>
+                </div>
+                <div class="settings-actions" style="margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="saveDiscordBtn" onclick="saveDiscord()">
+                        <i class="fas fa-save"></i> Save Discord Settings
+                    </button>
+                    <button type="button" class="admin-btn admin-btn-secondary" id="testDiscordBtn" onclick="testDiscord()">
+                        <i class="fas fa-vial"></i> Test Credentials
+                    </button>
+                </div>
+                <div id="discordTestResult" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
+            </div>
+        </div>
+
         <!-- Maintenance mode (panel-wide 503 for non-admins) -->
         <% const maint = (settings && settings.maintenanceMode) || {}; %>
         <div class="admin-card settings-section" style="margin-top:20px;" id="maintenance">
             <div class="admin-card-header">
                 <h6><i class="fas fa-wrench"></i> Maintenance Mode <span style="font-size:0.7rem;color:#f59e0b;border:1px solid rgba(245,158,11,0.4);border-radius:6px;padding:1px 8px;margin-left:8px;vertical-align:1px;">PANEL-WIDE</span></h6>
+                <% const _mm = settings.maintenanceMode && settings.maintenanceMode.enabled; %>
+                <span class="sec-badge <%= _mm ? 'warn' : 'off' %>" id="badge-maintenance"><%= _mm ? 'Maintenance on' : 'Maintenance off' %></span>
             </div>
             <div class="admin-card-body">
                 <div class="admin-form-hint" style="margin-bottom:14px;">
@@ -791,6 +973,8 @@
         <div class="admin-card settings-section" style="margin-top:20px;">
             <div class="admin-card-header">
                 <h6><i class="fas fa-shield-halved"></i> DDoS Protection <span style="font-size:0.7rem;color:#f59e0b;border:1px solid rgba(245,158,11,0.4);border-radius:6px;padding:1px 8px;margin-left:8px;vertical-align:1px;">EXPERIMENTAL · default OFF</span></h6>
+                <% const _dd = settings.ddosConfig && settings.ddosConfig.enabled; %>
+                <span class="sec-badge <%= _dd ? 'warn' : 'off' %>" id="badge-ddos"><%= _dd ? 'Armed after restart' : 'Off' %></span>
             </div>
             <div class="admin-card-body">
                 <div class="admin-form-hint" style="margin-bottom:14px;">
@@ -849,11 +1033,15 @@
    ============================================ */
 const TAB_IDS = ['general', 'branding', 'theme', 'system'];
 
-function activateTab(tabId) {
+function activateTab(tabId, focus) {
     if (!TAB_IDS.includes(tabId)) tabId = 'general';
 
     document.querySelectorAll('.settings-tab').forEach(btn => {
-        btn.classList.toggle('is-active', btn.dataset.tab === tabId);
+        const active = btn.dataset.tab === tabId;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.tabIndex = active ? 0 : -1;
+        if (active && focus) btn.focus();
     });
     document.querySelectorAll('.settings-tab-content').forEach(panel => {
         panel.classList.toggle('is-active', panel.id === 'tab-' + tabId);
@@ -866,8 +1054,122 @@ function activateTab(tabId) {
 }
 
 document.querySelectorAll('.settings-tab').forEach(btn => {
-    btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+    btn.addEventListener('click', () => activateTab(btn.dataset.tab, false));
+    btn.addEventListener('keydown', (e) => {
+        const idx = TAB_IDS.indexOf(btn.dataset.tab);
+        let next = null;
+        if (e.key === 'ArrowRight') next = (idx + 1) % TAB_IDS.length;
+        else if (e.key === 'ArrowLeft') next = (idx - 1 + TAB_IDS.length) % TAB_IDS.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = TAB_IDS.length - 1;
+        if (next !== null) { e.preventDefault(); activateTab(TAB_IDS[next], true); }
+    });
 });
+
+/* ============================================
+   Search / filter across all settings sections
+   ============================================ */
+const pageRoot = document.querySelector('.settings-page');
+const searchInput = document.getElementById('settingsSearch');
+const matchCountEl = document.getElementById('searchMatchCount');
+const emptyBox = document.getElementById('searchEmpty');
+const emptyQuery = document.getElementById('searchEmptyQuery');
+const allSections = Array.from(document.querySelectorAll('.settings-section'));
+
+function applyFilter() {
+    const q = (searchInput.value || '').trim().toLowerCase();
+    const searching = q.length > 0;
+    pageRoot.classList.toggle('searching', searching);
+
+    let matches = 0;
+    allSections.forEach(sec => {
+        const hit = !searching || (sec.textContent || '').toLowerCase().includes(q);
+        sec.classList.toggle('search-hidden', !hit);
+        if (searching && hit) matches++;
+    });
+
+    // Show only tab panels that have visible sections; restore tab display otherwise
+    document.querySelectorAll('.settings-tab-content').forEach(p => {
+        if (!searching) { p.style.display = ''; return; }
+        const anyVisible = Array.from(p.querySelectorAll('.settings-section')).some(s => !s.classList.contains('search-hidden'));
+        p.style.display = anyVisible ? 'block' : 'none';
+    });
+
+    matchCountEl.textContent = searching ? matches + (matches === 1 ? ' match' : ' matches') : '';
+    emptyBox.classList.toggle('has-zero', searching && matches === 0);
+    if (searching && emptyQuery) emptyQuery.textContent = q;
+}
+
+searchInput.addEventListener('input', applyFilter);
+searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { searchInput.value = ''; applyFilter(); searchInput.blur(); }
+});
+// Press "/" anywhere (outside a field) to jump to the filter
+document.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(tag) && !(document.activeElement && document.activeElement.isContentEditable)) {
+        e.preventDefault();
+        searchInput.focus();
+    }
+});
+
+/* ============================================
+   Section status badges (live)
+   ============================================ */
+function setBadge(id, on, onText, offText, warn) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = on ? onText : offText;
+    el.className = 'sec-badge ' + (on ? (warn ? 'warn' : 'on') : 'off');
+}
+function wireBadge(inputId, badgeId, onText, offText, warn) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    input.addEventListener('change', () => setBadge(badgeId, input.checked, onText, offText, warn));
+}
+wireBadge('regEnabled', 'badge-registration', 'Registration on', 'Registration off');
+wireBadge('userRenewalEnabled', 'badge-renewal', 'Renewals on', 'Renewals off');
+wireBadge('bsEnabled', 'badge-backup', 'Enabled', 'Disabled');
+wireBadge('smtpEnabled', 'badge-smtp', 'Mail on', 'Mail off');
+wireBadge('maintEnabled', 'badge-maintenance', 'Maintenance on', 'Maintenance off', true);
+wireBadge('ddosEnabled', 'badge-ddos', 'Armed after restart', 'Off', true);
+const themeSelectEl = document.getElementById('themeSelect');
+if (themeSelectEl) themeSelectEl.addEventListener('change', () => {
+    const v = themeSelectEl.value || 'default';
+    const el = document.getElementById('badge-theme');
+    if (el) { el.textContent = 'Theme: ' + v; el.className = 'sec-badge ' + (v !== 'default' ? 'on' : 'off'); }
+});
+
+/* ============================================
+   Export settings (secrets redacted)
+   ============================================ */
+async function exportSettings() {
+    const btn = document.getElementById('exportSettingsBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Exporting…';
+    try {
+        const res = await fetch('/api/admin/settings');
+        const d = await res.json().catch(() => ({}));
+        if (!d.success) throw new Error(d.error || 'Failed to fetch settings');
+        const redacted = JSON.parse(JSON.stringify(d.settings || {}, (k, v) =>
+            /pass|secret|accesskey|token|apikey/i.test(k) ? (v ? '********' : v) : v));
+        const blob = new Blob([JSON.stringify(redacted, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'aegispanel-settings-redacted.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        toastSafe('Settings exported (secrets redacted)', 'success');
+    } catch (err) {
+        toastSafe('Export failed: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = original;
+    }
+}
 
 // Restore from hash on load
 document.addEventListener('DOMContentLoaded', () => {
@@ -1149,6 +1451,96 @@ async function saveMaintenance() {
         btn.innerHTML = original;
     }
 }
+
+/* ============================================
+   Discord — login settings
+   ============================================ */
+function discordFormConfig() {
+    return {
+        enabled: document.getElementById('discordEnabled').checked,
+        clientId: document.getElementById('discordClientId').value.trim(),
+        clientSecret: document.getElementById('discordClientSecret').value,
+        panelUrl: document.getElementById('discordPanelUrl').value.trim()
+    };
+}
+function discordRedirectPreviewUrl() {
+    const base = (document.getElementById('discordPanelUrl').value.trim() || window.location.origin).replace(/\/+$/, '');
+    const el = document.getElementById('discordRedirectPreview');
+    if (el) el.textContent = base + '/auth/discord/callback';
+    return base + '/auth/discord/callback';
+}
+async function copyDiscordRedirect() {
+    const url = discordRedirectPreviewUrl();
+    try {
+        await navigator.clipboard.writeText(url);
+        toastSafe('Redirect URL copied', 'success');
+    } catch (err) {
+        toastSafe('Copy failed: ' + err.message, 'error');
+    }
+}
+['discordPanelUrl'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', discordRedirectPreviewUrl);
+});
+document.addEventListener('DOMContentLoaded', discordRedirectPreviewUrl);
+async function saveDiscord() {
+    const btn = document.getElementById('saveDiscordBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+    const out = document.getElementById('discordTestResult');
+    try {
+        const res = await fetch('/admin/settings/discord', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(discordFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            toastSafe(d.message || 'Discord settings saved', 'success');
+            setBadge('badge-discord', !!d.discordReady, 'Discord login on', 'Discord login off');
+        } else {
+            toastSafe(d.error || 'Failed to save Discord settings', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+async function testDiscord() {
+    const btn = document.getElementById('testDiscordBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Testing…';
+    const out = document.getElementById('discordTestResult');
+    out.style.display = 'block';
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Asking Discord to validate the application credentials…';
+    try {
+        const res = await fetch('/admin/settings/discord/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(discordFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        out.style.color = d.success ? '#4ade80' : '#f87171';
+        out.textContent = (d.success ? '✓ ' : '✗ ') + (d.message || d.error || 'No response');
+    } catch (err) {
+        out.style.color = '#f87171';
+        out.textContent = '✗ Error: ' + err.message;
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+wireBadge('discordEnabled', 'badge-discord', 'Discord login on', 'Discord login off');
 
 /* ============================================
    Save DDoS protection settings
