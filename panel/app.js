@@ -2724,6 +2724,7 @@ async function buildEggView(server) {
     const spec = parseEggSpec(server);
     if (!spec) return null;
     let meta = new Map();
+    let images = [];
     try {
         const type = spec.egg_key ? await getCustomType(spec.egg_key) : null;
         let variables = [];
@@ -2732,6 +2733,18 @@ async function buildEggView(server) {
             const key = String(v.env_variable || '').trim();
             if (key) meta.set(key, v);
         }
+        // The egg type's declared image set (labels like "Node.js 22",
+        // "Python 3.12", "Temurin JDK 21") — this is the full menu of runtime
+        // versions a server may switch to. Never trust it blindly on save:
+        // the POST handler re-validates against the same map.
+        let dockerImages = {};
+        try { dockerImages = JSON.parse((type && type.docker_images) || '{}') || {}; } catch { dockerImages = {}; }
+        images = Object.entries(dockerImages)
+            .filter(([, img]) => typeof img === 'string' && img.trim())
+            .map(([label, image]) => ({
+                label: String(label || '').trim().slice(0, 100) || image.trim(),
+                image: image.trim().slice(0, 300)
+            }));
     } catch (err) {
         console.warn(`[egg] could not load variable metadata for ${spec.egg_key}:`, err.message);
     }
@@ -2751,6 +2764,7 @@ async function buildEggView(server) {
         name: String(spec.name || 'Egg'),
         eggKey: String(spec.egg_key || ''),
         image: String(spec.image || ''),
+        images,
         stopCommand: String(spec.stop_command || '^C'),
         startupRaw: String(spec.startup_raw || ''),
         preview: substituteEggStartup(spec.startup_raw, env, server.port),
@@ -10574,8 +10588,29 @@ app.post('/servers/:id/startup/update', requireAuth, requirePermission('startup'
                     changed++;
                 }
             }
-            if (changed) {
-                eggSpec.env = currentEnv;
+            // Optional runtime image switch (Pterodactyl-style "Docker Image"
+            // select). The option list is the egg type's declared docker_images
+            // — never an arbitrary string from the form.
+            let imageChanged = false;
+            const submittedImage = typeof body.egg_image === 'string' ? body.egg_image.trim().slice(0, 300) : '';
+            if (submittedImage) {
+                const allowed = new Set([String(eggSpec.image || '')]);
+                try {
+                    const di = JSON.parse((type && type.docker_images) || '{}') || {};
+                    for (const img of Object.values(di)) {
+                        if (typeof img === 'string' && img.trim()) allowed.add(img.trim());
+                    }
+                } catch {}
+                if (!allowed.has(submittedImage)) {
+                    return fail(400, "That image is not one of the egg's declared Docker images");
+                }
+                if (submittedImage !== String(eggSpec.image || '')) {
+                    eggSpec.image = submittedImage;
+                    imageChanged = true;
+                }
+            }
+            if (changed) eggSpec.env = currentEnv;
+            if (changed || imageChanged) {
                 const mirror = String(eggSpec.startup_raw || '').trim();
                 if (mirror) {
                     await dbRun('UPDATE servers SET egg_config = ?, startup_command = ? WHERE id = ?',
@@ -10584,10 +10619,13 @@ app.post('/servers/:id/startup/update', requireAuth, requirePermission('startup'
                     await dbRun('UPDATE servers SET egg_config = ? WHERE id = ?', [JSON.stringify(eggSpec), serverId]);
                 }
             }
-            const message = changed
-                ? `${changed} environment variable${changed === 1 ? '' : 's'} saved — restart the server to apply`
+            const parts = [];
+            if (changed) parts.push(`${changed} environment variable${changed === 1 ? '' : 's'} saved`);
+            if (imageChanged) parts.push('image changed');
+            const message = parts.length
+                ? parts.join('; ') + ' — restart the server to apply'
                 : 'No environment changes were needed';
-            if (wantsJson) return res.json({ ok: true, message, changed });
+            if (wantsJson) return res.json({ ok: true, message, changed, imageChanged });
             return res.redirect(`/servers/${serverId}/startup?success=${encodeURIComponent(message)}`);
         }
 

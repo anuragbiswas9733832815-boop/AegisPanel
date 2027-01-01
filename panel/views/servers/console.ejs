@@ -457,7 +457,11 @@
                     });
                 }
             } else {
+                <% if (typeof serverRuntime !== 'undefined' && serverRuntime && serverRuntime.isEgg) { %>
+                term.writeln('\x1b[38;2;255;200;60m[No console output — egg containers write stdout to this console only. If the server failed to start, the error is in the output above; egg servers do not use logs/latest.log.]\x1b[0m');
+                <% } else { %>
                 term.writeln('\x1b[38;2;255;200;60m[Log file returned no lines. Check that the node agent can read logs/latest.log.]\x1b[0m');
+                <% } %>
             }
         } catch (err) {
             console.error('[console] History load failed:', err);
