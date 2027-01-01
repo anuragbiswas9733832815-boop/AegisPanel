@@ -1,0 +1,179 @@
+<%- include('../partials/admin-header') %>
+<meta http-equiv="refresh" content="30">
+
+<style>
+.health-page { padding: 20px; max-width: 1200px; margin: 0 auto; }
+.health-title { margin: 0; font-size: 24px; font-weight: 700; color: var(--text-white); display: flex; align-items: center; gap: 12px; }
+.health-sub { color: var(--text-muted); font-size: 12px; margin-top: 4px; }
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 16px; }
+.tile { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.tile-label { font-size: 0.68rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.7px; display: flex; align-items: center; gap: 6px; }
+.tile-value { font-size: 1.35rem; font-weight: 700; color: var(--text-white); margin-top: 6px; font-family: monospace; }
+.tile-note { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+.tile-ok { color: #22c55e; }
+.tile-warn { color: #f59e0b; }
+.tile-crit { color: #ef4444; }
+.h-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 4px; }
+.h-table th { text-align: left; padding: 10px 12px; font-size: 0.7rem; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-secondary); border-bottom: 1px solid var(--border); }
+.h-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; margin-right: 6px; }
+.status-dot.on { background: #22c55e; }
+.drift-out { color: #fca5a5; font-weight: 700; }
+.drift-cur { color: #22c55e; }
+.drift-unk { color: var(--text-muted); }
+.h-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+.banner-warn { padding: 10px 14px; border-radius: 8px; margin-top: 16px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.35); color: #fbbf24; font-size: 0.85rem; }
+.status-banner { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 12px; margin-top: 16px; border: 1px solid; }
+.status-banner i { font-size: 1.6rem; }
+.status-banner .sb-title { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.4px; }
+.status-banner .sb-note { font-size: 0.78rem; opacity: 0.9; margin-top: 2px; }
+.status-operational { background: rgba(34,197,94,0.1); border-color: rgba(34,197,94,0.4); color: #4ade80; }
+.status-degraded { background: rgba(245,158,11,0.1); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
+.status-major { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.5); color: #f87171; }
+.health-footer { margin-top: 18px; font-size: 0.7rem; color: var(--text-muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.pct-ok { color: #22c55e; font-family: monospace; }
+.pct-warn { color: #fbbf24; font-family: monospace; }
+.pct-crit { color: #f87171; font-family: monospace; }
+</style>
+
+<%
+const fmtBytes = (b) => {
+    if (b == null || !Number.isFinite(Number(b))) return '—';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = Number(b), i = 0;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
+};
+const fmtUptime = (sec) => {
+    if (sec == null) return '—';
+    const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+    return d > 0 ? `${d}d ${h}h` : (h > 0 ? `${h}h ${m}m` : `${m}m`);
+};
+const fmtDate = (s) => s ? new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z')).toLocaleString() : '—';
+const h = health;
+%>
+
+<div class="health-page">
+    <h1 class="health-title"><i class="fas fa-heart-pulse"></i> System Health</h1>
+    <div class="health-sub">Single-screen fleet overview · panel v<%= h.panelVersion %> · agent expected: v<%= h.expectedAgentVersion || '?' %> · uptime <%= fmtUptime(h.uptimeSec) %> · auto-refreshes every 30s</div>
+
+    <%
+    const sbClass = h.overall === 'major' ? 'status-major' : (h.overall === 'degraded' ? 'status-degraded' : 'status-operational');
+    const sbIcon = h.overall === 'major' ? 'fa-circle-xmark' : (h.overall === 'degraded' ? 'fa-triangle-exclamation' : 'fa-circle-check');
+    const sbTitle = h.overall === 'major' ? 'MAJOR OUTAGE — no node available' : (h.overall === 'degraded' ? 'DEGRADED PERFORMANCE' : 'ALL SYSTEMS OPERATIONAL');
+    %>
+    <div class="status-banner <%= sbClass %>">
+        <i class="fas <%= sbIcon %>"></i>
+        <div>
+            <div class="sb-title"><%= sbTitle %></div>
+            <div class="sb-note"><% if (h.degradedReasons && h.degradedReasons.length) { %><%= h.degradedReasons.join(' · ') %><% } else { %>All nodes online, agents current, no failed commands or offsite failures in the last 24h.<% } %></div>
+        </div>
+    </div>
+
+    <% if (h.driftCount > 0) { %>
+    <div class="banner-warn"><i class="fas fa-triangle-exclamation"></i> <strong><%= h.driftCount %> node<%= h.driftCount === 1 ? '' : 's' %> running an outdated agent</strong> — on each flagged node: <code>git pull</code> + restart the agent process. Version drift causes silent feature/behaviour mismatches (heartbeat data, eggs, console history).</div>
+    <% } %>
+
+    <div class="tile-grid">
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-network-wired"></i> Nodes</div>
+            <div class="tile-value"><%= h.nodesOnline %><span style="color:var(--text-muted);"> / <%= h.nodesTotal %></span></div>
+            <div class="tile-note">online / total, heartbeat ≤ 90s</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-server"></i> Servers</div>
+            <div class="tile-value"><%= h.serverRunning %><span style="color:var(--text-muted);"> / <%= h.serverTotal %></span></div>
+            <div class="tile-note">running / total</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-database"></i> Database</div>
+            <div class="tile-value"><%= fmtBytes(h.dbSizeBytes) %></div>
+            <div class="tile-note">SQLite file size</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-layer-group"></i> Command Queue</div>
+            <div class="tile-value <%= (h.commandsQueued + h.commandsRunning) > 10 ? 'tile-warn' : '' %>"><%= h.commandsQueued + h.commandsRunning %></div>
+            <div class="tile-note"><%= h.commandsQueued %> queued · <%= h.commandsRunning %> running</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-archive"></i> Backups</div>
+            <div class="tile-value"><%= h.backupTotal %></div>
+            <div class="tile-note"><%= h.backups24h %> in last 24h · last: <%= fmtDate(h.lastBackupAt) %></div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-cloud-upload-alt"></i> Offsite Failures</div>
+            <div class="tile-value <%= h.offsiteFailures24h > 0 ? 'tile-crit' : 'tile-ok' %>"><%= h.offsiteFailures24h %></div>
+            <div class="tile-note">S3/B2 copy failures in 24h</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-terminal"></i> Failed Commands</div>
+            <div class="tile-value <%= h.failedCommands24h > 0 ? 'tile-warn' : 'tile-ok' %>"><%= h.failedCommands24h %></div>
+            <div class="tile-note">agent commands failed in 24h</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-lock"></i> Suspended</div>
+            <div class="tile-value <%= h.suspendedServers > 0 ? 'tile-warn' : '' %>"><%= h.suspendedServers %></div>
+            <div class="tile-note">servers suspended (lease expired)</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-hourglass-half"></i> Expiring ≤ 7d</div>
+            <div class="tile-value <%= h.expiring7d > 0 ? 'tile-warn' : '' %>"><%= h.expiring7d %></div>
+            <div class="tile-note">servers whose lease lapses soon</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-envelope"></i> SMTP</div>
+            <div class="tile-value <%= h.smtpEnabled ? 'tile-ok' : '' %>"><%= h.smtpEnabled ? 'ON' : 'OFF' %></div>
+            <div class="tile-note"><%= h.smtpEnabled ? ('via ' + (h.smtpHost || '?') + ' · from ' + (h.smtpFrom || '?')) : 'node-offline / backup-failure / renewal mail disabled' %></div>
+        </div>
+        <div class="tile">
+            <div class="tile-label"><i class="fas fa-shield-halved"></i> DDoS Protection</div>
+            <div class="tile-value <%= h.ddosArmed ? 'tile-ok' : (h.ddosEnabledPersisted ? 'tile-warn' : '') %>"><%= h.ddosArmed ? 'ARMED' : (h.ddosEnabledPersisted ? 'PENDING RESTART' : 'OFF') %></div>
+            <div class="tile-note"><%= h.ddosArmed ? 'provider webhook armed at boot' : (h.ddosEnabledPersisted ? 'enabled in settings — restart the panel to arm' : 'default off') %></div>
+        </div>
+    </div>
+
+    <h2 style="font-size:14px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.7px;margin:22px 0 8px;">Nodes &amp; agent versions</h2>
+    <div class="admin-card">
+        <div class="admin-card-body" style="padding:0;">
+            <% if (!h.nodes.length) { %>
+            <div style="padding:28px 16px;text-align:center;color:var(--text-muted);">No nodes yet — <a href="/admin/nodes/create">add one</a>.</div>
+            <% } else { %>
+            <div style="overflow-x:auto;">
+            <table class="h-table">
+                <thead><tr><th>Node</th><th>Status</th><th>Agent</th><th>OS</th><th>CPU</th><th>Mem</th><th>Disk</th><th>Last heartbeat</th></tr></thead>
+                <tbody>
+                <% h.nodes.forEach(function(n) { %>
+                    <tr>
+                        <td><a href="/admin/nodes/<%= n.id %>"><%= n.name %></a></td>
+                        <td><span class="status-dot <%= n.online ? 'on' : '' %>"></span><%= n.online ? 'ONLINE' : 'OFFLINE' %></td>
+                        <td>
+                            <%= n.daemonVersion || '—' %>
+                            <% if (n.drift === 'current') { %><span class="drift-cur" title="Agent matches the panel build (v<%= h.expectedAgentVersion %>)"> ✓</span><% } else if (n.drift === 'outdated') { %><span class="drift-out" title="Panel expects agent v<%= h.expectedAgentVersion %>">outdated</span><% } else { %><span class="drift-unk">?</span><% } %>
+                        </td>
+                        <td style="color:var(--text-muted);font-size:0.75rem;"><%= n.osInfo || '—' %></td>
+                        <td><span class="<%= n.cpuPct == null ? '' : (n.cpuPct >= 90 ? 'pct-crit' : (n.cpuPct >= 70 ? 'pct-warn' : 'pct-ok')) %>"><%= n.cpuPct != null ? n.cpuPct + '%' : '—' %></span></td>
+                        <td><span class="<%= n.memPct == null ? '' : (n.memPct >= 90 ? 'pct-crit' : (n.memPct >= 70 ? 'pct-warn' : 'pct-ok')) %>"><%= n.memPct != null ? n.memPct + '%' : '—' %></span></td>
+                        <td><span class="<%= n.diskPct == null ? '' : (n.diskPct >= 90 ? 'pct-crit' : (n.diskPct >= 70 ? 'pct-warn' : 'pct-ok')) %>"><%= n.diskPct != null ? n.diskPct + '%' : '—' %></span></td>
+                        <td><%= fmtDate(n.lastHeartbeat) %></td>
+                    </tr>
+                <% }) %>
+                </tbody>
+            </table>
+            </div>
+            <% } %>
+        </div>
+    </div>
+
+    <div class="h-actions">
+        <a class="admin-btn" href="/admin/nodes/monitor"><i class="fas fa-heartbeat"></i> Node Monitor</a>
+        <a class="admin-btn" href="/admin/settings"><i class="fas fa-cog"></i> Panel Settings</a>
+        <a class="admin-btn" href="/admin/audit-log"><i class="fas fa-clipboard-list"></i> Audit Log</a>
+        <a class="admin-btn" href="/admin/webhooks"><i class="fas fa-bolt"></i> Webhooks</a>
+    </div>
+    <div class="health-footer">
+        <span>Report generated at <%= new Date(String(h.generatedAt || '')).toLocaleString() %></span>
+        <span>Heartbeat timeout: 90s · Metrics kept 30 days · One sample per minute per node</span>
+    </div>
+</div>
+
+<%- include('../partials/footer') %>

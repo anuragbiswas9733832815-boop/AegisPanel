@@ -27,13 +27,54 @@
 .cmd-pill.failed { background: rgba(239,68,68,0.12); color: #fca5a5; }
 .cmd-pill.queued { background: rgba(245,197,24,0.12); color: #fde68a; }
 .monitor-empty { padding: 48px 16px; text-align: center; color: var(--text-muted); }
+.drift-banner { display:flex; gap:12px; align-items:center; padding:12px 16px; border-radius:10px; margin-top:16px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.4); color:#fca5a5; font-size:0.85rem; }
+.drift-banner i { font-size:1.1rem; }
+.drift-banner .drift-actions { margin-left:auto; white-space:nowrap; }
+.nodata-hint { font-size:0.7rem; color:#fbbf24; margin-top:4px; display:flex; align-items:center; gap:6px; }
+.stale-note { font-size:0.68rem; color:#fca5a5; margin-top:4px; }
+.expect-note { font-size:0.66rem; color:var(--text-muted); }
+.drift-badge { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #fecaca; background: rgba(239,68,68,0.18); border: 1px solid rgba(239,68,68,0.45); border-radius: 8px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
+.skill-ok { color: #22c55e; font-size: 0.75rem; }
+.history { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.history-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px; }
+.history-title { font-size: 0.68rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.6px; }
+.range-links { display: flex; gap: 4px; }
+.range-links a { font-size: 0.68rem; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); color: var(--text-muted); text-decoration: none; }
+.range-links a.active { color: #0ea5e9; border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.1); }
+.spark-row { display: grid; grid-template-columns: 52px 1fr 64px; align-items: center; gap: 8px; margin: 6px 0; }
+.spark-label { font-size: 0.68rem; color: var(--text-secondary); }
+.spark-val { font-size: 0.68rem; color: var(--text-secondary); text-align: right; font-family: monospace; }
+.spark { width: 100%; height: 44px; display: block; }
+.history-empty { font-size: 0.72rem; color: var(--text-muted); padding: 8px 0 2px; }
 @media (max-width: 900px) { .node-grid { grid-template-columns: 1fr; } }
 </style>
 
 <div class="monitor-page">
+    <%
+    const fmtAge = (sec) => {
+        if (sec == null) return 'never';
+        if (sec < 60) return sec + 's ago';
+        const m = Math.floor(sec / 60), s = sec % 60;
+        if (m < 60) return m + 'm ' + (s < 10 ? '0' : '') + s + 's ago';
+        const h = Math.floor(m / 60);
+        return h + 'h ' + (m % 60) + 'm ago';
+    };
+    const fmtStamp = (iso) => {
+        if (!iso) return 'never';
+        try {
+            const d = new Date(String(iso).replace(' ', 'T') + (String(iso).includes('Z') ? '' : 'Z'));
+            return isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
+        } catch { return String(iso); }
+    };
+    const staleNodes = nodes.filter(n => !n.online);
+    const driftCount = nodes.filter(n => n.agentDrift === true).length;
+    %>
     <h1 class="monitor-title"><i class="fas fa-heartbeat"></i> Node Monitor</h1>
-    <div class="monitor-sub">Heartbeat, resource usage and command activity per node · auto-refreshes every 15 seconds · <a href="/admin/nodes/monitor" style="color:#7dd3fc;">refresh now</a></div>
+    <div class="monitor-sub">Heartbeat, resource usage and command activity per node · auto-refreshes every 15 seconds · <a href="/admin/nodes/monitor" style="color:#7dd3fc;">refresh now</a><% if (staleNodes.length) { %> · <span style="color:#fca5a5;"><%= staleNodes.length %> offline: <%= staleNodes.map(n => n.name).join(', ') %></span><% } %></div>
 
+    <% if (driftCount > 0) { %>
+    <div class="drift-banner"><i class="fas fa-triangle-exclamation"></i><div><strong><%= driftCount %> node<%= driftCount === 1 ? '' : 's' %> on an outdated agent</strong><br><span style="color:var(--text-secondary);">Expected agent v<%= expectedAgentVersion || '?' %>. Metrics, console history and eggs will misbehave until each flagged node updates — use the “Update agent now” button on the card.</span></div></div>
+    <% } %>
     <% if (!nodes.length) { %>
     <div class="admin-card" style="margin-top:16px;"><div class="monitor-empty">No nodes yet — <a href="/admin/nodes/create">add one</a>.</div></div>
     <% } else { %>
@@ -60,32 +101,71 @@
             </div>
 
             <div class="metric">
-                <div class="metric-label"><span>Heartbeat</span><span><%= n.heartbeatAgeSec == null ? 'never' : (n.heartbeatAgeSec + 's ago · timeout ' + n.heartbeatTimeoutSec + 's') %></span></div>
-                <div class="bar"><div class="bar-fill <%= n.online ? '' : 'crit' %>" style="width: <%= n.online ? Math.max(2, 100 - hbPct) : 100 %>%"></div></div>
+                <div class="metric-label"><span>Heartbeat</span><span title="Last heartbeat: <%= fmtStamp(n.lastHeartbeat) %>"><%= n.heartbeatAgeSec == null ? 'never' : fmtAge(n.heartbeatAgeSec) %> · offline after <%= n.heartbeatTimeoutSec %>s</span></div>
+                <div class="bar"><div class="bar-fill <%= !n.online ? 'crit' : (hbPct >= 55 ? 'warn' : '') %>" style="width: <%= n.online ? Math.max(2, 100 - hbPct) : 100 %>%"></div></div>
+                <% if (!n.online) { %><div class="stale-note"><i class="fas fa-circle-xmark"></i> Heartbeat stale (<%= n.heartbeatAgeSec == null ? 'never reported' : fmtAge(n.heartbeatAgeSec) %>) — commands to this node will queue until it reconnects.<% } %>
             </div>
 
             <div class="metric">
                 <div class="metric-label"><span>CPU<%= n.cpu && n.cpu.cores ? ' (' + n.cpu.cores + ' cores)' : '' %></span><span><%= n.cpu && n.cpu.percent != null ? n.cpu.percent + '%' : 'no data' %><% if (n.cpu && n.cpu.loadAvg) { %> · load <%= n.cpu.loadAvg.last1m %> / <%= n.cpu.loadAvg.last5m %> / <%= n.cpu.loadAvg.last15m %><% } %></span></div>
                 <div class="bar"><div class="bar-fill <%= n.cpu ? cls(pct(n.cpu.percent)) : '' %>" style="width: <%= n.cpu && n.cpu.percent != null ? pct(n.cpu.percent) : 0 %>%"></div></div>
+                <% if (!(n.cpu && n.cpu.percent != null) && n.agentDrift === true) { %><div class="nodata-hint"><i class="fas fa-circle-info"></i> Agent v<%= n.agentVersion || '?' %> is older than v<%= n.expectedAgentVersion %> and reports no resource metrics — push the agent update below.</div><% } %>
             </div>
 
             <div class="metric">
                 <div class="metric-label"><span>Memory</span><span><%= n.memory ? (n.memory.used || '?') + ' / ' + (n.memory.total || '?') + (n.memory.usedPercent != null ? ' (' + n.memory.usedPercent + '%)' : '') : 'no data' %></span></div>
                 <div class="bar"><div class="bar-fill <%= n.memory ? cls(pct(n.memory.usedPercent)) : '' %>" style="width: <%= n.memory && n.memory.usedPercent != null ? pct(n.memory.usedPercent) : 0 %>%"></div></div>
+                <% if (!n.memory && n.agentDrift === true) { %><div class="nodata-hint"><i class="fas fa-circle-info"></i> no memory stats from agent v<%= n.agentVersion || '?' %> — update the agent.</div><% } %>
             </div>
 
             <div class="metric">
                 <div class="metric-label"><span>Disk</span><span><%= n.disk ? (n.disk.used || '?') + ' / ' + (n.disk.total || '?') + (n.disk.usedPercent != null ? ' (' + n.disk.usedPercent + '%)' : '') : 'no data' %></span></div>
                 <div class="bar"><div class="bar-fill <%= n.disk ? cls(pct(n.disk.usedPercent)) : '' %>" style="width: <%= n.disk && n.disk.usedPercent != null ? pct(n.disk.usedPercent) : 0 %>%"></div></div>
+                <% if (!n.disk && n.agentDrift === true) { %><div class="nodata-hint"><i class="fas fa-circle-info"></i> no disk stats from agent v<%= n.agentVersion || '?' %> — update the agent.</div><% } %>
             </div>
 
             <div class="meta-grid">
-                <div><strong>Daemon</strong> <%= n.daemonVersion || '—' %></div>
+                <div><strong>Agent</strong> <%= n.agentVersion || '—' %><% if (n.expectedAgentVersion && n.agentDrift === true) { %> <span class="drift-badge" title="Panel expects agent v<%= n.expectedAgentVersion %> — click Update agent now below (or git pull &amp;&amp; restart the agent on the node)">outdated</span><div class="expect-note">expected v<%= n.expectedAgentVersion %></div><% } else if (n.expectedAgentVersion && n.agentDrift === false) { %> <span class="skill-ok">✓ v<%= n.expectedAgentVersion %></span><% } %></div>
                 <div><strong>Node.js</strong> <%= n.nodejsVersion || '—' %></div>
                 <div><strong>OS</strong> <%= n.osInfo || n.platform || '—' %></div>
                 <div><strong>Hostname</strong> <%= n.hostname || '—' %></div>
                 <div><strong>Uptime</strong> <%= uptimeText %></div>
                 <div><strong>Alloc</strong> <%= Math.round((n.limits.ramMb || 0) / 1024) %> GB · <%= n.limits.cpuCores %> CPU · <%= Math.round((n.limits.diskMb || 0) / 1024) %> GB</div>
+            </div>
+            <% if (n.online) { %>
+            <div style="margin-top:10px;">
+                <button type="button" class="update-agent-btn" style="font-size:0.72rem;padding:5px 12px;border-radius:8px;border:1px solid rgba(96,165,250,0.4);background:rgba(59,130,246,0.12);color:#93c5fd;cursor:pointer;font-family:inherit;" onclick="pushAgentUpdate(<%= n.id %>, '<%= n.name.replace(/'/g, "\'") %>')"><i class="fas fa-cloud-arrow-down"></i> <%= n.agentDrift === true ? 'Update agent now (outdated)' : 'Push agent update' %></button>
+            </div>
+            <% } %>
+
+            <div class="history">
+                <div class="history-head">
+                    <div class="history-title"><i class="fas fa-chart-area"></i> Resource history · <%= n.range %></div>
+                    <div class="range-links">
+                        <a href="/admin/nodes/monitor?range=24h" class="<%= n.range === '24h' ? 'active' : '' %>">24h</a>
+                        <a href="/admin/nodes/monitor?range=7d" class="<%= n.range === '7d' ? 'active' : '' %>">7d</a>
+                        <a href="/admin/nodes/monitor?range=30d" class="<%= n.range === '30d' ? 'active' : '' %>">30d</a>
+                    </div>
+                </div>
+                <% if (n.history && n.history.samples > 0) { %>
+                <div class="spark-row">
+                    <div class="spark-label">CPU</div>
+                    <svg class="spark" viewBox="0 0 320 44" preserveAspectRatio="none"><polyline fill="none" stroke="#38bdf8" stroke-width="1.6" points="<%= n.history.cpuPoints %>"/></svg>
+                    <div class="spark-val"><%= n.history.cpuAvg != null ? n.history.cpuAvg + '% avg' : '—' %></div>
+                </div>
+                <div class="spark-row">
+                    <div class="spark-label">Memory</div>
+                    <svg class="spark" viewBox="0 0 320 44" preserveAspectRatio="none"><polyline fill="none" stroke="#a78bfa" stroke-width="1.6" points="<%= n.history.memPoints %>"/></svg>
+                    <div class="spark-val"><%= n.history.memAvg != null ? n.history.memAvg + '% avg' : '—' %></div>
+                </div>
+                <div class="spark-row">
+                    <div class="spark-label">Disk</div>
+                    <svg class="spark" viewBox="0 0 320 44" preserveAspectRatio="none"><polyline fill="none" stroke="#34d399" stroke-width="1.6" points="<%= n.history.diskPoints %>"/></svg>
+                    <div class="spark-val"><%= n.history.diskAvg != null ? n.history.diskAvg + '% avg' : '—' %></div>
+                </div>
+                <% } else { %>
+                <div class="history-empty">No samples yet — history fills in as heartbeats arrive (one sample per minute per node; up to 30 days kept).</div>
+                <% } %>
             </div>
 
             <div class="cmd-pills">
@@ -98,4 +178,25 @@
     <% } %>
 </div>
 
+
+<script>
+async function pushAgentUpdate(nodeId, nodeName) {
+    if (!confirm(`Push a self-update to the agent on "${nodeName}"?\n\nThe agent will git-pull the main branch, npm-install, syntax-check, then restart itself. Untracked config.json is preserved; a failed syntax check rolls back to the previous commit.`)) return;
+    try {
+        const res = await fetch('/admin/nodes/' + nodeId + '/update-agent', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ branch: 'main' })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            if (window.showToast) window.showToast(d.message || 'Update pushed', 'success'); else alert(d.message);
+        } else {
+            if (window.showToast) window.showToast(d.error || 'Update failed', 'error'); else alert(d.error || 'Update failed');
+        }
+    } catch (err) {
+        if (window.showToast) window.showToast('Error: ' + err.message, 'error'); else alert('Error: ' + err.message);
+    }
+}
+</script>
 <%- include('../../partials/footer') %>
