@@ -1,0 +1,178 @@
+<%- include('../partials/header') %>
+
+<style>
+.addons-page { padding: 20px; max-width: 1600px; margin: 0 auto; }
+.addons-title { margin: 0 0 4px 0; font-size: 23px; font-weight: 700; color: var(--text-white); display: flex; align-items: center; gap: 10px; }
+.addons-sub { margin: 0 0 16px 0; color: var(--text-muted); font-size: 12px; }
+.srv-subnav { display: flex; gap: 2px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px; margin-bottom: 16px; overflow-x: auto; }
+.srv-subnav-item { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.srv-subnav-item:hover { color: var(--text-primary); background: var(--bg-card-hover); }
+.srv-subnav-item.is-active { background: var(--text-white); color: var(--bg-black); }
+.addons-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; margin-bottom: 18px; }
+.addons-search-row { display: flex; gap: 10px; }
+.addons-search-row input { flex: 1; }
+.addons-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.addon-item { display: flex; gap: 12px; padding: 12px; background: var(--bg-card-hover); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.addon-item img { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--bg-card); flex-shrink: 0; }
+.addon-item-icon-fallback { width: 48px; height: 48px; border-radius: 8px; background: var(--bg-card); display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 20px; flex-shrink: 0; }
+.addon-name { font-weight: 600; font-size: 13px; color: var(--text-primary); margin-bottom: 2px; }
+.addon-desc { font-size: 11px; color: var(--text-muted); line-height: 1.45; margin-bottom: 6px; min-height: 30px; }
+.addon-meta { font-size: 10px; color: var(--text-secondary); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.addon-btn { cursor: pointer; border: none; background: var(--text-white); color: var(--bg-black); border-radius: var(--radius-sm); padding: 6px 12px; font-size: 11px; font-weight: 600; margin-top: 6px; }
+.addon-btn:disabled { opacity: .5; cursor: default; }
+.installed-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.installed-row:last-child { border-bottom: none; }
+.badge-jar { font-size: 10px; background: rgba(82,197,114,.15); color: #52c572; border: 1px solid rgba(82,197,114,.4); border-radius: 4px; padding: 1px 6px; }
+.muted { color: var(--text-muted); font-size: 12px; }
+</style>
+
+<div class="addons-page">
+    <div class="addons-title"><i class="<%= meta.icon %>"></i> <%= meta.plural %> Marketplace <span class="badge-jar"><%= meta.ext %></span></div>
+    <p class="addons-sub">Server: <strong style="color:var(--text-white)"><%= server.name %></strong> — powered by <a href="https://modrinth.com" target="_blank" rel="noopener" style="color:var(--accent,#38bdf8)">Modrinth</a>. <%= kind === 'mods' ? 'Installs into <code>mods/</code>.' : (kind === 'datapacks' ? 'Installs into <code>world/datapacks/</code>.' : 'Installs the whole pack server-side (mods, configs & overrides). Existing files with the same path are overwritten; files not shipped by the pack are left alone.') %> Restart the server after installing.</p>
+
+    <% if (kind === 'modpacks') { %>
+    <div class="addons-alert" style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.4);color:#fbbf24;padding:10px 14px;border-radius:8px;font-size:12px;margin-bottom:16px;line-height:1.6;">
+        <i class="fas fa-triangle-exclamation"></i> <strong>Back up first.</strong> Modpack installs overwrite files on disk and cannot be undone from this page. World data is untouched, but mods and configs will change.
+    </div>
+    <% } %>
+
+    <div class="srv-subnav">
+        <a class="srv-subnav-item" href="/servers/<%= server.id %>/plugins"><i class="fas fa-puzzle-piece"></i> Plugins</a>
+        <a class="srv-subnav-item <%= kind === 'mods' ? 'is-active' : '' %>" href="/servers/<%= server.id %>/addons/mods"><i class="fas fa-cube"></i> Mods</a>
+        <a class="srv-subnav-item <%= kind === 'datapacks' ? 'is-active' : '' %>" href="/servers/<%= server.id %>/addons/datapacks"><i class="fas fa-box-open"></i> Datapacks</a>
+        <a class="srv-subnav-item <%= kind === 'modpacks' ? 'is-active' : '' %>" href="/servers/<%= server.id %>/addons/modpacks"><i class="fas fa-boxes"></i> Modpacks</a>
+    </div>
+
+    <div class="addons-card">
+        <form class="addons-search-row" id="searchForm">
+            <input type="text" class="admin-form-control" id="searchInput" placeholder="Search <%= meta.plural.toLowerCase() %> on Modrinth…" autocomplete="off">
+            <button type="submit" class="admin-btn admin-btn-primary"><i class="fas fa-search"></i> Search</button>
+        </form>
+        <div id="searchHint" class="muted" style="margin-top:10px;">Tip: popular picks are one click away — or search for exactly what you need.</div>
+        <div id="results" class="addons-grid" style="margin-top:14px;"></div>
+        <div id="resultsEmpty" class="muted" style="display:none;margin-top:14px;">No results — try a different search.</div>
+    </div>
+
+    <% if (kind !== 'modpacks') { %>
+    <div class="addons-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <strong style="font-size:13px;color:var(--text-primary);"><i class="fas fa-hard-drive"></i> Installed on this server</strong>
+            <button class="admin-btn" id="refreshInstalledBtn" style="font-size:11px;padding:6px 12px;"><i class="fas fa-rotate"></i> Refresh</button>
+        </div>
+        <div id="installedList"><div class="muted">Loading…</div></div>
+    </div>
+    <% } %>
+</div>
+
+<script>
+const SERVER_ID = <%- JSON.stringify(server.id) %>;
+const KIND = <%- JSON.stringify(kind) %>;
+const TOKEN_NOTE = KIND === 'mods' ? 'Loader-compatible builds are preferred automatically.' : 'Datapacks install into the world folder.';
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function runSearch(q, page) {
+    const grid = document.getElementById('results');
+    const empty = document.getElementById('resultsEmpty');
+    grid.innerHTML = '<div class="muted">Searching…</div>';
+    empty.style.display = 'none';
+    try {
+        const res = await fetch(`/servers/${SERVER_ID}/addons/${KIND}/api?q=${encodeURIComponent(q || '')}&page=${page || 1}`);
+        const d = await res.json();
+        if (d.error && (!d.results || !d.results.length)) {
+            grid.innerHTML = '';
+            empty.style.display = 'block';
+            empty.textContent = d.error;
+            return;
+        }
+        const items = d.results || [];
+        if (!items.length) { grid.innerHTML=''; empty.style.display='block'; empty.textContent='No results — try a different search.'; return; }
+        grid.innerHTML = items.map(p => `
+            <div class="addon-item">
+                ${p.icon ? `<img src="${esc(p.icon)}" alt="" onerror="this.outerHTML='<div class=&quot;addon-item-icon-fallback&quot;><i class=&quot;fas fa-cube&quot;></i></div>'">` : '<div class="addon-item-icon-fallback"><i class="fas fa-cube"></i></div>'}
+                <div style="min-width:0">
+                    <div class="addon-name"><a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;">${esc(p.name)}</a></div>
+                    <div class="addon-desc">${esc(p.description || '')}</div>
+                    <div class="addon-meta">
+                        <span><i class="fas fa-download"></i> ${Number(p.downloads || 0).toLocaleString()}</span>
+                        <span><i class="fas fa-user"></i> ${esc(p.author || 'unknown')}</span>
+                    </div>
+                    <button class="addon-btn" data-id="${esc(p.projectId)}"><i class="fas fa-download"></i> ${KIND === 'modpacks' ? 'Install pack' : 'Install'}</button>
+                </div>
+            </div>`).join('');
+        grid.querySelectorAll('.addon-btn').forEach(btn => btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Queued…';
+            try {
+                const r = await fetch(`/servers/${SERVER_ID}/addons/${KIND}/install`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ projectId: btn.dataset.id })
+                });
+                const data = await r.json().catch(() => ({}));
+                showToast(data.message || data.error || 'Done', data.success ? 'success' : 'error');
+            } catch (e) {
+                showToast('Install failed: ' + e.message, 'error');
+            } finally {
+                setTimeout(loadInstalled, 3000);
+            }
+        }));
+    } catch (e) {
+        grid.innerHTML = '';
+        empty.style.display = 'block';
+        empty.textContent = 'Search failed — check your connection and try again.';
+    }
+}
+
+async function loadInstalled() {
+    const el = document.getElementById('installedList');
+    if (!el) return; // modpacks: no single installed listing
+    el.innerHTML = '<div class="muted">Loading…</div>';
+    try {
+        const res = await fetch(`/servers/${SERVER_ID}/addons/${KIND}/installed`);
+        const d = await res.json();
+        if (d.error && (!d.addons || !d.addons.length)) {
+            el.innerHTML = `<div class="muted">${esc(d.error)}</div>`;
+            return;
+        }
+        const list = d.addons || [];
+        if (!list.length) {
+            el.innerHTML = '<div class="muted">Nothing installed yet.</div>';
+            return;
+        }
+        el.innerHTML = list.map(a => `
+            <div class="installed-row">
+                <span><i class="fas fa-file-archive"></i> ${esc(a.filename)} <span class="muted">(${esc(a.formattedSize || '')})</span></span>
+                <button class="admin-btn" style="font-size:10px;padding:4px 10px;" data-file="${esc(a.filename)}"><i class="fas fa-trash"></i> Remove</button>
+            </div>`).join('');
+        el.querySelectorAll('button[data-file]').forEach(btn => btn.addEventListener('click', async () => {
+            if (!confirm(`Remove ${btn.dataset.file}?`)) return;
+            try {
+                const r = await fetch(`/servers/${SERVER_ID}/addons/${KIND}/delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ filename: btn.dataset.file })
+                });
+                const data = await r.json().catch(() => ({}));
+                showToast(data.message || data.error || 'Queued', r.ok ? 'success' : 'error');
+                setTimeout(loadInstalled, 2500);
+            } catch (e) {
+                showToast('Remove failed: ' + e.message, 'error');
+            }
+        }));
+    } catch (e) {
+        el.innerHTML = `<div class="muted">Could not load the installed list (node offline?).</div>`;
+    }
+}
+
+document.getElementById('searchForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    runSearch(document.getElementById('searchInput').value.trim());
+});
+const refreshBtn = document.getElementById('refreshInstalledBtn');
+if (refreshBtn) refreshBtn.addEventListener('click', loadInstalled);
+runSearch('');
+loadInstalled();
+</script>
+
+<%- include('../partials/footer') %>

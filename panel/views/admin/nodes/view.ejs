@@ -770,6 +770,22 @@
             </div>
         </div>
 
+        <!-- Diagnostics console (allowlisted node commands) -->
+        <div class="admin-card">
+            <div class="admin-card-header" style="padding-bottom:14px; margin-bottom:0;">
+                <h6><i class="fas fa-terminal" style="margin-right:8px;"></i>Diagnostics Console <span style="font-size:0.7rem;color:#f59e0b;border:1px solid rgba(245,158,11,0.4);border-radius:6px;padding:1px 8px;margin-left:8px;vertical-align:1px;">ALLOWLISTED</span></h6>
+            </div>
+            <div class="admin-card-body" style="padding-top:16px;">
+                <p style="font-size:12px;color:var(--text-muted);margin:0 0 12px 0;line-height:1.6;">
+                    Runs a fixed allowlist of read-only diagnostics on the node via the daemon command queue. No arbitrary shell — the daemon re-validates the command server-side.
+                    Output is captured and shown below. <code>dmesg-tail</code> needs root on the node.
+                </p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;" id="diagButtons"></div>
+                <pre id="diagOutput" style="background:var(--bg-dark,#0a0a0a);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;min-height:90px;max-height:420px;overflow:auto;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-primary);margin:0;white-space:pre-wrap;word-break:break-word;">$ pick a diagnostic above…</pre>
+                <div id="diagStatus" class="admin-form-hint" style="margin-top:8px;display:none;"></div>
+            </div>
+        </div>
+
         <!-- Token -->
         <div class="admin-card">
             <div class="admin-card-header" style="padding-bottom:14px; margin-bottom:0;">
@@ -802,6 +818,72 @@
 <script>
 const NODE_ID = window.location.pathname.split('/').pop();
 document.getElementById('editBtn').href = `/admin/nodes/${NODE_ID}/edit`;
+
+/* ============================================
+   Diagnostics console — allowlisted node commands
+   ============================================ */
+const DIALLOWLIST = ['df','free','uptime','uname','node','ss','docker','ports','dmesg-tail'];
+const diagOutput = document.getElementById('diagOutput');
+const diagStatus = document.getElementById('diagStatus');
+const diagButtons = document.getElementById('diagButtons');
+
+function setDiagStatus(msg, isError) {
+    if (!diagStatus) return;
+    diagStatus.style.display = 'block';
+    diagStatus.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+    diagStatus.textContent = msg;
+}
+
+async function runDiagnostic(command) {
+    diagOutput.textContent = '$ ' + command + '\n(queuing on node…)\n';
+    setDiagStatus('Waiting for the daemon to pick the command up…');
+    try {
+        const res = await fetch(`/admin/nodes/${NODE_ID}/console`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.success) throw new Error(d.error || 'Command was rejected');
+
+        const commandId = d.commandId;
+        const deadline = Date.now() + 30000;
+        while (Date.now() < deadline) {
+            await new Promise(r => setTimeout(r, 1500));
+            const poll = await fetch(`/api/nodes/${NODE_ID}/commands/${commandId}`);
+            const p = await poll.json().catch(() => ({}));
+            if (!poll.ok) throw new Error(p.error || 'Poll failed');
+            if (p.status === 'completed' || p.status === 'success' || p.status === 'done') {
+                const out = (p.result && (p.result.output ?? p.result.stdout ?? p.result));
+                diagOutput.textContent = '$ ' + command + '\n' + (typeof out === 'string' ? out : JSON.stringify(out, null, 2));
+                setDiagStatus('Done.');
+                return;
+            }
+            if (p.status === 'failed' || p.status === 'error') {
+                diagOutput.textContent = '$ ' + command + '\n' + (p.error || 'Command failed');
+                setDiagStatus('Command failed on the node.', true);
+                return;
+            }
+            setDiagStatus('Daemon status: ' + (p.status || 'queued') + '…');
+        }
+        setDiagStatus('Timed out after 30s — the daemon may be offline or the command queue is stalled.', true);
+    } catch (e) {
+        diagOutput.textContent = '$ ' + command + '\nError: ' + e.message;
+        setDiagStatus(e.message, true);
+    }
+}
+
+if (diagButtons) {
+    DIALLOWLIST.forEach(cmd => {
+        const b = document.createElement('button');
+        b.className = 'admin-btn';
+        b.style.fontSize = '11px';
+        b.style.padding = '6px 12px';
+        b.innerHTML = '<i class="fas fa-play"></i> ' + cmd;
+        b.addEventListener('click', () => runDiagnostic(cmd));
+        diagButtons.appendChild(b);
+    });
+}
 
 /* ============================================
    Chart palette — uses theme semantic colors

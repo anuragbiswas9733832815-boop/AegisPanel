@@ -315,6 +315,13 @@ async function executeCommand(cmd, onProgress) {
     case 'plugin-install':     return await cmdPluginInstall(serverId, payload);
     case 'plugin-delete':      return await cmdPluginDelete(serverId, payload);
     case 'plugin-upload':      return await cmdPluginUpload(serverId, payload);
+    case 'mod-list':           return await cmdListDirAddons(serverId, 'mods');
+    case 'mod-install':        return await cmdInstallDirAddon(serverId, 'mods', payload, '.jar');
+    case 'datapack-list':      return await cmdListDirAddons(serverId, path.join('world', 'datapacks'));
+    case 'datapack-install':   return await cmdInstallDirAddon(serverId, path.join('world', 'datapacks'), payload, '.zip');
+    case 'modpack-install':    return await cmdModpackInstall(serverId, payload);
+    case 'install-jar':        return await cmdInstallJar(serverId, payload);
+    case 'node-exec':          return await cmdNodeExec(payload);
     case 'file-list':          return await cmdFileList(serverId, payload);
     case 'file-read':          return await cmdFileRead(serverId, payload);
     case 'file-write':         return await cmdFileWrite(serverId, payload);
@@ -2788,6 +2795,243 @@ async function cmdPluginUpload(serverId, payload) {
   if (fs.existsSync(target)) throw new Error('Plugin already exists');
   fs.writeFileSync(target, Buffer.from(payload.fileData || '', 'base64'));
   return { ok: true, result: { filename } };
+}
+
+// ------------------------------------------------------------
+// Modrinth modpack (.mrpack) installer. Downloads the pack, then each
+// server-relevant file entry (env.server != 'unsupported'), then extracts
+// server-overrides/ (server-authoritative) and overrides/ into the server
+// directory. Paths are normalized and confined to the server directory.
+// ------------------------------------------------------------
+async function cmdModpackInstall(serverId, payload) {
+  const url = await assertSafeDownloadUrl(payload.url);
+  const dir = safeJoin(serverId, '');
+  if (!fs.existsSync(dir)) throw new Error('Server directory not found — create the server first');
+  const tmp = path.join(dir, `.modpack-${Date.now()}.mrpack`);
+  const results = { installed: 0, overrides: 0, skipped: 0, failed: [] };
+  const safeRel = (p) => {
+    const norm = path.normalize(String(p || '')).replace(/^([/\\])+/, '');
+    if (!norm || norm === '.' || norm.startsWith('..')) throw new Error(`Unsafe path in modpack: ${p}`);
+    return norm;
+  };
+  try {
+    const res = await axios({ url, method: 'GET', responseType: 'stream', timeout: 270000, maxRedirects: 10,
+      httpAgent, httpsAgent, headers: { 'User-Agent': 'MinecraftPanelAgent/1.0' } });
+    await new Promise((resolve, reject) => {
+      const w = fs.createWriteStream(tmp);
+      res.data.on('error', reject);
+      w.on('error', reject);
+      w.on('finish', resolve);
+      res.data.pipe(w);
+    });
+
+    const zip = new AdmZip(tmp);
+    const indexEntry = zip.getEntry('modrinth.index.json');
+    if (!indexEntry) throw new Error('Not a Modrinth modpack (modrinth.index.json missing)');
+    const index = JSON.parse(indexEntry.getData().toString('utf8'));
+    const files = Array.isArray(index.files) ? index.files : [];
+    for (const f of files) {
+      const env = (f && f.env && f.env.server) || 'required';
+      if (env === 'unsupported') { results.skipped++; continue; }
+      const dl = f && Array.isArray(f.downloads) && f.downloads[0];
+      if (!dl) { results.failed.push(`no download for ${f && f.path}`); continue; }
+      try {
+        const rel = safeRel(f.path);
+        const dest = path.join(dir, rel);
+        ensureDir(path.dirname(dest));
+        const r = await axios({ url: await assertSafeDownloadUrl(dl), method: 'GET', responseType: 'stream', timeout: 270000, maxRedirects: 10,
+          httpAgent, httpsAgent, headers: { 'User-Agent': 'MinecraftPanelAgent/1.0' } });
+        const hash = crypto.createHash('sha1');
+        let bytes = 0;
+        await new Promise((resolve, reject) => {
+          const w = fs.createWriteStream(dest);
+          r.data.on('data', (chunk) => { bytes += chunk.length; hash.update(chunk); });
+          r.data.on('error', reject);
+          w.on('error', reject);
+          w.on('finish', resolve);
+          r.data.pipe(w);
+        });
+        const expectedSha1 = f.hashes && f.hashes.sha1;
+        if (expectedSha1 && hash.digest('hex') !== String(expectedSha1).toLowerCase()) {
+          try { fs.unlinkSync(dest); } catch {}
+          throw new Error('SHA-1 mismatch');
+        }
+        results.installed++;
+      } catch (e) {
+        results.failed.push(`${f && f.path}: ${String(e.message || e).slice(0, 300)}`);
+      }
+    }
+    // overrides: server-overrides wins; client-only overrides skipped entirely
+    const entries = zip.getEntries();
+    for (const prefix of ['overrides/', 'server-overrides/']) {
+      for (const entry of entries) {
+        if (entry.isDirectory) continue;
+        if (!entry.entryName.startsWith(prefix)) continue;
+        try {
+          const rel = safeRel(entry.entryName.slice(prefix.length));
+          const dest = path.join(dir, rel);
+          ensureDir(path.dirname(dest));
+          fs.writeFileSync(dest, entry.getData());
+          results.overrides++;
+        } catch (e) {
+          results.failed.push(`${entry.entryName}: ${String(e.message || e).slice(0, 300)}`);
+        }
+      }
+    }
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
+  if (results.failed.length) {
+    return { ok: false, result: results, error: `${results.failed.length} file(s) failed: ${results.failed.slice(0, 3).join('; ')}` };
+  }
+  return { ok: true, result: results };
+}
+
+// ------------------------------------------------------------
+// Modded/datapack addons (Modrinth marketplace) — same download
+// pipeline as plugins, different target dir. Mods are .jar in
+// mods/; datapacks are .zip in world/datapacks/.
+// ------------------------------------------------------------
+async function cmdListDirAddons(serverId, subdir) {
+  const dir = safeJoin(serverId, subdir);
+  if (!fs.existsSync(dir)) return { ok: true, result: { addons: [], dir: subdir } };
+  const addons = [];
+  for (const f of fs.readdirSync(dir)) {
+    const full = path.join(dir, f);
+    const stat = fs.statSync(full);
+    if (stat.isDirectory()) {
+      // exploded datapack folders (data/ pack.mcmeta) are valid too
+      if (fs.existsSync(path.join(full, 'pack.mcmeta'))) {
+        addons.push({ name: f, filename: f, size: 0, formattedSize: 'folder', directory: true });
+      }
+      continue;
+    }
+    if (!/\.(jar|zip)$/i.test(f)) continue;
+    addons.push({ name: f.replace(/\.(jar|zip)$/i, ''), filename: f, size: stat.size, formattedSize: formatSize(stat.size), directory: false });
+  }
+  addons.sort((a, b) => a.name.localeCompare(b.name));
+  return { ok: true, result: { addons, dir: subdir } };
+}
+
+async function cmdInstallDirAddon(serverId, subdir, payload, ext) {
+  const dir = safeJoin(serverId, subdir);
+  ensureDir(dir);
+  const fallback = subdir.endsWith('mods') ? 'mod' : 'datapack';
+  const filename = sanitize(payload.filename || `${payload.name || fallback}${ext}`);
+  if (!filename.toLowerCase().endsWith(ext)) throw new Error(`Only ${ext} files allowed here`);
+  const target = path.join(dir, filename);
+  if (fs.existsSync(target)) throw new Error(`${filename} already exists`);
+  const url = await assertSafeDownloadUrl(payload.url);
+  log(`[addon-install] downloading ${url} -> ${subdir}/${filename}`);
+  const res = await axios({ url, method: 'GET', responseType: 'stream', timeout: 270000, maxRedirects: 10,
+    httpAgent, httpsAgent,
+    headers: { 'User-Agent': 'MinecraftPanelAgent/1.0' } });
+  const hash = crypto.createHash('sha1');
+  await new Promise((resolve, reject) => {
+    const w = fs.createWriteStream(target);
+    res.data.on('data', (chunk) => { hash.update(chunk); });
+    w.on('finish', resolve);
+    w.on('error', reject);
+    res.data.on('error', reject);
+    res.data.pipe(w);
+  });
+  if (payload.sha1) {
+    const actual = hash.digest('hex');
+    if (actual !== String(payload.sha1).toLowerCase()) {
+      try { fs.unlinkSync(target); } catch {}
+      throw new Error('SHA-1 mismatch — file removed');
+    }
+  }
+  return { ok: true, result: { filename, dir: subdir } };
+}
+
+// ------------------------------------------------------------
+// Install a server jar (MCJars one-click version switch).
+// Downloads the build next to the server directory, then atomically
+// swaps it into place — the previous jar is kept as <name>.bak-<ts>
+// so a bad switch can be rolled back by hand.
+// ------------------------------------------------------------
+async function cmdInstallJar(serverId, payload) {
+  const filename = sanitize(payload.filename || 'server.jar');
+  if (!/\.jar$/i.test(filename)) throw new Error('install-jar only accepts .jar files');
+  const url = await assertSafeDownloadUrl(payload.url);
+  const dir = safeJoin(serverId, '');
+  if (!fs.existsSync(dir)) throw new Error('Server directory not found — create the server first');
+  const expectedSize = Number(payload.size) || 0;
+  const target = path.join(dir, filename);
+  const tmp = path.join(dir, `.${filename}.download-${Date.now()}`);
+  log(`[install-jar] downloading ${url}`);
+  const res = await axios({ url, method: 'GET', responseType: 'stream', timeout: 270000, maxRedirects: 10,
+    httpAgent, httpsAgent,
+    headers: { 'User-Agent': 'MinecraftPanelAgent/1.0' } });
+  let written = 0;
+  await new Promise((resolve, reject) => {
+    const w = fs.createWriteStream(tmp);
+    res.data.on('data', (chunk) => { written += chunk.length; });
+    w.on('finish', resolve);
+    w.on('error', reject);
+    res.data.on('error', reject);
+    res.data.pipe(w);
+  });
+  if (expectedSize > 0 && written !== expectedSize) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw new Error(`Download size mismatch: expected ${expectedSize} bytes, got ${written}`);
+  }
+  const backup = `${target}.bak-${Date.now()}`;
+  if (fs.existsSync(target)) {
+    try { fs.renameSync(target, backup); } catch (err) { try { fs.unlinkSync(tmp); } catch {} throw new Error(`Could not back up existing ${filename}: ${err.message}`); }
+  }
+  try {
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    try { fs.renameSync(backup, target); } catch {}
+    try { fs.unlinkSync(tmp); } catch {}
+    throw err;
+  }
+  const notes = [];
+  if (payload.java) notes.push(`declared Java ${payload.java}`);
+  if (fs.existsSync(backup)) notes.push(`previous jar kept as ${path.basename(backup)}`);
+  log(`[install-jar] installed ${filename} (${written} bytes)${notes.length ? ' — ' + notes.join('; ') : ''}`);
+  return { ok: true, result: { filename, size: written, bytes: written, backup: fs.existsSync(backup) ? path.basename(backup) : null, java: payload.java || null } };
+}
+
+// ------------------------------------------------------------
+// Node diagnostics console — STRICT allowlist, fixed argv, no shell.
+// Anything not on this list is rejected. Output capped at 32 KB.
+// ------------------------------------------------------------
+const NODE_EXEC_COMMANDS = {
+  'df':      { argv: ['df', '-h'], label: 'Disk usage (df -h)' },
+  'free':    { argv: ['free', '-m'], label: 'Memory (free -m)' },
+  'uptime':  { argv: ['uptime'], label: 'Load average' },
+  'uname':   { argv: ['uname', '-a'], label: 'Kernel/arch' },
+  'node':    { argv: ['node', '--version'], label: 'Node version' },
+  'ss':      { argv: ['ss', '-ltn'], label: 'Listening TCP ports' },
+  'docker':  { argv: ['docker', 'ps', '--format', 'table {{.Names}}\t{{.Image}}\t{{.Status}}'], label: 'Running docker containers' },
+  'ports':   { argv: ['ss', '-ltnp'], label: 'Listening ports with PIDs (needs privileges)', mayFail: true },
+  'dmesg-tail': { argv: ['dmesg', '--tail', '20', '--color=never'], label: 'Last kernel messages (needs privileges)', mayFail: true },
+};
+
+async function cmdNodeExec(payload) {
+  const key = String(payload?.command || '').trim();
+  const entry = NODE_EXEC_COMMANDS[key];
+  if (!entry) throw new Error(`Command "${key}" is not allowlisted. Allowed: ${Object.keys(NODE_EXEC_COMMANDS).join(', ')}`);
+  const MAX_OUT = 32 * 1024;
+  try {
+    const out = await new Promise((resolve, reject) => {
+      execFile(entry.argv[0], entry.argv.slice(1), { timeout: 15000, maxBuffer: MAX_OUT * 2, encoding: 'utf8' }, (err, stdout, stderr) => {
+        if (err) {
+          const msg = (stderr || err.message || String(err)).toString().trim();
+          if (entry.mayFail) return resolve(msg || '(no output)');
+          return reject(new Error(msg.slice(0, 2000)));
+        }
+        resolve(((stdout || '') + (stderr ? '\n[stderr]\n' + stderr : '')).trim() || '(no output)');
+      });
+    });
+    const text = out.length > MAX_OUT ? out.slice(0, MAX_OUT) + `\n… [truncated at ${MAX_OUT} bytes]` : out;
+    return { ok: true, result: { command: key, output: text } };
+  } catch (err) {
+    return { ok: false, result: { command: key, output: String(err.message || err).slice(0, 2000) } };
+  }
 }
 
 // ------------------------------------------------------------
