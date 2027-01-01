@@ -2581,6 +2581,7 @@ async function getTemplateVars(req, server = null, additionalVars = {}) {
     return {
         settings: globalSettings,
         user: userWithTheme,
+        PANEL_VERSION,
         currentPage: additionalVars.currentPage || 'dashboard',
         server: server,
         unreadCount: unreadCount,
