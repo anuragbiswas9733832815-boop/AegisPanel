@@ -766,7 +766,7 @@ async function cmdCreate(serverId, payload) {
     writeTypeMarker(dirPath, { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
     fs.writeFileSync(path.join(dir, '.ram_mb'), String(ram), 'utf8');
     fs.writeFileSync(path.join(dir, '.disk_mb'), String(disk), 'utf8');
-    await eggFixPermissions(dirPath, 'create');
+    await eggFixPermissions(dirPath, 'create', (egg.install && egg.install.image) || egg.image);
     log(`[create] egg server ${serverId} ready (${egg.egg_key || 'egg'}, port ${port})`);
     return { ok: true, result: { serverId, type: 'egg', egg: egg.egg_key || 'egg', port } };
   }
@@ -892,7 +892,7 @@ async function cmdStart(serverId, payload) {
     // while this agent creates files as root — hand the directory over before
     // every boot, not just after install, so files added via the file manager
     // or upload since the last start stay writable too.
-    await eggFixPermissions(dir, 'start');
+    await eggFixPermissions(dir, 'start', (egg.install && egg.install.image) || egg.image);
     const startup = eggSubstitution(egg.startup_raw || '', { port: payload.port || 25565, env: egg.env || {} }).trim();
     if (!startup) throw new Error('Egg startup command is empty — re-import the egg');
     const containerName = eggContainerName(serverId);
@@ -903,10 +903,21 @@ async function cmdStart(serverId, payload) {
     // bashisms ([[ … ]]) and ${VAR} expansions resolved from the egg env that
     // the panel injected via -e. Signal stop falls back to docker kill after
     // the usual grace period if bash stays in the foreground.
+    // Agent is not root: the server directory was chowned to the agent's own
+    // uid/gid (host chown can't touch root-owned install artifacts, so a
+    // throwaway root container did it). Start the runtime as the same uid/gid
+    // — otherwise the container (image default: non-root `container` user, or
+    // root with npm privilege-drop) cannot write the directory again.
+    const agentIdentity = eggAgentUidGid();
+    const runAsAgent = !!(agentIdentity && !(typeof process.getuid === 'function' && process.getuid() === 0));
+    if (runAsAgent) {
+      log(`[egg] agent is not root — running the egg container as ${agentIdentity.uid}:${agentIdentity.gid} so it matches the directory ownership`);
+    }
     const dockerArgs = [
       'run', '--rm', '-i',
       '--name', containerName,
       '--network', 'host',
+      ...(runAsAgent ? ['--user', `${agentIdentity.uid}:${agentIdentity.gid}`] : []),
       '-v', `${dir}:/home/container`,
       '-v', `${dir}:/mnt/server`,
       '-v', `${dir}:/data`,
@@ -1007,7 +1018,7 @@ async function cmdStart(serverId, payload) {
   fs.mkdirSync(logsDir, { recursive: true });
   // Egg containers run as uid 1000 — don't leave a root-owned logs/ in the way
   // of apps that write their own log files into the server directory.
-  if (payload.egg) await eggFixPermissions(logsDir, 'logs dir');
+  if (payload.egg) await eggFixPermissions(logsDir, 'logs dir', (payload.egg.install && payload.egg.install.image) || payload.egg.image);
   consoleOutputBuffers.set(serverId, { data: Buffer.alloc(0), baseOffset: 0, totalOffset: 0 });
   const appendConsoleOutput = (chunk) => {
     const state = consoleOutputBuffers.get(serverId);
@@ -1185,7 +1196,7 @@ async function cmdReinstall(serverId, payload) {
     }
     applyEggConfigFiles(serverDir(serverId), egg.config_files, { port, env: egg.env || {} });
     writeTypeMarker(serverDir(serverId), { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
-    await eggFixPermissions(serverDir(serverId), 'reinstall');
+    await eggFixPermissions(serverDir(serverId), 'reinstall', (egg.install && egg.install.image) || egg.image);
     return { ok: true, result: { type: 'egg', egg: egg.egg_key || 'egg', reinstalled: true } };
   }
   if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
@@ -1305,17 +1316,28 @@ function eggDockerAvailable() {
 // ------------------------------------------------------------
 // pelican/pterodactyl yolks images create a non-root `container` user
 // (`useradd -m -d /home/container container` — uid/gid 1000 on stock images)
-// and run the entrypoint as that user. This agent runs as root and creates
-// the server directory as root, so the container cannot write into it — the
-// classic failure is `npm error EACCES: permission denied, mkdir
-// '/home/container/node_modules'`. Wings performs the equivalent fix before
-// starting every container; we chown -R the server directory to the
-// container uid/gid as well. Eggs whose image uses a different uid can set
+// and run the entrypoint as that user. This agent may run as root OR as a
+// non-root user with access to the docker socket; in both cases the container
+// must end up able to write the server directory, otherwise npm dies with
+// `EACCES: permission denied, mkdir '/home/container/node_modules'`.
+//
+// ROOT agent  → host `chown -R 1000:1000` before every container start
+//               (wings does the same; stock yolks run as uid 1000). The image
+//               runs with its default user, which is that uid.
+// NON-ROOT    → the host cannot chown root-owned files (e.g. written by the
+//               root install container). Instead, a throwaway ROOT container
+//               chowns the tree to the agent's own uid/gid, and the runtime
+//               container is then started with `--user <agent-uid>:<agent-gid>`
+//               so the two always match. (For the install step this is
+//               unnecessary from the inside and impossible from the host, so
+//               the same throwaway-root-container trick is used after it.)
+//
+// Running the container as root instead is deliberately NOT a strategy: npm
+// drops lifecycle-script privileges to nobody and breaks the same way.
+//
+// Eggs whose image uses a different uid than 1000 can set
 // eggContainerUid/eggContainerGid in config.json or EGG_CONTAINER_UID /
-// EGG_CONTAINER_GID in the environment. If the agent is not root it cannot
-// chown anything — say so loudly instead of letting the container die with a
-// bare EACCES, and do NOT work around it by running the container as root
-// (npm drops script privileges to nobody and breaks the same way).
+// EGG_CONTAINER_GID in the environment (applies to the root-agent path).
 function eggContainerUidGid() {
   const uid = Number(config.eggContainerUid ?? process.env.EGG_CONTAINER_UID ?? 1000);
   const gid = Number(config.eggContainerGid ?? process.env.EGG_CONTAINER_GID ?? 1000);
@@ -1325,36 +1347,80 @@ function eggContainerUidGid() {
   };
 }
 
-async function eggFixPermissions(dir, reason) {
+function eggAgentUidGid() {
+  if (typeof process.getuid !== 'function' || typeof process.getgid !== 'function') return null;
+  return { uid: process.getuid(), gid: process.getgid() };
+}
+
+// Docker daemon is always root: a throwaway root container can chown what a
+// non-root host agent cannot. Reuses an image that is almost always already
+// local (the egg's install or runtime image) — it does not import anything
+// new just to change ownership.
+function eggFixPermissionsDocker(dir, uid, gid, image) {
+  const img = String(image || '').trim();
+  if (!img) return { ok: false, detail: 'no local image available for the chown helper' };
+  const res = require('child_process').spawnSync('docker',
+    ['run', '--rm', '--user', '0:0', '-v', `${dir}:/eggchown`, img, 'chown', '-R', `${uid}:${gid}`, '/eggchown'],
+    { timeout: 240000 });
+  if (!res.error && res.status === 0) return { ok: true };
+  const detail = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr || '').trim()}`;
+  return { ok: false, detail };
+}
+
+// chown -R the server directory so the egg container can write it. `image`
+// is an image that is (almost certainly) already pulled, used by the
+// non-root path for the throwaway-root-container chown.
+async function eggFixPermissions(dir, reason, image) {
   if (process.platform === 'win32') return;
   if (!dir || !fs.existsSync(dir)) return;
-  const { uid, gid } = eggContainerUidGid();
   const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-  if (!isRoot) {
-    log(`[egg] WARNING: agent is not root — cannot chown ${dir} to ${uid}:${gid}. The egg container runs as uid ${uid}; unless the directory is writable by that uid the container will fail with EACCES. Fix: sudo chown -R ${uid}:${gid} "${dir}"`);
-    return;
-  }
-  const res = require('child_process').spawnSync('chown', ['-R', `${uid}:${gid}`, dir], { timeout: 180000 });
-  if (!res.error && res.status === 0) {
-    log(`[egg] ${dir} chowned to ${uid}:${gid}${reason ? ` (${reason})` : ''}`);
-    return;
-  }
-  const detail = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr || '').trim()}`;
-  log(`[egg] WARNING: chown -R ${uid}:${gid} ${dir} failed (${detail}); trying Node fallback`);
-  try {
-    await fsp.chown(dir, uid, gid);
-    const walk = async (d) => {
-      for (const entry of await fsp.readdir(d, { withFileTypes: true })) {
-        const p = path.join(d, entry.name);
-        try { await fsp.chown(p, uid, gid); } catch {}
-        if (entry.isDirectory()) await walk(p);
+  if (isRoot) {
+    const { uid, gid } = eggContainerUidGid();
+    const res = require('child_process').spawnSync('chown', ['-R', `${uid}:${gid}`, dir], { timeout: 180000 });
+    if (!res.error && res.status === 0) {
+      log(`[egg] ${dir} chowned to ${uid}:${gid}${reason ? ` (${reason})` : ''}`);
+      return;
+    }
+    const detail = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr || '').trim()}`;
+    log(`[egg] WARNING: chown -R ${uid}:${gid} ${dir} failed (${detail}); trying Node fallback`);
+    try {
+      await fsp.chown(dir, uid, gid);
+      const walk = async (d) => {
+        for (const entry of await fsp.readdir(d, { withFileTypes: true })) {
+          const p = path.join(d, entry.name);
+          try { await fsp.chown(p, uid, gid); } catch {}
+          if (entry.isDirectory()) await walk(p);
+        }
+      };
+      await walk(dir);
+      log(`[egg] ${dir} chowned to ${uid}:${gid} via Node fallback${reason ? ` (${reason})` : ''}`);
+      return;
+    } catch (err) {
+      log(`[egg] WARNING: Node chown fallback failed for ${dir}: ${err.message}; trying a root container as a last resort`);
+      const d = eggFixPermissionsDocker(dir, uid, gid, image);
+      if (d.ok) {
+        log(`[egg] ${dir} chowned to ${uid}:${gid} via a root container${reason ? ` (${reason})` : ''}`);
+      } else {
+        log(`[egg] WARNING: every chown strategy failed for ${dir}: ${d.detail}. The egg container will likely hit EACCES — fix manually: sudo chown -R ${uid}:${gid} "${dir}"`);
       }
-    };
-    await walk(dir);
-    log(`[egg] ${dir} chowned to ${uid}:${gid} via Node fallback${reason ? ` (${reason})` : ''}`);
-  } catch (err) {
-    log(`[egg] WARNING: Node chown fallback failed for ${dir}: ${err.message}. The egg container will likely hit EACCES — fix manually: sudo chown -R ${uid}:${gid} "${dir}"`);
+      return;
+    }
   }
+  // Non-root agent: the host cannot chown root-owned files at all, so let a
+  // throwaway root container chown the tree to the agent's own uid/gid. The
+  // runtime container is then started with `--user <agent-uid>:<agent-gid>`
+  // in cmdStart, which is what makes npm (and the app) able to write.
+  const agent = eggAgentUidGid();
+  if (!agent) {
+    log(`[egg] WARNING: agent uid/gid cannot be determined on this platform — the egg container will likely hit EACCES. Fix: make the server directory writable by the container user manually.`);
+    return;
+  }
+  const r = eggFixPermissionsDocker(dir, agent.uid, agent.gid, image);
+  if (r.ok) {
+    log(`[egg] ${dir} chowned to ${agent.uid}:${agent.gid} via a root container (agent is not root)${reason ? ` (${reason})` : ''}`);
+    return;
+  }
+  log(`[egg] WARNING: could not chown ${dir} — agent is not root and the root-container helper failed: ${r.detail}. The egg container will run as ${agent.uid}:${agent.gid} and needs the directory to be writable by it. Fix manually: docker run --rm --user 0:0 -v "${dir}:/d" ${String(image || '').trim() || '<egg-image>'} chown -R ${agent.uid}:${agent.gid} /d`);
 }
 
 function eggEnvArgs(env) {
