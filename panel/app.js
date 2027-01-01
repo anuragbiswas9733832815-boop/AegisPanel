@@ -5411,6 +5411,53 @@ app.post('/notifications/test', requireAuth, async (req, res) => {
 
 // Admin audit log: single choke point for who-did-what across the panel.
 // Never throws — auditing must not break the action being audited.
+// Fire admin webhooks for an event — opt-in delivery, never blocks the caller,
+// endpoint failures are recorded on the row for the /admin/webhooks UI.
+async function deliverWebhook(ep, eventName, payload) {
+    const headers = {
+        'User-Agent': 'AegisPanel-Webhook/1.0',
+        'Content-Type': 'application/json',
+        'X-AegisPanel-Event': eventName
+    };
+    if (ep.secret) {
+        headers['X-AegisPanel-Signature'] = 'sha256=' + crypto.createHmac('sha256', String(ep.secret)).update(payload).digest('hex');
+    }
+    try {
+        const res = await axios.post(ep.url, payload, { timeout: 8000, maxRedirects: 3, headers, validateStatus: () => true });
+        const ok = res.status >= 200 && res.status < 300;
+        await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
+            [ok ? 'ok' : 'error', ok ? null : `HTTP ${res.status}`, new Date().toISOString(), ep.id]);
+        return ok;
+    } catch (err) {
+        await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
+            ['error', String(err.message || err).slice(0, 300), new Date().toISOString(), ep.id]).catch(() => {});
+        return false;
+    }
+}
+
+async function fireWebhooks(event, data = {}) {
+    let endpoints = [];
+    try {
+        endpoints = await dbAll("SELECT * FROM webhook_endpoints WHERE enabled = 1");
+    } catch (err) {
+        console.error('[webhooks] could not load endpoints:', err.message);
+        return;
+    }
+    const eventName = String(event || '').slice(0, 80);
+    const payload = JSON.stringify({ event: eventName, ts: new Date().toISOString(), data });
+    for (const ep of endpoints) {
+        let events = ['*'];
+        try { const parsed = JSON.parse(ep.events || '["*"]'); if (Array.isArray(parsed) && parsed.length) events = parsed.map(String); } catch { events = ['*']; }
+        if (!events.includes('*') && !events.includes(eventName)) continue;
+        if (!/^https?:\/\//i.test(String(ep.url || ''))) {
+            await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
+                ['error', 'URL must start with http:// or https://', new Date().toISOString(), ep.id]).catch(() => {});
+            continue;
+        }
+        await deliverWebhook(ep, eventName, payload);
+    }
+}
+
 function logAudit(req, action, entityType = null, entityId = null, details = {}) {
     try {
         const u = (req && req.session && req.session.user) || {};
@@ -5421,6 +5468,8 @@ function logAudit(req, action, entityType = null, entityId = null, details = {})
         dbRun('INSERT INTO admin_audit_log(actor_user_id, actor_name, action, entity_type, entity_id, details) VALUES(?,?,?,?,?,?)',
             [actorId, actorName, String(action).slice(0, 80), entityType == null ? null : String(entityType).slice(0, 40), entityId == null ? null : String(entityId).slice(0, 40), (detailStr || '{}').slice(0, 2000)])
             .catch(err => console.error('[audit] failed to log', action, err.message));
+        // Broadcast the audited event — webhook consumers get the same stream
+        fireWebhooks(String(action), { entity_type: entityType || null, entity_id: entityId == null ? null : String(entityId), ...(details && typeof details === 'object' ? details : {}) });
     } catch (err) {
         console.error('[audit] failed to log', action, err.message);
     }
@@ -6916,6 +6965,113 @@ app.post('/admin/server-types/preview', requireAdmin, async (req, res) => {
         res.json({ ok: true, latestVersion: resolved.version, build: resolved.build || null, url: resolved.url, reachable, contentLength, versions });
     } catch (err) {
         res.status(400).json({ error: err.message });
+    }
+});
+
+// ================================================
+// WEBHOOKS (outgoing admin event notifications)
+// ================================================
+const WEBHOOK_KNOWN_EVENTS = [
+    'server.created', 'server.deleted', 'server.reinstalled', 'server.create_rollback',
+    'server-type.created', 'server-type.saved', 'server-type.deleted', 'server-type.toggled',
+    'egg.imported', 'egg.reviewed', 'eggs.refreshed'
+];
+
+function normalizeWebhookBody(body) {
+    const out = {};
+    out.name = String(body.name || '').trim().slice(0, 80);
+    if (!out.name) return { error: 'Name is required.' };
+    out.url = String(body.url || '').trim().slice(0, 500);
+    if (!/^https?:\/\//i.test(out.url)) return { error: 'Webhook URL must start with http:// or https://.' };
+    out.secret = String(body.secret || '').trim().slice(0, 200);
+    let events = body.events;
+    if (!Array.isArray(events)) events = events == null ? [] : [String(events)];
+    events = events.map(e => String(e).trim()).filter(e => /^[a-z0-9._-]{1,80}$/i.test(e));
+    if (events.includes('*') || body.wildcard === 'on') events = ['*'];
+    if (!events.length) return { error: 'Select at least one event (or the wildcard).' };
+    out.events = JSON.stringify([...new Set(events)].slice(0, 50));
+    out.enabled = (body.enabled === 'on' || body.enabled === 'true' || body.enabled === '1') ? 1 : 0;
+    if (body.id) {
+        out.id = parseInt(body.id, 10);
+        if (!Number.isFinite(out.id)) return { error: 'Invalid webhook id.' };
+    }
+    return { value: out };
+}
+
+app.get('/admin/webhooks', requireAdmin, async (req, res) => {
+    try {
+        const webhooks = await dbAll('SELECT * FROM webhook_endpoints ORDER BY created_at DESC, id DESC');
+        res.render('admin/webhooks', await getTemplateVars(req, null, {
+            webhooks,
+            knownEvents: WEBHOOK_KNOWN_EVENTS,
+            currentPage: 'admin-webhooks',
+            title: 'Webhooks',
+            msg: req.query.msg || ''
+        }));
+    } catch (err) {
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load webhooks', status: 500, title: 'Error' }));
+    }
+});
+
+app.post('/admin/webhooks/save', requireAdmin, async (req, res) => {
+    try {
+        const { error, value } = normalizeWebhookBody(req.body || {});
+        if (error) return res.redirect('/admin/webhooks?msg=' + encodeURIComponent(error));
+        if (value.id) {
+            await dbRun('UPDATE webhook_endpoints SET name=?, url=?, secret=?, events=?, enabled=? WHERE id=?',
+                [value.name, value.url, value.secret || null, value.events, value.enabled, value.id]);
+            logAudit(req, 'webhook.saved', 'webhook', value.id, { name: value.name });
+            return res.redirect('/admin/webhooks?msg=' + encodeURIComponent(`Saved "${value.name}".`));
+        }
+        await dbRun('INSERT INTO webhook_endpoints(name, url, secret, events, enabled) VALUES(?,?,?,?,?)',
+            [value.name, value.url, value.secret || null, value.events, value.enabled]);
+        logAudit(req, 'webhook.created', 'webhook', value.name, { url: value.url, events: value.events });
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent(`Added "${value.name}".`));
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Save failed: ' + err.message));
+    }
+});
+
+app.post('/admin/webhooks/:id/toggle', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const ep = await dbGet('SELECT name, enabled FROM webhook_endpoints WHERE id = ?', [id]);
+        if (!ep) return res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook not found.'));
+        await dbRun('UPDATE webhook_endpoints SET enabled = CASE WHEN enabled = 1 THEN 0 ELSE 1 END WHERE id = ?', [id]);
+        logAudit(req, 'webhook.toggled', 'webhook', id, { name: ep.name, enabled: ep.enabled ? 0 : 1 });
+        res.redirect('/admin/webhooks');
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Toggle failed: ' + err.message));
+    }
+});
+
+app.post('/admin/webhooks/:id/delete', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const ep = await dbGet('SELECT name FROM webhook_endpoints WHERE id = ?', [id]);
+        await dbRun('DELETE FROM webhook_endpoints WHERE id = ?', [id]);
+        if (ep) logAudit(req, 'webhook.deleted', 'webhook', id, { name: ep.name });
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook deleted.'));
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Delete failed: ' + err.message));
+    }
+});
+
+// Fire a test event at one endpoint
+app.post('/admin/webhooks/:id/test', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const ep = await dbGet('SELECT * FROM webhook_endpoints WHERE id = ?', [id]);
+        if (!ep) return res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook not found.'));
+        const testPayload = JSON.stringify({ event: 'webhook.test', ts: new Date().toISOString(), data: { message: 'Hello from AegisPanel — this is a test delivery.', endpoint: ep.name } });
+        if (!/^https?:\/\//i.test(String(ep.url || ''))) {
+            return res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook URL must start with http:// or https://.'));
+        }
+        await deliverWebhook(ep, 'webhook.test', testPayload);
+        logAudit(req, 'webhook.tested', 'webhook', id, { name: ep.name });
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Test event sent — check the delivery status column.'));
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Test failed: ' + err.message));
     }
 });
 
@@ -13972,6 +14128,7 @@ async function nodeMigrate() {
     FOREIGN KEY(node_id) REFERENCES nodes(id) ON DELETE CASCADE)`);
   await dbRun(`CREATE TABLE IF NOT EXISTS node_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT,node_id INTEGER,actor_user_id INTEGER,action TEXT NOT NULL,details TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
   await dbRun(`CREATE TABLE IF NOT EXISTS admin_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_user_id INTEGER,actor_name TEXT,action TEXT NOT NULL,entity_type TEXT,entity_id TEXT,details TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
+  await dbRun(`CREATE TABLE IF NOT EXISTS webhook_endpoints (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,url TEXT NOT NULL,secret TEXT,events TEXT NOT NULL DEFAULT '["*"]',enabled INTEGER DEFAULT 1,last_status TEXT,last_error TEXT,last_fired_at TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
   
   // Verify & add columns for node_port_allocations (Pterodactyl-style network allocations)
   const allocCols = await dbAll('PRAGMA table_info(node_port_allocations)');

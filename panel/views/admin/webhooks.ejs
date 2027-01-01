@@ -1,0 +1,117 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+.webhooks-page { padding: 20px; max-width: 1200px; margin: 0 auto; }
+.webhooks-title { margin: 0; font-size: 24px; font-weight: 700; color: var(--text-white); display: flex; align-items: center; gap: 12px; }
+.webhooks-sub { color: var(--text-muted); font-size: 12px; margin-top: 4px; }
+.wh-flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.35); color: #4ade80; font-size: 0.88rem; }
+.wh-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.wh-table th { text-align: left; padding: 12px 14px; color: var(--text-secondary); font-size: 0.72rem; letter-spacing: 0.6px; text-transform: uppercase; border-bottom: 1px solid var(--border); }
+.wh-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.wh-url { font-family: monospace; font-size: 0.78rem; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+.wh-ok { color: #22c55e; font-weight: 600; }
+.wh-err { color: #ef4444; font-weight: 600; }
+.wh-events { font-size: 0.72rem; color: var(--text-muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.wh-event-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; margin-top: 6px; }
+.wh-event-grid label { display: flex; gap: 8px; align-items: center; font-size: 0.82rem; font-family: monospace; color: var(--text-secondary); cursor: pointer; }
+</style>
+
+<div class="webhooks-page">
+    <h1 class="webhooks-title"><i class="fas fa-bolt"></i> Webhooks</h1>
+    <div class="webhooks-sub">Outgoing HTTP notifications for admin events (audit log stream). Deliveries are fire-and-forget: failures are recorded below, never block the panel.</div>
+
+    <% if (msg) { %><div class="wh-flash"><%= msg %></div><% } %>
+
+    <!-- Existing endpoints -->
+    <div class="admin-card" style="margin: 16px 0;">
+        <div class="admin-card-header"><h6><i class="fas fa-list"></i> Endpoints (<%= webhooks.length %>)</h6></div>
+        <div class="admin-card-body" style="padding: 0;">
+            <% if (!webhooks.length) { %>
+            <div style="padding: 32px 16px; text-align: center; color: var(--text-muted);">No webhooks yet — add one below.</div>
+            <% } else { %>
+            <div style="overflow-x: auto;">
+                <table class="wh-table">
+                    <thead>
+                        <tr><th>Name</th><th>URL</th><th>Events</th><th>Enabled</th><th>Last delivery</th><th style="text-align:right;">Actions</th></tr>
+                    </thead>
+                    <tbody>
+                        <% webhooks.forEach(function(w) {
+                            let events = [];
+                            try { events = JSON.parse(w.events || '[]'); } catch { events = ['?']; }
+                        %>
+                        <tr>
+                            <td><strong><%= w.name %></strong></td>
+                            <td><span class="wh-url" title="<%= w.url %>"><%= w.url %></span></td>
+                            <td><span class="wh-events" title="<%= events.join(', ') %>"><%= events.join(', ') %></span></td>
+                            <td><% if (w.enabled) { %><span class="wh-ok">● on</span><% } else { %><span style="color:#ef4444;">● off</span><% } %></td>
+                            <td>
+                                <% if (!w.last_fired_at) { %>—<% } else if (w.last_status === 'ok') { %><span class="wh-ok">✓ ok</span> <span style="color:var(--text-muted);font-size:0.75rem;"><%= new Date(w.last_fired_at).toLocaleString() %></span><% } else { %><span class="wh-err" title="<%= w.last_error || '' %>">✗ <%= w.last_error || 'error' %></span> <span style="color:var(--text-muted);font-size:0.75rem;"><%= new Date(w.last_fired_at).toLocaleString() %></span><% } %>
+                            </td>
+                            <td style="text-align:right;white-space:nowrap;">
+                                <form method="POST" action="/admin/webhooks/<%= w.id %>/test" style="display:inline;">
+                                    <button type="submit" class="admin-btn" style="padding:4px 10px;font-size:12px;">Test</button>
+                                </form>
+                                <form method="POST" action="/admin/webhooks/<%= w.id %>/toggle" style="display:inline;">
+                                    <button type="submit" class="admin-btn" style="padding:4px 10px;font-size:12px;"><%= w.enabled ? 'Disable' : 'Enable' %></button>
+                                </form>
+                                <form method="POST" action="/admin/webhooks/<%= w.id %>/delete" style="display:inline;" onsubmit="return confirm('Delete webhook <%= w.name %>?');">
+                                    <button type="submit" class="admin-btn" style="padding:4px 10px;font-size:12px;color:#ef4444;">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            </div>
+            <% } %>
+        </div>
+    </div>
+
+    <!-- Add endpoint -->
+    <form method="POST" action="/admin/webhooks/save">
+        <div class="admin-card" style="margin-bottom:40px;">
+            <div class="admin-card-header"><h6><i class="fas fa-plus-circle"></i> Add Webhook</h6></div>
+            <div class="admin-card-body" style="padding:16px;">
+                <div class="field-row cols-2" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Name <span class="required">*</span></label>
+                        <input name="name" class="admin-form-control" required placeholder="n8n — infra notifications" maxlength="80">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Secret (optional, HMAC-SHA256)</label>
+                        <input name="secret" class="admin-form-control" placeholder="sent as X-AegisPanel-Signature" maxlength="200" autocomplete="off">
+                    </div>
+                </div>
+                <div class="admin-form-group" style="margin-top:14px;">
+                    <label>URL <span class="required">*</span></label>
+                    <input name="url" class="admin-form-control" required placeholder="https://hooks.example.com/services/…" maxlength="500" autocomplete="off">
+                </div>
+
+                <div class="admin-form-group" style="margin-top:14px;">
+                    <label>Events</label>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;margin:6px 0;"><input type="checkbox" name="wildcard" value="on" id="whWildcard"> <strong>* — every audited event</strong></label>
+                    <div class="wh-event-grid" id="whEventGrid">
+                        <% knownEvents.forEach(function(ev) { %><label><input type="checkbox" name="events" value="<%= ev %>"> <%= ev %></label><% }) %>
+                    </div>
+                </div>
+
+                <label style="display:flex;align-items:center;gap:10px;font-size:0.88rem;color:var(--text-white);cursor:pointer;margin-top:14px;">
+                    <input type="checkbox" name="enabled" value="on" checked> Enabled
+                </label>
+
+                <div style="display:flex;justify-content:flex-end;margin-top:16px;">
+                    <button type="submit" class="admin-btn" style="background:var(--primary, #4CAF50);border-color:transparent;"><i class="fas fa-save"></i> Add Webhook</button>
+                </div>
+            </div>
+        </div>
+    </form>
+</div>
+
+<script>
+// Wildcard disables the granular checkboxes visually (server side, * wins)
+const wc = document.getElementById('whWildcard');
+const grid = document.getElementById('whEventGrid');
+wc.addEventListener('change', () => { grid.style.opacity = wc.checked ? '0.35' : '1'; grid.style.pointerEvents = wc.checked ? 'none' : 'auto'; });
+</script>
+
+<%- include('../partials/footer') %>
