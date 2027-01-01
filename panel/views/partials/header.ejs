@@ -49,8 +49,15 @@
 
       <% if (typeof server !== 'undefined' && server && server.id) { %>
       <% const _mcUi = (typeof serverRuntime === 'undefined' || !serverRuntime) ? true : serverRuntime.showMcSidebar !== false; %>
+      <% const _rawSrvStatus = String(server.status || '').toLowerCase(); %>
+      <% const _statusMap = { online: 'running', offline: 'stopped' }; %>
+      <% const _srvStatus = _statusMap[_rawSrvStatus] || _rawSrvStatus; %>
+      <% const _dotStatus = ['running','stopped','starting','stopping','error','suspended'].includes(_srvStatus) ? _srvStatus : 'stopped'; %>
       <div class="sidebar-section">
-        <div class="sidebar-section-title"><%= server.name %></div>
+        <div class="sidebar-section-title sidebar-section-title--server">
+          <span class="sidebar-server-dot sidebar-server-dot--<%= _dotStatus %>" aria-hidden="true"></span>
+          <span class="sidebar-section-title-text"><%= server.name %></span>
+        </div>
       </div>
 
       <a href="/servers/<%= server.id %>/dashboard" class="sidebar-nav-item <%= typeof activePage !== 'undefined' && activePage === 'dashboard' ? 'active' : '' %>">
