@@ -23,6 +23,7 @@
     "express-session": "^1.18.1",
     "js-yaml": "^4.1.0",
     "multer": "^1.4.5-lts.1",
+    "nodemailer": "^6.10.1",
     "pidusage": "^3.0.2",
     "prismarine-nbt": "^2.5.0",
     "rcon-client": "^4.2.5",

@@ -439,3 +439,151 @@ snapshot the live config before pulling and restore it if it ever goes missing
 or reverts to the shipped placeholder.
 
 Running servers are not stopped by an update; only the panel restarts.
+
+---
+
+## 9. Fleet operations (added 2027-01)
+
+These admin-session endpoints cover the multi-node tooling added in the
+2027-01 feature batch. All require an admin browser session; none are part of
+the token-authenticated public API.
+
+### Node monitor & system health
+
+- `GET /admin/nodes/monitor?range=24h|7d|30d` — rendered Admin → Node Monitor page:
+  live cards (heartbeat, CPU/RAM/disk, load, daemon version + drift badge) and
+  SVG sparkline history. History is sampled by the heartbeat (one `node_metrics`
+  row per node per minute; 30 days retained).
+- `GET /admin/system-health` — one-screen fleet overview (nodes online/total,
+  servers running/total, SQLite size, node command-queue depth, backups in 24h,
+  offsite-copy failures in 24h, agent-version drift count, SMTP and DDoS status).
+- `GET /api/nodes/:nodeId/status` — JSON node status (also usable with API tokens).
+
+### Agent self-update (pushable update)
+
+```bash
+curl -b cookies.txt -X POST http://localhost:3000/admin/nodes/<nodeId>/update-agent \
+     -H 'Content-Type: application/json' -d '{"branch":"main"}'
+```
+
+The panel queues an `update-agent` command. The agent git-fetches the branch,
+checks out and hard-resets to it, `npm install --omit=dev`, `node --check`s its
+new `agent.js`, then restarts via `pm2 restart aegispanel-wings` (or exits so a
+supervisor restarts it). Behaviour notes:
+
+- Live `config.json` is untracked and survives the reset; the node token is safe.
+- Locally modified **tracked** files are copied into the agent's
+  `logs/update-backup-<timestamp>/` before the reset; the admin sees the backup
+  path in the command result.
+- A failed syntax check (or failed `npm install`) rolls the tree back to the
+  previous HEAD; the agent stays on the old version and reports the failure.
+- The restart itself means the panel briefly sees the node drop offline; it
+  rejoins on its own. Watch **Admin → Node Monitor** for the version badge to
+  go green (✓) — that is the authoritative signal the update succeeded.
+- The command result is visible at `GET /api/nodes/:nodeId/commands/:commandId`.
+
+### Node ⇄ panel version handshake
+
+The panel reads `daemon/package.json` at boot (`EXPECTED_AGENT_VERSION`). The
+heartbeat response carries `expectedAgentVersion`; the agent logs a one-line
+`VERSION DRIFT` warning per boot when it does not match its own version. The
+Node Monitor and System Health pages show a red `outdated` badge for drifting
+nodes and a ✓ for matching ones. Nodes running pre-handshake agent builds are
+shown as `?` (unknown).
+
+### Server transfer between nodes (v1 — manual, stopped servers only)
+
+```bash
+curl -b cookies.txt -X POST http://localhost:3000/admin/servers/<serverId>/transfer \
+     -H 'Content-Type: application/json' -d '{"targetNodeId":<nodeId>}'
+curl -b cookies.txt http://localhost:3000/admin/servers/<serverId>/transfer-status
+```
+
+The transfer is a **one-shot manual move**, not automatic failover:
+
+1. server must be `stopped`; source and target nodes must both be online
+   (heartbeat-fresh) — a node that is down cannot be a source
+2. a fresh backup is created on the source node and kept there
+3. the archive is streamed source → panel → target (`backup → download → upload → restore`)
+4. the archive is restored on the target, then node/port/allocations flip
+5. the port is kept when free on the target, else the next free port is assigned
+   (the result reports the new port)
+
+Limits (by design): players are disconnected for the duration; large servers
+move slowly; data on the source node is **not** deleted; if the post-restore
+database flip fails after a successful restore the server is restored on the
+target but still assigned to the source and needs manual repair (the transfer
+result says so). There is **no automatic failover** in v1 — for an unreachable
+node, restore from the last backup by hand. `GET
+/admin/servers/:id/transfer-status` polls the job (`state`, `step`, `error`).
+
+### Mail (SMTP) and notifications
+
+Configure under **Admin → Settings → System → SMTP** (`POST /admin/settings/smtp`,
+`POST /admin/settings/smtp/test`). Mail hooks (no-ops until SMTP is enabled):
+
+- node-offline alert → every active admin (one email per online→offline transition)
+- offsite S3/B2 copy failure for an automatic/manual backup → every active admin
+- renewal reminder → server owner `renewalReminderDays` (default 7) before
+  `expires_at`, once per lease (marker `servers.expiry_reminder_sent_at`,
+  cleared on renewal); 0 disables reminders
+
+### DDoS protection integration (default OFF, restart-gated)
+
+```bash
+curl -b cookies.txt -X POST http://localhost:3000/admin/settings/ddos \
+     -H 'Content-Type: application/json' \
+     -d '{"enabled":true,"provider":"webhook","webhookUrl":"https://n8n…/webhook/ddos","webhookSecret":"s3cret"}'
+```
+
+**Setting takes effect only after a panel restart** — the arming decision is a
+boot-time snapshot (`[ddos] protection ARMED at boot` in the panel log). With
+`enabled` off (default) nothing fires. When armed, per-server toggles
+(Admin → Servers → Edit → DDoS Protection) fire a signed webhook
+(`X-AegisPanel-Signature: sha256=<HMAC-SHA256(body, webhookSecret)>`, same
+scheme as admin webhooks) with `action: ddos.protect | ddos.unprotect` and the
+server id/name/port. Point the webhook at your Shield provider via n8n/Zapier
+(e.g. Path.net / TCPShield / OVH game-shield). `provider` is currently the
+literal `webhook`. The panel does **not** call the provider API itself.
+
+## 10. Built-in runtimes — Static / Node.js / Python (no Docker)
+
+Servers created with type `static`, `nodeapp`, or `pythonapp` run directly on
+the node — no Docker image, no egg resolution. All three are created via the
+same admin route:
+
+```bash
+curl -b cookies.txt -X POST http://localhost:3000/admin/servers/create \
+     -H 'Content-Type: application/json' \
+     -d '{"name":"my-app","server_type":"pythonapp","port":25565,
+          "ram":1024,"cpu":1,"disk":2048,"python_version":"3.12"}'
+```
+
+`POST /servers/:id/settings/reinstall` materialises the runtime:
+
+- `pythonapp` — creates/reuses `<serverDir>/.venv` and installs
+  `requirements.txt` into it when present (falls back to `pip --user` on
+  nodes without `python3-venv`).
+- `nodeapp` — runs `npm install --omit=dev` (legacy/full install when
+  `package.json` has no lockfile).
+- `static` — no install step; serves files.
+
+### Python runtime selection
+
+`servers.python_version` stores `any` (default — system `python3`) or a minor
+series (`3.8`…`3.13`). It is sent with every start (`runtime.python`), shown
+and edited on **Admin → Servers → Edit / the server's Settings page**, and the
+agent resolves the matching interpreter on the node (`python3.12`, …, with
+`python3` as the documented fallback when that exact binary is absent). The
+first console line reports which interpreter ran and whether it fell back;
+`.aegispanel-runtime.json` records the marker (`python`, `venvPython`).
+
+An invalid value is rejected by the settings route with HTTP 400 and the list
+of valid options. Selecting a series that is not installed on the node is
+**not** an error at save time — the start/reinstall log says so and falls
+back to `python3`; the console shows a `WARNING` when a saved selector does
+not match the venv's actual interpreter.
+
+Explicit start commands are never rewritten; the generic first word
+(`python`, `python3`, `py`) is substituted with the resolved interpreter
+(venv python when `.venv` exists). `gunicorn`, `uvicorn`, etc. run as given.

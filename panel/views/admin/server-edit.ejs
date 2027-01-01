@@ -522,6 +522,58 @@
                     </div>
                 </div>
 
+                <!-- Transfer to Node -->
+                <% if (editServer.node_id && typeof transferTargets !== 'undefined' && transferTargets.length) { %>
+                <div class="admin-card edit-server-section" style="margin-bottom:24px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-arrow-right-arrow-left"></i> Transfer to Another Node</h6>
+                        <span style="font-size:10px;color:var(--text-muted);border:1px solid var(--border);border-radius:6px;padding:1px 7px;">manual · v1</span>
+                    </div>
+                    <div class="admin-card-body">
+                        <div class="admin-form-hint" style="margin-bottom:12px;">
+                            Moves this server to another node: backup on the source &rarr; download through the panel &rarr; upload &rarr; restore, then re-assigns node, port and allocations.
+                            <strong>The server must be stopped.</strong> The server is unavailable for the whole move; players reconnect when it is started on the new node.
+                            The port is kept when it is free on the target, otherwise a new port is assigned and reported here.
+                            Data on the source node is <strong>not</strong> deleted — reclaim space manually afterwards.
+                            No automatic failover: this is a one-shot manual move, and a node that is offline cannot be a source.
+                        </div>
+                        <div class="field-row">
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Target node</label>
+                                <select id="transferTarget" class="admin-form-control">
+                                    <% transferTargets.forEach(function(t) { %>
+                                    <option value="<%= t.id %>"><%= t.name %><%= t.status === 'online' ? '' : ' (offline — cannot receive)' %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="admin-form-group" style="margin-bottom:0;align-self:end;">
+                                <button type="button" class="admin-btn" id="startTransferBtn" onclick="startTransfer()" style="margin-top:24px;border-color:rgba(245,158,11,0.5);color:#fbbf24;">
+                                    <i class="fas fa-arrow-right-arrow-left"></i> Move Server
+                                </button>
+                            </div>
+                        </div>
+                        <div id="transferStatus" class="admin-form-hint" style="margin-top:12px;display:none;"></div>
+                    </div>
+                </div>
+                <% } %>
+
+                <!-- DDoS Protection -->
+                <div class="admin-card edit-server-section" style="margin-bottom:20px;">
+                    <div class="admin-card-header">
+                        <h6><i class="fas fa-shield-halved"></i> DDoS Protection</h6>
+                        <span style="font-size:10px;color:var(--text-muted);border:1px solid var(--border);border-radius:6px;padding:1px 7px;">experimental</span>
+                    </div>
+                    <div class="admin-card-body">
+                        <label class="checkbox-field" for="ddos_protected">
+                            <input type="checkbox" id="ddos_protected" name="ddos_protected" <%= editServer.ddos_protected ? 'checked' : '' %>>
+                            <div class="cb-text">
+                                <span class="cb-label">Protect this server</span>
+                                <span class="cb-desc">When armed (Admin → Settings → System → DDoS Protection, enabled + panel restart), toggling this fires a signed webhook to your provider to enable/disable the protected route for this server. When not configured, the checkbox is stored but has no effect.</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
                 <% const _egg = (typeof eggInfo !== 'undefined' && eggInfo) ? eggInfo : null; %>
                 <% const _st = String(editServer.server_type || '').toLowerCase(); %>
                 <% const _isJava = !_egg && ['vanilla','purpur','spigot','bukkit','fabric','forge','quilt'].includes(_st); %>
@@ -948,4 +1000,72 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
+
+<script>
+let transferPollTimer = null;
+async function startTransfer() {
+    const sel = document.getElementById('transferTarget');
+    const btn = document.getElementById('startTransferBtn');
+    const out = document.getElementById('transferStatus');
+    const targetId = sel.value;
+    const targetName = sel.options[sel.selectedIndex].text;
+    if (!confirm(`Transfer this server to "${targetName}"?\n\nThe server must be stopped. It will be moved in the background (backup → download → upload → restore) and is unavailable during the move. The source copy is NOT deleted.`)) return;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Moving…';
+    out.style.display = 'block';
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Starting transfer…';
+    try {
+        const res = await fetch('/admin/servers/<%= editServer.id %>/transfer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ targetNodeId: targetId })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!d.success) {
+            out.style.color = '#f87171';
+            out.textContent = '✗ ' + (d.error || 'Transfer could not be started');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-arrow-right-arrow-left"></i> Move Server';
+            return;
+        }
+        // Poll until done/failed (long transfers can take many minutes).
+        if (transferPollTimer) clearInterval(transferPollTimer);
+        const poll = async () => {
+            try {
+                const r = await fetch('/admin/servers/<%= editServer.id %>/transfer-status');
+                const dj = await r.json().catch(() => ({}));
+                const job = dj.job;
+                if (!job) { out.textContent = 'No transfer job found.'; clearInterval(transferPollTimer); return; }
+                if (job.state === 'done') {
+                    clearInterval(transferPollTimer);
+                    out.style.color = '#4ade80';
+                    out.textContent = '✓ Transfer complete — ' + (job.step || 'done') + '. Reloading…';
+                    if (window.showToast) window.showToast('Server transferred to ' + targetName, 'success');
+                    setTimeout(() => window.location.reload(), 1800);
+                    return;
+                }
+                if (job.state === 'failed') {
+                    clearInterval(transferPollTimer);
+                    out.style.color = '#f87171';
+                    out.textContent = '✗ Transfer failed: ' + (job.error || 'unknown error');
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fas fa-arrow-right-arrow-left"></i> Retry Transfer';
+                    return;
+                }
+                out.textContent = 'Working — ' + (job.step || job.state) + '…';
+            } catch (e) {
+                out.textContent = 'Polling… ' + e.message;
+            }
+        };
+        transferPollTimer = setInterval(poll, 2000);
+        poll();
+    } catch (err) {
+        out.style.color = '#f87171';
+        out.textContent = '✗ Error: ' + err.message;
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-arrow-right-arrow-left"></i> Move Server';
+    }
+}
+</script>
 <%- include('../partials/admin-footer') %>

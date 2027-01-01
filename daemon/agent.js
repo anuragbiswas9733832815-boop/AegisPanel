@@ -109,7 +109,8 @@ function log(...args) {
 // ------------------------------------------------------------
 // Runtime state
 // ------------------------------------------------------------
-const serverProcesses = new Map(); // serverId -> ChildProcess
+const serverProcesses = new Map();
+let driftWarned = false; // set true after logging the first version-drift warning (one line per boot) // serverId -> ChildProcess
 const consoleOutputBuffers = new Map(); // ANSI-preserving live stdout/stderr, never written to latest.log
 const serverStartTimes = new Map(); // serverId -> ms timestamp
 const serverStopFlags = new Map(); // serverId -> boolean (true = user requested stop)
@@ -149,13 +150,41 @@ async function sendHeartbeat() {
   const cpu = os.cpus().length;
   const totalMem = Math.floor(os.totalmem() / (1024 * 1024));
   const freeMem = Math.floor(os.freemem() / (1024 * 1024));
+  const usedMem = totalMem - freeMem;
+  const loadAvg = os.loadavg();
+  const diskBytes = await getDiskBytes();
+  // Full resource snapshot — the panel's Node Monitor and `node_metrics`
+  // history read this shape (percent figures included). The previous
+  // heartbeat sent bare {cpu: cores, memory:{totalMb…}} which the monitor
+  // could not graph, and reports '1.0.0' hardcoded regardless of the shipped
+  // agent build.
   const body = {
-    daemonVersion: '1.0.0',
+    daemonVersion: require('./package.json').version,
     nodeVersion: process.version,
     os: `${os.platform()} ${os.release()} ${os.arch()}`,
-    cpu,
-    memory: { totalMb: totalMem, freeMb: freeMem, usedMb: totalMem - freeMem },
-    disk: await getDiskSpace(),
+    resources: {
+      cpu: {
+        percent: cpuUsagePercent,
+        loadAvg: os.platform() === 'win32' ? null : {
+          last1m: Math.round(loadAvg[0] * 100) / 100,
+          last5m: Math.round(loadAvg[1] * 100) / 100,
+          last15m: Math.round(loadAvg[2] * 100) / 100,
+        },
+        cores: cpu,
+      },
+      memory: {
+        totalBytes: os.totalmem(),
+        usedBytes: os.totalmem() - os.freemem(),
+        percent: Math.round(((os.totalmem() - os.freemem()) / os.totalmem()) * 100),
+      },
+      disk: diskBytes ? {
+        totalBytes: diskBytes.total,
+        usedBytes: diskBytes.used,
+        freeBytes: diskBytes.free,
+        percent: diskBytes.total > 0 ? Math.round((diskBytes.used / diskBytes.total) * 100) : null,
+      } : null,
+      uptime: os.uptime(),
+    },
     uptime: os.uptime(),
   };
   const r = await panelFetch('POST', `/api/nodes/${config.nodeId}/heartbeat`, body, 10000);
@@ -167,16 +196,13 @@ async function sendHeartbeat() {
     }
   } else {
     log(`[heartbeat] ok`);
+    const expected = r.data && r.data.expectedAgentVersion;
+    const own = require('./package.json').version;
+    if (expected && expected !== own && !driftWarned) {
+      driftWarned = true;
+      log(`[agent] VERSION DRIFT: this agent reports v${own} but the panel expects v${expected}. Pull the panel repo on this node and restart the agent (pm2 restart aegispanel-wings), or use Admin → Node Monitor → Update Agent.`);
+    }
   }
-}
-
-async function getDiskSpace() {
-  const bytes = await getDiskBytes();
-  if (!bytes) return { totalMb: 0, freeMb: 0 };
-  return {
-    totalMb: Math.floor(bytes.total / 1048576),
-    freeMb: Math.floor(bytes.free / 1048576),
-  };
 }
 
 // fs.statfs returns real filesystem counters on every platform, so neither the
@@ -320,6 +346,7 @@ async function executeCommand(cmd, onProgress) {
     case 'properties-reset':   return await cmdPropertiesReset(serverId, payload);
     case 'port-update':        return await cmdPortUpdate(serverId, payload);
     case 'allocation-sync':    return await cmdAllocationSync(serverId, payload);
+    case 'update-agent':       return await cmdUpdateAgent(payload);
     default:
       throw new Error(`Unknown action: ${action}`);
   }
@@ -770,7 +797,7 @@ async function cmdCreate(serverId, payload) {
     log(`[create] egg server ${serverId} ready (${egg.egg_key || 'egg'}, port ${port})`);
     return { ok: true, result: { serverId, type: 'egg', egg: egg.egg_key || 'egg', port } };
   }
-  if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
+  if (payload.runtime && APP_RUNTIME_KINDS.includes(String(payload.runtime.kind || ''))) {
     const dir = serverDir(serverId);
     const kind = String(payload.runtime.kind);
     const fallbackNumber = (filePath, fallback) => {
@@ -786,6 +813,7 @@ async function cmdCreate(serverId, payload) {
       ? Number(payload.port)
       : (readRuntimePort(dir) || (typeof port !== 'undefined' ? Number(port) : 0) || 25565);
     let note = '';
+    let markerVenv = null;
     if (kind === 'static') {
       const www = path.join(dir, 'www');
       ensureDir(www);
@@ -795,7 +823,7 @@ async function cmdCreate(serverId, payload) {
         fs.writeFileSync(indexPath, `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${safeName}</title>\n<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;padding:2rem}code{background:#1e293b;padding:2px 8px;border-radius:6px}</style>\n</head>\n<body>\n<main>\n<h1>${safeName}</h1>\n<p>Your site is ready. Upload your HTML/CSS/JS into <code>www/</code> via the Files tab, then restart.</p>\n</main>\n</body>\n</html>\n`, 'utf8');
         note = 'placeholder www/index.html created — upload your site via the Files tab';
       }
-    } else {
+    } else if (kind === 'nodeapp') {
       if (fs.existsSync(path.join(dir, 'package.json'))) {
         try {
           await runNpmInstall(dir);
@@ -807,8 +835,43 @@ async function cmdCreate(serverId, payload) {
       } else {
         note = 'no package.json — upload your app, then reinstall to run npm install';
       }
+    } else if (kind === 'pythonapp') {
+      const want = String((payload.runtime && payload.runtime.python) || 'any');
+      const resolved = resolvePythonBinary(want);
+      if (!resolved) {
+        note = `no Python runtime found on this node (wanted ${want}) — install python3 + python3-pip (or ensurepip) and reinstall`;
+        log(`[runtime] pythonapp for server ${serverId}: no python3 interpreter found (wanted ${want})`);
+      } else {
+        const pyHint = pythonVersionHint(resolved);
+        if (pyHint) log(`[runtime] pythonapp for server ${serverId}: ${pyHint}`);
+        if (fs.existsSync(path.join(dir, 'requirements.txt'))) {
+          try {
+            let pipBin = null;
+            let venvErr = null;
+            try {
+              pipBin = await ensureVenv(dir, resolved);
+            } catch (err) {
+              venvErr = err;
+              log(`[runtime] pythonapp for server ${serverId}: venv creation failed (${err.message}) — falling back to --user install`);
+            }
+            if (pipBin) {
+              await runPipInstall(dir, pipBin);
+              markerVenv = resolved.version || true;
+              note = `pip install completed (.venv — created with ${resolved.version || resolved.bin})`;
+            } else {
+              await runPipInstall(dir, resolved.bin, ['--user']);
+              note = `pip install completed (${resolved.bin} --user; venv unavailable: ${venvErrMessageSafe(venvErr)})`;
+            }
+          } catch (pipErr) {
+            note = `pip install failed (${pipErr.message}) — fix requirements.txt and reinstall`;
+            log(`[runtime] pythonapp pip install for server ${serverId} failed: ${pipErr.message}`);
+          }
+        } else {
+          note = 'no requirements.txt — upload your app, then reinstall to run pip install';
+        }
+      }
     }
-    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, python: kind === 'pythonapp' ? String((payload.runtime && payload.runtime.python) || 'any') : undefined, ...(kind === 'pythonapp' && markerVenv ? { venvPython: resolvedPythonVersionForMarker(markerVenv) } : {}), updatedAt: new Date().toISOString() }) + '\n', 'utf8');
     fs.writeFileSync(path.join(dir, '.port'), String(portOut), 'utf8');
     writeTypeMarker(dir, { key: kind, configTemplate: 'none', runtime: true });
     fs.writeFileSync(path.join(dir, '.ram_mb'), String(ramOut), 'utf8');
@@ -850,6 +913,7 @@ async function cmdStart(serverId, payload) {
   // right after it exists — the console is what the user reads, and a
   // permission failure used to be visible only in this agent's log.
   let eggPermNote = null;
+  let runtimeNote = null;
 
   // CRITICAL: Validate and enforce server port from payload BEFORE starting
   const typeMarker = readTypeMarker(dir);
@@ -972,6 +1036,39 @@ async function cmdStart(serverId, payload) {
       });
       type = 'nodeapp';
       log(`[runtime] nodeapp starting "${cmd}" with PORT=${rtPort}`);
+    } else if (kind === 'pythonapp') {
+      const want = String((rt && rt.python) || (payload.runtime && payload.runtime.python) || 'any');
+      const resolved = resolvePythonBinary(want);
+      if (!resolved) {
+        throw new Error(`pythonapp: no Python runtime found on this node (wanted "${want}"). Install python3 (or a versioned interpreter such as python3.12) and restart the agent.`);
+      }
+      const venvPy = venvPythonPath(dir);
+      const markerInfo = readRuntimeMarker(dir) || {};
+      const effectiveBin = fs.existsSync(venvPy) ? venvPy : resolved.bin;
+      const pyNote = pythonVersionHint(resolved);
+      let mismatchNote = null;
+      if (fs.existsSync(venvPy) && want !== 'any' && markerInfo.venvPython && markerInfo.venvPython !== 'venv' && !String(markerInfo.venvPython).includes(String(want))) {
+        mismatchNote = `runtime selector ${want} but .venv was built with ${markerInfo.venvPython} — reinstall the server to rebuild it with the selected interpreter`;
+      }
+      runtimeNote = `[aegispanel] python runtime: python ${resolved.version.replace(/^Python /, '')} via ${effectiveBin}${fs.existsSync(venvPy) ? ' (venv)' : ''}${pyNote ? ' — ' + pyNote : ''}${mismatchNote ? ' — WARNING: ' + mismatchNote : ''}\n`;
+      // The default start command is `python3 app.py`; when the user picked a
+      // specific runtime, make python/python3/py actually mean that interpreter.
+      const cmd = String(payload.startup_command || '').trim() || 'python3 app.py';
+      const parts = cmd.match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+      if (!parts.length || !parts[0]) throw new Error('App start command is empty');
+      if (/^(?:python|python3|py)(?:\.\d+)?$/.test(parts[0])) parts[0] = effectiveBin;
+      const args = parts.slice(1).map(a => a.replace(/^"|"$/g, ''));
+      child = spawn(parts[0], args, {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        shell: process.platform === 'win32',
+        // Own process group on POSIX so stop can signal the wrapper (python)
+        // and the app it spawned together instead of orphaning the app.
+        detached: process.platform !== 'win32',
+        env: { ...process.env, PORT: String(rtPort), SERVER_PORT: String(rtPort), HOST: '0.0.0.0', PYTHONUNBUFFERED: '1' }
+      });
+      type = 'pythonapp';
+      log(`[runtime] pythonapp starting "${cmd}" with PORT=${rtPort} (${effectiveBin})`);
     } else {
       throw new Error(`Unknown app runtime kind: ${kind}`);
     }
@@ -1042,6 +1139,7 @@ async function cmdStart(serverId, payload) {
     }
   };
   if (eggPermNote) appendConsoleOutput(Buffer.from(eggPermNote));
+  if (runtimeNote) appendConsoleOutput(Buffer.from(runtimeNote));
   if (child.stdout) child.stdout.on('data', appendConsoleOutput);
   if (child.stderr) child.stderr.on('data', appendConsoleOutput);
 
@@ -1110,6 +1208,17 @@ async function cmdStop(serverId, payload) {
       process.kill(listenerPid);
       log(`[stop] Detached process ${listenerPid} terminated`);
     } catch (err) {
+      // ss(1) can hand us a pid that has just exited (stale listener or a
+      // socket in TIME_WAIT still attributed to it). ESRCH means the process
+      // is already gone — treat it as stopped instead of failing the stop
+      // (and, worse, blocking reinstalls/transfers behind a ghost pid).
+      if (err && (err.code === 'ESRCH' || /no such process/i.test(String(err.message || '')))) {
+        log(`[stop] Detached pid ${listenerPid} already gone — treating as stopped`);
+        try { fs.unlinkSync(path.join(serverDir(serverId), '.server.pid')); } catch {}
+        try { fs.unlinkSync(path.join(serverDir(serverId), '.server.starttime')); } catch {}
+        rotateServerLog(serverId);
+        return { ok: true, result: { alreadyStopped: true } };
+      }
       log(`[stop] Failed to terminate detached pid ${listenerPid}: ${err.message}`);
       throw new Error(`Could not stop detached server process: ${err.message}`);
     }
@@ -1208,7 +1317,7 @@ async function cmdReinstall(serverId, payload) {
     await eggFixPermissions(serverDir(serverId), 'reinstall', (egg.install && egg.install.image) || egg.image);
     return { ok: true, result: { type: 'egg', egg: egg.egg_key || 'egg', reinstalled: true } };
   }
-  if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
+  if (payload.runtime && APP_RUNTIME_KINDS.includes(String(payload.runtime.kind || ''))) {
     const dir = serverDir(serverId);
     const kind = String(payload.runtime.kind);
     const fallbackNumber = (filePath, fallback) => {
@@ -1224,6 +1333,7 @@ async function cmdReinstall(serverId, payload) {
       ? Number(payload.port)
       : (readRuntimePort(dir) || (typeof port !== 'undefined' ? Number(port) : 0) || 25565);
     let note = '';
+    let markerVenv = null;
     if (kind === 'static') {
       const www = path.join(dir, 'www');
       ensureDir(www);
@@ -1233,7 +1343,7 @@ async function cmdReinstall(serverId, payload) {
         fs.writeFileSync(indexPath, `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${safeName}</title>\n<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;padding:2rem}code{background:#1e293b;padding:2px 8px;border-radius:6px}</style>\n</head>\n<body>\n<main>\n<h1>${safeName}</h1>\n<p>Your site is ready. Upload your HTML/CSS/JS into <code>www/</code> via the Files tab, then restart.</p>\n</main>\n</body>\n</html>\n`, 'utf8');
         note = 'placeholder www/index.html created — upload your site via the Files tab';
       }
-    } else {
+    } else if (kind === 'nodeapp') {
       if (fs.existsSync(path.join(dir, 'package.json'))) {
         try {
           await runNpmInstall(dir);
@@ -1245,8 +1355,43 @@ async function cmdReinstall(serverId, payload) {
       } else {
         note = 'no package.json — upload your app, then reinstall to run npm install';
       }
+    } else if (kind === 'pythonapp') {
+      const want = String((payload.runtime && payload.runtime.python) || 'any');
+      const resolved = resolvePythonBinary(want);
+      if (!resolved) {
+        note = `no Python runtime found on this node (wanted ${want}) — install python3 + python3-pip (or ensurepip) and reinstall`;
+        log(`[runtime] pythonapp for server ${serverId}: no python3 interpreter found (wanted ${want})`);
+      } else {
+        const pyHint = pythonVersionHint(resolved);
+        if (pyHint) log(`[runtime] pythonapp for server ${serverId}: ${pyHint}`);
+        if (fs.existsSync(path.join(dir, 'requirements.txt'))) {
+          try {
+            let pipBin = null;
+            let venvErr = null;
+            try {
+              pipBin = await ensureVenv(dir, resolved);
+            } catch (err) {
+              venvErr = err;
+              log(`[runtime] pythonapp for server ${serverId}: venv creation failed (${err.message}) — falling back to --user install`);
+            }
+            if (pipBin) {
+              await runPipInstall(dir, pipBin);
+              markerVenv = resolved.version || true;
+              note = `pip install completed (.venv — created with ${resolved.version || resolved.bin})`;
+            } else {
+              await runPipInstall(dir, resolved.bin, ['--user']);
+              note = `pip install completed (${resolved.bin} --user; venv unavailable: ${venvErrMessageSafe(venvErr)})`;
+            }
+          } catch (pipErr) {
+            note = `pip install failed (${pipErr.message}) — fix requirements.txt and reinstall`;
+            log(`[runtime] pythonapp pip install for server ${serverId} failed: ${pipErr.message}`);
+          }
+        } else {
+          note = 'no requirements.txt — upload your app, then reinstall to run pip install';
+        }
+      }
     }
-    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, python: kind === 'pythonapp' ? String((payload.runtime && payload.runtime.python) || 'any') : undefined, ...(kind === 'pythonapp' && markerVenv ? { venvPython: resolvedPythonVersionForMarker(markerVenv) } : {}), updatedAt: new Date().toISOString() }) + '\n', 'utf8');
     fs.writeFileSync(path.join(dir, '.port'), String(portOut), 'utf8');
     writeTypeMarker(dir, { key: kind, configTemplate: 'none', runtime: true });
     fs.writeFileSync(path.join(dir, '.ram_mb'), String(ramOut), 'utf8');
@@ -1376,21 +1521,78 @@ function eggFixPermissionsDocker(dir, uid, gid, image) {
   return { ok: false, detail };
 }
 
+// Detect the uid/gid the egg image runs its processes as, so the
+// chown below can target the real user instead of guessing 1000. Returns
+//   { uid, gid }           — Config.User is numeric (or explicitly root, uid 0)
+//   { name }               — Config.User is a name we cannot map without /etc/passwd
+//   null                   — image not inspectable (not pulled yet, docker missing)
+function eggImageUidGid(image) {
+  const img = String(image || '').trim();
+  if (!img) return null;
+  try {
+    const r = require('child_process').spawnSync('docker',
+      ['image', 'inspect', '--format', '{{.Config.User}}', img], { timeout: 15000, encoding: 'utf8' });
+    if (r.error || r.status !== 0) return null;
+    const raw = String(r.stdout || '').trim();
+    if (!raw) return { uid: 0, gid: 0, label: 'root (image default)' };
+    const m = raw.match(/^(\d+)(?::(\d+))?$/);
+    if (m) return { uid: Number(m[1]), gid: m[2] != null ? Number(m[2]) : Number(m[1]), label: `uid ${raw} (image Config.User)` };
+    // Named user — resolve through the image's own /etc/passwd
+    try {
+      const id = require('child_process').spawnSync('docker',
+        ['run', '--rm', '--entrypoint', '/bin/sh', img, '-c', `id -u ${/^[a-zA-Z0-9._-]+$/.test(raw) ? raw : ''} && id -g ${/^[a-zA-Z0-9._-]+$/.test(raw) ? raw : ''}`],
+        { timeout: 60000, encoding: 'utf8' });
+      if (!id.error && id.status === 0) {
+        const nums = String(id.stdout || '').trim().split('\n').map(s => Number(s.trim()));
+        if (Number.isFinite(nums[0])) return { uid: nums[0], gid: Number.isFinite(nums[1]) ? nums[1] : nums[0], label: `user ${raw} (id -u in image)` };
+      }
+    } catch {}
+    return { name: raw };
+  } catch { return null; }
+}
+
+// Definitive check: can the container user actually create a file in the
+// mounted server directory? Chown success on the host does NOT prove this
+// (image may run as another uid, a root process may drop privileges, the
+// filesystem may be mounted read-only, user namespaces may remap ids).
+// Returns { ok: true } | { ok: false, detail } | { ok: null } — null means
+// "could not verify" (no shell in the image), callers should not treat it
+// as a failure but should not claim success either.
+function eggProbeWrite(dir, uid, gid, image) {
+  const img = String(image || '').trim();
+  if (!img) return { ok: false, detail: 'no local image available for the write test' };
+  const shells = ['/bin/sh', '/bin/bash'];
+  for (const shell of shells) {
+    try {
+      const r = require('child_process').spawnSync('docker',
+        ['run', '--rm', '-v', `${dir}:/home/container`, '-w', '/home/container', '--user', `${uid}:${gid}`, '--entrypoint', shell, img,
+          '-c', 'touch /home/container/.aegispanel-writetest && rm -f /home/container/.aegispanel-writetest'],
+        { timeout: 90000, encoding: 'utf8' });
+      if (!r.error && r.status === 0) return { ok: true };
+      const err = String((r.stderr || '') + ' ' + (r.stdout || '') || (r.error && r.error.message) || '').trim();
+      if (/executable file not found|no such file or directory/i.test(err) && shell === '/bin/sh') continue;
+      return { ok: false, detail: (err || `exit ${r.status}`).slice(0, 300) };
+    } catch (e) { return { ok: false, detail: e.message }; }
+  }
+  return { ok: null, detail: 'write test skipped (no /bin/sh or /bin/bash in the image)' };
+}
+
 // chown -R the server directory so the egg container can write it. `image`
-// is an image that is (almost certainly) already pulled, used by the
-// non-root path for the throwaway-root-container chown. Returns
+// is an image that is (almost certainly) already pulled, used both for the
+// image-user detection and the throwaway-root-container chown. Returns
 // { ok, detail } so callers can surface the outcome in the server console.
+// Strategy: try (in order) the operator's EGG_CONTAINER_UID override, the
+// uid the image actually declares, and stock yolks' 1000 — chown, then
+// VERIFY with an in-container write test. The first candidate whose test
+// passes wins. This is what catches "chowned to 1000:1000" lines followed
+// by EACCES anyway.
 async function eggFixPermissions(dir, reason, image) {
   if (process.platform === 'win32') return { ok: true, detail: 'permission check skipped (windows)' };
   if (!dir || !fs.existsSync(dir)) return { ok: true, detail: 'permission check skipped (directory missing)' };
   const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-  if (isRoot) {
-    const { uid, gid } = eggContainerUidGid();
+  const chownTree = async (uid, gid) => {
     const res = require('child_process').spawnSync('chown', ['-R', `${uid}:${gid}`, dir], { timeout: 180000 });
-    if (!res.error && res.status === 0) {
-      log(`[egg] ${dir} chowned to ${uid}:${gid}${reason ? ` (${reason})` : ''}`);
-      return { ok: true, detail: `directory chowned to ${uid}:${gid}` };
-    }
+    if (!res.error && res.status === 0) return { ok: true, method: 'chown' };
     const detail = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr || '').trim()}`;
     log(`[egg] WARNING: chown -R ${uid}:${gid} ${dir} failed (${detail}); trying Node fallback`);
     try {
@@ -1403,18 +1605,59 @@ async function eggFixPermissions(dir, reason, image) {
         }
       };
       await walk(dir);
-      log(`[egg] ${dir} chowned to ${uid}:${gid} via Node fallback${reason ? ` (${reason})` : ''}`);
-      return { ok: true, detail: `directory chowned to ${uid}:${gid} (Node fallback)` };
+      return { ok: true, method: 'Node fallback' };
     } catch (err) {
-      log(`[egg] WARNING: Node chown fallback failed for ${dir}: ${err.message}; trying a root container as a last resort`);
       const d = eggFixPermissionsDocker(dir, uid, gid, image);
-      if (d.ok) {
-        log(`[egg] ${dir} chowned to ${uid}:${gid} via a root container${reason ? ` (${reason})` : ''}`);
-        return { ok: true, detail: `directory chowned to ${uid}:${gid} (root container)` };
-      }
-      log(`[egg] WARNING: every chown strategy failed for ${dir}: ${d.detail}. The egg container will likely hit EACCES — fix manually: sudo chown -R ${uid}:${gid} "${dir}"`);
-      return { ok: false, detail: `every chown strategy failed (${d.detail}). Run on the node: sudo chown -R ${uid}:${gid} "${dir}"` };
+      if (d.ok) return { ok: true, method: 'root container' };
+      return { ok: false, detail: `chown failed (${detail}); Node fallback failed (${err.message}); root container failed (${d.detail})` };
     }
+  };
+  const finish = (candidate, how, probe) => {
+    const label = candidate.label || `${candidate.uid}:${candidate.gid}`;
+    if (probe && probe.ok === true) {
+      log(`[egg] ${dir} chowned to ${candidate.uid}:${candidate.gid} (${how}) — write test passed${reason ? ` (${reason})` : ''}`);
+      return { ok: true, detail: `directory chowned to ${candidate.uid}:${candidate.gid} — container write test passed (${label})` };
+    }
+    if (probe && probe.ok === null) {
+      log(`[egg] ${dir} chowned to ${candidate.uid}:${candidate.gid} (${how}) — write test skipped${reason ? ` (${reason})` : ''}`);
+      return { ok: true, detail: `directory chowned to ${candidate.uid}:${candidate.gid} (${label}); write test skipped (no shell in image)` };
+    }
+    return null;
+  };
+  if (isRoot) {
+    // Candidate uids, best information first.
+    const candidates = [];
+    const seen = new Set();
+    const push = (uid, gid, label) => {
+      const key = `${uid}:${gid}`;
+      if (seen.has(key) || !Number.isFinite(uid)) return;
+      seen.add(key);
+      candidates.push({ uid, gid, label });
+    };
+    const overrideSet = config.eggContainerUid != null || process.env.EGG_CONTAINER_UID != null || config.eggContainerGid != null || process.env.EGG_CONTAINER_GID != null;
+    if (overrideSet) { const o = eggContainerUidGid(); push(o.uid, o.gid, 'EGG_CONTAINER_UID/GID override'); }
+    const detected = eggImageUidGid(image);
+    if (detected && detected.name) {
+      log(`[egg] WARNING: image declares Config.User "${detected.name}" which could not be resolved to a uid inside the image — falling back to numeric candidates`);
+    } else if (detected && detected.uid != null) {
+      push(detected.uid, detected.gid != null ? detected.gid : detected.uid, detected.label || 'image Config.User');
+    }
+    const stock = eggContainerUidGid();
+    push(stock.uid, stock.gid, 'stock yolks default');
+    push(1000, 1000, 'stock yolks default');
+    const probeFailures = [];
+    for (const cand of candidates) {
+      const ch = await chownTree(cand.uid, cand.gid);
+      if (!ch.ok) { probeFailures.push(`${cand.uid}:${cand.gid} → chown failed (${ch.detail})`); continue; }
+      const probe = eggProbeWrite(dir, cand.uid, cand.gid, image);
+      const done = finish(cand, ch.method, probe);
+      if (done) return done;
+      probeFailures.push(`${cand.uid}:${cand.gid} → ${probe.detail || 'write test failed'}`);
+      log(`[egg] WARNING: ${dir} chowned to ${cand.uid}:${cand.gid} but the container write test failed: ${probe.detail || 'unknown'}`);
+    }
+    const detail = `no uid works for this image (${probeFailures.join(' | ')}). Run on the node: sudo chown -R <uid-of-container-user>:<gid> "${dir}", or set EGG_CONTAINER_UID/EGG_CONTAINER_GID in the agent config and restart the agent`;
+    log(`[egg] WARNING: ${detail}`);
+    return { ok: false, detail };
   }
   // Non-root agent: the host cannot chown root-owned files at all, so let a
   // throwaway root container chown the tree to the agent's own uid/gid. The
@@ -1427,8 +1670,13 @@ async function eggFixPermissions(dir, reason, image) {
   }
   const r = eggFixPermissionsDocker(dir, agent.uid, agent.gid, image);
   if (r.ok) {
-    log(`[egg] ${dir} chowned to ${agent.uid}:${agent.gid} via a root container (agent is not root)${reason ? ` (${reason})` : ''}`);
-    return { ok: true, detail: `directory chowned to ${agent.uid}:${agent.gid} via a root container (runtime starts as ${agent.uid}:${agent.gid})` };
+    const probe = eggProbeWrite(dir, agent.uid, agent.gid, image);
+    if (probe.ok === true) {
+      log(`[egg] ${dir} chowned to ${agent.uid}:${agent.gid} via a root container (agent is not root)${reason ? ` (${reason})` : ''} — write test passed`);
+      return { ok: true, detail: `directory chowned to ${agent.uid}:${agent.gid} via a root container (runtime starts as ${agent.uid}:${agent.gid}); container write test passed` };
+    }
+    log(`[egg] WARNING: ${dir} chowned to ${agent.uid}:${agent.gid} but the container write test failed: ${(probe && probe.detail) || 'unverifiable'}`);
+    return { ok: false, detail: `chowned to ${agent.uid}:${agent.gid} but the container cannot write the directory (${(probe && probe.detail) || 'write test unavailable'}). Check whether the image declares a different Config.User` };
   }
   const fix = `docker run --rm --user 0:0 -v "${dir}:/d" ${String(image || '').trim() || '<egg-image>'} chown -R ${agent.uid}:${agent.gid} /d`;
   log(`[egg] WARNING: could not chown ${dir} — agent is not root and the root-container helper failed: ${r.detail}. The egg container will run as ${agent.uid}:${agent.gid} and needs the directory to be writable by it. Fix manually: ${fix}`);
@@ -1696,7 +1944,67 @@ async function eggRunInstall(serverId, egg, dir) {
 // streams that one file into the server dir. No manifest fetching here.
 const TYPE_MARKER = '.aegispanel-type.json';
 const RUNTIME_MARKER = '.aegispanel-runtime.json';
+const APP_RUNTIME_KINDS = ['static', 'nodeapp', 'pythonapp'];
+const PYTHON_VERSION_OPTS = ['any', '3.13', '3.12', '3.11', '3.10', '3.9', '3.8'];
 
+// Pterodactyl-style Python runtime selection for the no-Docker pythonapp
+// type. The panel stores the chosen version on the server row; the agent
+// resolves the matching interpreter on the node at install/start time.
+function pythonInterpreterCandidates(want) {
+  const w = String(want || '').trim().toLowerCase();
+  if (!w || w === 'any' || w === 'latest' || w === 'python3') return ['python3'];
+  const m = w.match(/^(\d+)(?:\.(\d+))?$/);
+  if (!m) return ['python3'];
+  const major = m[1];
+  const minor = m[2];
+  if (minor) return ['python' + major + '.' + minor, 'python' + major, 'python3'];
+  return ['python' + major, 'python3'];
+}
+function resolvePythonBinary(want) {
+  const candidates = pythonInterpreterCandidates(want);
+  for (let i = 0; i < candidates.length; i++) {
+    const bin = candidates[i];
+    try {
+      const r = require('child_process').spawnSync(bin, ['--version'], { timeout: 10000, encoding: 'utf8' });
+      if (!r.error && r.status === 0) {
+        return { bin: bin, version: String(r.stdout || r.stderr || '').trim(), requested: candidates[0], fallback: i > 0 };
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+function pythonVersionHint(resolved) {
+  if (!resolved) return null;
+  if (resolved.fallback) return 'requested ' + resolved.requested + ' not found on this node — using ' + resolved.bin + ' (' + resolved.version + ')';
+  return null;
+}
+function resolvedPythonVersionForMarker(v) {
+  if (v === true) return 'venv';
+  return String(v).slice(0, 40);
+}
+function venvErrMessageSafe(err) {
+  const m = err && err.message ? String(err.message).split('\n')[0] : String(err || 'unknown');
+  return m.slice(0, 200);
+}
+function venvPythonPath(dir) {
+  if (process.platform === 'win32') return path.join(dir, '.venv', 'Scripts', 'python.exe');
+  return path.join(dir, '.venv', 'bin', 'python');
+}
+// A per-server venv is the only thing on modern Debian/Ubuntu that lets pip
+// install into a server sandbox: the interpreter still comes from the host,
+// but site-packages lives in the server directory and never touches the
+// host's externally-managed environment (PEP 668).
+async function ensureVenv(dir, resolved) {
+  const vp = venvPythonPath(dir);
+  if (fs.existsSync(vp)) return vp;
+  await execFileAsync(resolved.bin, ['-m', 'venv', '.venv'], {
+    cwd: dir,
+    timeout: 180000,
+    maxBuffer: 8 * 1024 * 1024,
+    env: { ...process.env, PYTHONUNBUFFERED: '1' }
+  });
+  return vp;
+}
 // Runtime servers (static sites, Node apps) persist a small marker so start/
 // stop/reinstall can find the port and kind without server.properties.
 function readRuntimeMarker(dir) {
@@ -1719,6 +2027,15 @@ async function runNpmInstall(dir) {
     timeout: 600000,
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env }
+  });
+}
+async function runPipInstall(dir, bin, extraArgs) {
+  const py = bin || 'python3';
+  await execFileAsync(py, ['-m', 'pip', 'install', ...(Array.isArray(extraArgs) ? extraArgs : []), '-r', 'requirements.txt'], {
+    cwd: dir,
+    timeout: 900000,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONUNBUFFERED: '1' }
   });
 }
 function readTypeMarker(dir) {
@@ -3613,7 +3930,7 @@ async function cmdRestoreBackup(serverId, payload) {
     
     log(`[backup] ✅ Backup restored successfully for server ${serverId}`);
     
-    return { ok: true, result: { restored: true, wasRunning: serverRunning } };
+    return { ok: true, result: { restored: true, wasRunning: isRunning } };
     
   } catch (extractErr) {
     log(`[backup] Error during restore: ${extractErr.message}`);
@@ -4070,6 +4387,51 @@ app.get('/servers/:id/backups', auth, async (req, res) => {
   }
 });
 
+// Streaming backup upload - used by the PANEL during a server transfer to
+// land the source node's archive on the target node. Raw body (not JSON),
+// same 5 GB cap as file uploads. The filename must be a plain *.zip basename.
+app.post('/servers/:id/backups/upload', auth, async (req, res) => {
+  try {
+    const serverId = Number(req.params.id);
+    const filename = sanitize(String(req.headers['x-filename'] || ''));
+    if (!filename || !/^[A-Za-z0-9._-]{1,120}\.zip$/.test(filename)) {
+      return res.status(400).json({ error: 'Invalid backup filename (must be a simple *.zip basename)' });
+    }
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (contentLength > MAX_UPLOAD_BYTES) {
+      return res.status(413).json({ error: `File too large (max ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024 / 1024)} GB)` });
+    }
+    const backupDir = path.join(ROOT, 'backups', serverId.toString());
+    ensureDir(backupDir);
+    const target = path.join(backupDir, filename);
+    let received = 0;
+    let tooLarge = false;
+    let settled = false;
+    const cleanup = () => fs.unlink(target, () => {});
+    const ws = fs.createWriteStream(target);
+    req.on('data', (chunk) => {
+      received += chunk.length;
+      if (!tooLarge && received > MAX_UPLOAD_BYTES) {
+        tooLarge = true;
+        ws.destroy();
+        cleanup();
+        req.destroy();
+        if (!settled) { settled = true; res.status(413).json({ error: `File too large (max 5 GB)` }); }
+      }
+    });
+    req.on('error', () => { ws.destroy(); cleanup(); });
+    ws.on('error', (err) => {
+      if (!settled && !res.headersSent) { settled = true; res.status(500).json({ error: err.message }); }
+    });
+    ws.on('finish', () => {
+      if (!tooLarge && !settled) { settled = true; log(`[backup-upload] Saved ${filename} (${received} bytes) for server ${serverId}`); res.json({ ok: true, result: { filename, size: received } }); }
+    });
+    req.pipe(ws);
+  } catch (err) {
+    if (!res.headersSent) res.status(500).json({ error: err.message });
+  }
+});
+
 // Download backup endpoint - serve backup file
 app.get('/servers/:id/backups/download/:filename', auth, async (req, res) => {
   try {
@@ -4264,4 +4626,104 @@ function rotateServerLog(serverId) {
   } catch (err) {
     log(`[rotate] Error rotating log for server ${serverId}: ${err.message}`);
   }
+}
+
+
+// ------------------------------------------------------------
+// update-agent — panel-pushed self update (Admin -> Node Monitor)
+// Mirrors install.sh update-wings: git fetch/reset to the target branch,
+// npm install --omit=dev, node --check, then pm2 restart (or exit and let
+// the supervisor restart us). config.json is untracked, so reset --hard
+// cannot clobber the live node token. On any failure after the reset the
+// previous HEAD is restored.
+// ------------------------------------------------------------
+async function cmdUpdateAgent(payload) {
+  payload = payload || {};
+  const branch = String(payload.branch || 'main').trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._\/-]{0,120}$/.test(branch)) {
+    throw new Error('Invalid branch name (letters, digits, . _ / - only)');
+  }
+  const daemonDir = ROOT;
+  const repoDir = path.resolve(daemonDir, '..');
+  const gitDir = path.join(repoDir, '.git');
+  if (!fs.existsSync(gitDir)) {
+    throw new Error(`${repoDir} is not a git checkout — update this node manually (see daemon/README.md)`);
+  }
+  const steps = [];
+  const run = async (cmd, args, cwd, timeoutMs = 300000) => {
+    const { stdout, stderr } = await execFileAsync(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    return { stdout: String(stdout || ''), stderr: String(stderr || '') };
+  };
+  const step = (name, r) => steps.push({ name, out: (r.stdout || '').trim().slice(0, 400), err: (r.stderr || '').trim().slice(0, 400) });
+
+  const prev = (await run('git', ['rev-parse', 'HEAD'], repoDir)).stdout.trim();
+  step('head-before', { stdout: prev, stderr: '' });
+
+  // Back up any locally modified TRACKED files (e.g. an operator hotfix never
+  // committed) before the reset --hard discards them. Untracked files (live
+  // config.json, daemon/servers) are untouched by resets anyway, so they are
+  // not backed up here.
+  let backupDir = null;
+  try {
+    const diff = await run('git', ['diff', '--name-only', 'HEAD'], repoDir);
+    const modified = diff.stdout.split('\n').map(t => t.trim()).filter(Boolean);
+    if (modified.length) {
+      backupDir = path.join(LOG_DIR, `update-backup-${Date.now()}`);
+      fs.mkdirSync(backupDir, { recursive: true });
+      for (const rel of modified) {
+        const src = path.join(repoDir, rel);
+        const dst = path.join(backupDir, rel);
+        try {
+          fs.mkdirSync(path.dirname(dst), { recursive: true });
+          fs.copyFileSync(src, dst);
+        } catch { /* file vanished between diff and copy — non-fatal */ }
+      }
+      log(`[update-agent] ${modified.length} locally modified file(s) backed up to ${backupDir}`);
+      steps.push({ name: 'backup-local-modifications', out: `${modified.length} file(s) -> ${backupDir}`, err: '' });
+    }
+  } catch (backupErr) {
+    // Non-fatal: proceed, but say so loudly so the admin knows a hotfix may be lost.
+    log(`[update-agent] warning: could not back up local modifications (${backupErr.message}) — proceeding; any uncommitted changes to tracked files will be discarded`);
+    steps.push({ name: 'backup-local-modifications', out: '', err: `backup failed: ${backupErr.message}` });
+  }
+
+  step('fetch', await run('git', ['fetch', '--depth', '1', 'origin', branch], repoDir));
+  step('checkout', await run('git', ['checkout', '-B', branch, 'origin/' + branch], repoDir));
+  step('reset', await run('git', ['reset', '--hard', 'origin/' + branch], repoDir));
+  const next = (await run('git', ['rev-parse', 'HEAD'], repoDir)).stdout.trim();
+  step('head-after', { stdout: next, stderr: '' });
+
+  if (prev === next) {
+    return { ok: true, result: { branch, previousHead: prev, head: next, updated: false, reason: 'already-current', backupDir, steps } };
+  }
+
+  try {
+    step('npm install', await run('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], daemonDir, 600000));
+  } catch (npmErr) {
+    // node_modules may be half-written; the agent itself is unchanged so it
+    // would still boot, but roll the tree back to be consistent.
+    await run('git', ['reset', '--hard', prev], repoDir).catch(() => {});
+    const backupNote = backupDir ? `; locally modified files backed up at ${backupDir}` : '';
+    throw new Error(`npm install failed (rolled back to ${prev.slice(0, 8)}${backupNote}): ${npmErr.message}`);
+  }
+
+  try {
+    await run(process.execPath, ['--check', path.join(daemonDir, 'agent.js')], daemonDir, 60000);
+  } catch (checkErr) {
+    await run('git', ['reset', '--hard', prev], repoDir).catch(() => {});
+    const backupNote = backupDir ? `; locally modified files backed up at ${backupDir}` : '';
+    throw new Error(`agent.js failed syntax check (rolled back to ${prev.slice(0, 8)}${backupNote}): ${checkErr.message}`);
+  }
+
+  // Restart. pm2 (aegispanel-wings) is the supported supervisor; if pm2 is
+  // missing, exit and rely on whatever supervisor launched us (systemd, docker).
+  let restarted = 'pm2';
+  try {
+    await run('pm2', ['restart', 'aegispanel-wings'], repoDir, 60000);
+  } catch (pm2Err) {
+    restarted = 'exit-fallback';
+    log(`[update-agent] pm2 restart unavailable (${pm2Err.message}) — exiting in 1s; the supervisor is expected to restart the agent`);
+    setTimeout(() => process.exit(0), 1000);
+  }
+  return { ok: true, result: { branch, previousHead: prev, head: next, updated: true, restarted, backupDir, steps } };
 }

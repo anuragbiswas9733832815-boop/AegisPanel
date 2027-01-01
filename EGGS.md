@@ -32,19 +32,34 @@ app's native modules — reinstall if the app misbehaves afterwards.
 
 ## Permissions: who can write /home/container
 
-- **Root agent** — the agent chowns the server tree to uid/gid 1000 before
-  every egg start (stock yolks run as uid 1000). Root-owned files from the
-  install container are handed over automatically.
+The agent **verifies**, not just chowns. Before every egg start it picks
+candidate uids (in priority order), chowns the tree to each, and then runs a
+throwaway container that touches a file in the mount as that uid:
+
+1. `EGG_CONTAINER_UID` / `EGG_CONTAINER_GID` (or `eggContainerUid` /
+   `eggContainerGid` in the daemon's `config.json`) — explicit operator override.
+2. The uid/gid the egg **image itself declares** in `Config.User` (numeric,
+   or a name resolved through the image's `/etc/passwd`).
+3. Stock yolks' `1000:1000`.
+
+The first candidate whose **in-container write test passes** wins. The
+outcome is printed in the server console on start, e.g.:
+`[aegispanel] permission check: directory chowned to 1000:1000 — container write test passed (stock yolks default)`.
+If the write test cannot pass for any candidate, the boot continues but the
+console line says exactly what failed and which `sudo chown -R` fixes it —
+you will never again see a cheerful "chowned" line followed by npm's `EACCES`.
+
+- **Root agent** — full strategy above; one of the candidates almost always
+  passes.
 - **Non-root agent** (e.g. in the docker group) — the host cannot chown the
   tree, so a throwaway **root** container chowns it to the agent's own
-  uid/gid, and the runtime container is started with `--user <uid>:<gid>` so
-  the two match. Install still runs as image-default (root) because apt/apk
-  need it.
+  uid/gid, the runtime container is started with `--user <uid>:<gid>`, and
+  the same in-container write test must pass — otherwise the console tells
+  you the image's declared user differs from the agent's uid. Install still
+  runs as image-default (root) because apt/apk need it.
 
-If the egg container ever fails with `EACCES` again, the agent log now says
-exactly what failed and prints the fix command. `EGG_CONTAINER_UID` /
-`EGG_CONTAINER_GID` (or `eggContainerUid` / `eggContainerGid` in the daemon's
-`config.json`) override the uid for the root-agent path.
+If the image declares a non-1000 `Config.User` (custom or downstream images),
+nothing needs to be configured — candidate (2) picks it up automatically.
 
 ## Notes & limits
 
@@ -56,6 +71,35 @@ exactly what failed and prints the fix command. `EGG_CONTAINER_UID` /
   history.
 - The Minecraft/jar path is untouched by all of this.
 
+## Built-in runtimes without Docker (Static / Node.js / Python)
+
+Servers created from **Static Website**, **Node.js App** or **Python App**
+(Admin → Servers → Create → Apps & Sites) run directly on the node — no
+Docker image is involved.
+
+- **Python App** carries a Pterodactyl-style *runtime selection*: the create
+  page (and the server's Settings page) offers `System default (python3)` and
+  `3.8`…`3.13`. The panel stores the choice in `servers.python_version` and
+  sends it with every start; the agent resolves the matching interpreter on
+  the node (`python3.12` → `python3` fallback) and prints the outcome as the
+  first console line.
+- On **Reinstall**, if `requirements.txt` exists the agent creates (or reuses)
+  a per-server virtualenv at `<dir>/.venv` and installs into it. This is what
+  makes `pip install` work on modern Debian/Ubuntu (PEP 668 — plain
+  system-wide pip is refused). If `venv` itself is unavailable, the agent
+  falls back to `pip --user` and says so; the venv is also used automatically
+  at start time when present.
+- The default start command is `python3 app.py`. A generic first word
+  (`python`, `python3`, `py`) is rewritten to the interpreter selected —
+  including the venv python when it exists. Set something else (e.g.
+  `gunicorn -b 0.0.0.0:${PORT} app:app`) in the Advanced section — explicit
+  commands are left untouched.
+- `pip`/`venv` need `python3-venv` on the node for the selected interpreter
+  (`apt install python3-venv python3.12-venv` …). Without it you get the
+  clear fallback path above, not a crash.
+- Agent ≥ **1.2.0** is required for all of this; older agents report "latest"
+  for `python_version` as unknown and predate the venv handling entirely.
+
 ## Troubleshooting: the errors from a real node
 
 Symptom → cause → fix, in the order they appear in the console.
@@ -66,20 +110,27 @@ Symptom → cause → fix, in the order they appear in the console.
    server **Startup page → Docker image (runtime version) → Node.js 24 LTS**
    (or Node.js 22 LTS) → **Switch** → **Start**. The options shown are exactly
    the egg's declared `docker_images`; the panel does not add or manage them.
+   When creating a new egg server, the image select on the create page shows
+   the same declared set — pick the newest LTS there and the failure never
+   happens.
 2. **`npm error code EACCES … mkdir '/home/container/node_modules'`** — the
-   process inside the container cannot write the bind-mounted server directory.
-   Since the agent now injects a status line into the egg console, the **first
-   line of the console** says what happened:
-   - `[aegispanel] permission check: directory chowned to …` → permissions were
-     fixed automatically; an EACCES after this means something else is wrong.
-   - `[aegispanel] WARNING: …` → the fix failed; the line includes the exact
-     `docker run --rm --user 0:0 -v "<dir>:/d" <image> chown -R uid:gid /d`
-     command to run on the node. Two prerequisites that are easy to miss: the
-     agent must be **restarted after the panel/agent code is updated**
-     (`git pull` + restart the agent process), and the agent needs Docker
-     access (root, or the `docker` group) for the throwaway-root-container
-     helper. Also make sure the agent that runs on the node was itself pulled —
-     the panel and the agent are deployed separately.
+   process inside the container could not write the bind-mounted server
+   directory. The agent now **verifies writability inside the container**
+   before boot; read the first console line:
+   - `[aegispanel] permission check: directory chowned to <uid>:<gid> — container write test passed (…)`
+     → the mount is writable for the uid the container actually runs as;
+     an EACCES after this means something else (e.g. the app itself drops to
+     a different user, or a root-only file mode survived the chown). Check the
+     file modes inside the directory (`find <dir> ! -writable -ls` on the
+     node) and any `su-exec`/`gosu` in the app's start command.
+   - `[aegispanel] WARNING: …` → the write test failed for every candidate uid.
+     The line names the image's declared `Config.User` if it differs from
+     yolks 1000. `docker image inspect --format '{{.Config.User}}' <image>` on
+     the node shows it. Set `EGG_CONTAINER_UID`/`EGG_CONTAINER_GID` accordingly
+     in the agent config, or `sudo chown -R <uid>:<gid> <dir>` manually and
+     start again. The agent must be **restarted after pulling** new code for
+     any of this to help, and it needs Docker access (root, or the `docker`
+     group) for the throwaway containers.
 3. **`ts-node … Cannot read properties of undefined (reading 'fileExists')`** —
    a **cascade** of (2): `npm install` died with EACCES, so `node_modules` was
    never created and ts-node cannot load the `typescript` package beside it.

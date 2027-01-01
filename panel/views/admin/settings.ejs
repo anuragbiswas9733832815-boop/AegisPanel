@@ -677,6 +677,134 @@
             </div>
         </div>
 
+        <!-- SMTP -->
+        <% const smtpc = (settings && settings.smtpConfig) || {}; %>
+        <div class="admin-card settings-section" style="margin-top:20px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-envelope"></i> SMTP — Outbound Mail</h6>
+            </div>
+            <div class="admin-card-body">
+                <div class="admin-form-hint" style="margin-bottom:14px;">
+                    Used for <strong>node-offline alerts</strong>, <strong>offsite backup-failure alerts</strong> and <strong>renewal reminders</strong> to the server owner.
+                    Alerts go to every active admin's email on file. Secrets are stored as plain text in panel settings (admin-only page).
+                    Any provider works — Gmail app passwords, SES, Postmark, Mailgun, a local Postfix…
+                </div>
+                <label class="checkbox-field" for="smtpEnabled" style="margin-bottom:14px;">
+                    <input type="checkbox" id="smtpEnabled" <%= smtpc.enabled ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Enable outbound mail</span>
+                        <span class="cb-desc">When off, all mail hooks are no-ops</span>
+                    </div>
+                </label>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>SMTP Host</label>
+                        <input type="text" id="smtpHost" class="admin-form-control" placeholder="smtp.gmail.com" value="<%= smtpc.host || '' %>" autocomplete="off">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Port</label>
+                        <input type="number" id="smtpPort" class="admin-form-control" min="1" max="65535" value="<%= smtpc.port || 587 %>">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Username</label>
+                        <input type="text" id="smtpUser" class="admin-form-control" placeholder="smtp-user@example.com" value="<%= smtpc.user || '' %>" autocomplete="off">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Password</label>
+                        <input type="password" id="smtpPass" class="admin-form-control" autocomplete="new-password" value="<%= smtpc.pass || '' %>">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>From Address</label>
+                        <input type="text" id="smtpFrom" class="admin-form-control" placeholder="panel@yourdomain.com" value="<%= smtpc.from || '' %>" autocomplete="off">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>From Name</label>
+                        <input type="text" id="smtpFromName" class="admin-form-control" placeholder="AegisPanel" value="<%= smtpc.fromName || 'AegisPanel' %>" autocomplete="off" maxlength="80">
+                    </div>
+                </div>
+                <label class="checkbox-field" for="smtpSecure" style="margin-bottom:14px;">
+                    <input type="checkbox" id="smtpSecure" <%= smtpc.secure ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Implicit TLS (port 465 style)</span>
+                        <span class="cb-desc">Unchecked = STARTTLS negotiation on the given port (587/25). Checked = TLS from connect (465).</span>
+                    </div>
+                </label>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Renewal Reminder (days before expiry)</label>
+                        <input type="number" id="renewalReminderDays" class="admin-form-control" min="0" max="365" value="<%= settings.renewalReminderDays == null ? 7 : settings.renewalReminderDays %>">
+                        <div class="admin-form-hint">0 disables reminders. Each server is reminded once per lease.</div>
+                    </div>
+                </div>
+                <div class="settings-actions" style="margin-top:4px;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="saveSmtpBtn" onclick="saveSmtp()">
+                        <i class="fas fa-save"></i> Save SMTP Settings
+                    </button>
+                    <button type="button" class="admin-btn" id="testSmtpBtn" onclick="testSmtp()">
+                        <i class="fas fa-paper-plane"></i> Send Test Email
+                    </button>
+                </div>
+                <div id="smtpTestResult" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
+            </div>
+        </div>
+
+        <!-- DDoS protection -->
+        <% const ddosc = (settings && settings.ddosConfig) || {}; %>
+        <div class="admin-card settings-section" style="margin-top:20px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-shield-halved"></i> DDoS Protection <span style="font-size:0.7rem;color:#f59e0b;border:1px solid rgba(245,158,11,0.4);border-radius:6px;padding:1px 8px;margin-left:8px;vertical-align:1px;">EXPERIMENTAL · default OFF</span></h6>
+            </div>
+            <div class="admin-card-body">
+                <div class="admin-form-hint" style="margin-bottom:14px;">
+                    When <strong>enabled here AND the panel is restarted</strong>, per-server DDoS toggles (Admin → Servers → Edit) fire a signed webhook to your protection provider —
+                    e.g. an <a href="https://n8n.io" target="_blank" rel="noopener">n8n</a> workflow that calls <strong>Path.net / TCPShield / OVH game-shield</strong> APIs to enable/disable the protected proxy hostname for that server.
+                    Payloads: <code>action</code> = <code>ddos.protect</code> | <code>ddos.unprotect</code>, <code>server</code> = id, name, node, port, ip/alias. Signature header <code>X-AegisPanel-Signature: sha256=…</code> (HMAC-SHA256 of the JSON body, same scheme as admin webhooks).
+                    <br><br>
+                    <strong>Requires a panel restart after saving.</strong> The arming decision is a boot-time snapshot; toggling this card only stages it for the next boot. Disabled servers keep last-synced state on the provider.
+                </div>
+                <label class="checkbox-field" for="ddosEnabled" style="margin-bottom:14px;">
+                    <input type="checkbox" id="ddosEnabled" <%= ddosc.enabled ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Enable DDoS protection integration</span>
+                        <span class="cb-desc">Default: off. Requires panel restart to take effect.</span>
+                    </div>
+                </label>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Provider</label>
+                        <select id="ddosProvider" class="admin-form-control">
+                            <option value="webhook" <%= ddosc.provider !== 'webhook' ? '' : 'selected' %>>Webhook (generic — wire to your provider via n8n/Zapier)</option>
+                        </select>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Webhook URL</label>
+                        <input type="text" id="ddosWebhookUrl" class="admin-form-control" placeholder="https://n8n.yourdomain.com/webhook/ddos-protect" value="<%= ddosc.webhookUrl || '' %>" autocomplete="off">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Webhook Secret (optional)</label>
+                        <input type="password" id="ddosWebhookSecret" class="admin-form-control" autocomplete="new-password" value="<%= ddosc.webhookSecret || '' %>">
+                        <div class="admin-form-hint">Sent as X-AegisPanel-Signature — verify it in your provider endpoint.</div>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Notes (optional)</label>
+                        <input type="text" id="ddosNotes" class="admin-form-control" placeholder="e.g. Path.net account #123" value="<%= ddosc.notes || '' %>" autocomplete="off" maxlength="500">
+                    </div>
+                </div>
+                <div class="settings-actions" style="margin-top:4px;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="saveDdosBtn" onclick="saveDdos()">
+                        <i class="fas fa-save"></i> Save DDoS Settings
+                    </button>
+                </div>
+                <div id="ddosSaveResult" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
+            </div>
+        </div>
+
     </div>
 
 </div>
@@ -859,6 +987,130 @@ async function testBackupStorage() {
         } else {
             out.style.color = '#f87171';
             out.textContent = '✗ ' + (d.error || 'Connection test failed');
+        }
+    } catch (err) {
+        out.style.color = '#f87171';
+        out.textContent = '✗ Error: ' + err.message;
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Save SMTP settings (+ test email)
+   ============================================ */
+function smtpFormConfig() {
+    return {
+        enabled: document.getElementById('smtpEnabled').checked,
+        host: document.getElementById('smtpHost').value.trim(),
+        port: document.getElementById('smtpPort').value,
+        secure: document.getElementById('smtpSecure').checked,
+        user: document.getElementById('smtpUser').value.trim(),
+        pass: document.getElementById('smtpPass').value,
+        from: document.getElementById('smtpFrom').value.trim(),
+        fromName: document.getElementById('smtpFromName').value.trim() || 'AegisPanel',
+        renewalReminderDays: document.getElementById('renewalReminderDays').value
+    };
+}
+async function saveSmtp() {
+    const btn = document.getElementById('saveSmtpBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+    try {
+        const res = await fetch('/admin/settings/smtp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(smtpFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            toastSafe(d.message || 'SMTP settings saved' + (d.smtpReady ? ' — mail is live' : ''), 'success');
+        } else {
+            toastSafe(d.error || 'Failed to save SMTP settings', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+async function testSmtp() {
+    const btn = document.getElementById('testSmtpBtn');
+    const out = document.getElementById('smtpTestResult');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending…';
+    out.style.display = 'block';
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Sending a test email to your admin address…';
+    try {
+        const res = await fetch('/admin/settings/smtp/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            out.style.color = '#4ade80';
+            out.textContent = '✓ ' + (d.message || 'Test email sent.');
+        } else {
+            out.style.color = '#f87171';
+            out.textContent = '✗ ' + (d.error || 'Test email failed');
+        }
+    } catch (err) {
+        out.style.color = '#f87171';
+        out.textContent = '✗ Error: ' + err.message;
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Save DDoS protection settings
+   ============================================ */
+function ddosFormConfig() {
+    return {
+        enabled: document.getElementById('ddosEnabled').checked,
+        provider: document.getElementById('ddosProvider').value,
+        webhookUrl: document.getElementById('ddosWebhookUrl').value.trim(),
+        webhookSecret: document.getElementById('ddosWebhookSecret').value,
+        notes: document.getElementById('ddosNotes').value.trim()
+    };
+}
+async function saveDdos() {
+    const btn = document.getElementById('saveDdosBtn');
+    const out = document.getElementById('ddosSaveResult');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+    out.style.display = 'block';
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Saving… (takes effect after a panel restart)';
+    try {
+        const res = await fetch('/admin/settings/ddos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(ddosFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            out.style.color = '#fbbf24';
+            out.textContent = '✓ ' + (d.message || 'Saved — restart the panel for this to take effect.');
+            toastSafe(d.message || 'DDoS settings saved — restart required', 'success');
+        } else {
+            out.style.color = '#f87171';
+            out.textContent = '✗ ' + (d.error || 'Failed to save DDoS settings');
+            toastSafe(d.error || 'Failed to save DDoS settings', 'error');
         }
     } catch (err) {
         out.style.color = '#f87171';

@@ -11,6 +11,13 @@ require('dotenv').config();
 const panel_version = process.env.PANEL_VERSION || '1.0.2';
 const PANEL_VERSION = panel_version;
 const NODE_PANEL_VERSION = panel_version;
+// The node agent ships in this same repo (daemon/), so the panel always knows
+// which agent build a healthy fleet runs. Every heartbeat reports the agent's
+// daemon_version; a mismatch means the node was not updated/restarted.
+const EXPECTED_AGENT_VERSION = (() => {
+    try { return require(__dirname + '/../daemon/package.json').version; }
+    catch { return null; }
+})();
 
 // Dependencies
 const express = require('express');
@@ -560,6 +567,16 @@ paper: {
         downloadUrl: '',
         manifestUrl: '',
         supports: ['no-docker: true', 'node: true']
+    },
+    pythonapp: {
+        name: 'Python App',
+        description: 'Python web app — choose the runtime on the node (PORT/SERVER_PORT env is set, default start: python3 app.py)',
+        category: 'Apps & Sites',
+        icon: 'fab fa-python',
+        color: '#3776AB',
+        downloadUrl: '',
+        manifestUrl: '',
+        supports: ['no-docker: true', 'python: true']
     }
 }
 
@@ -1160,11 +1177,42 @@ let globalSettings = {
         accessKeyId: '',
         secretAccessKey: '',
         pathStyle: true
+    },
+    // Outbound mail (node-offline alerts, backup-failure alerts, renewal
+    // reminders). Disabled until an admin configures it under
+    // Admin → Settings → System → SMTP.
+    smtpConfig: {
+        enabled: false,
+        host: '',
+        port: 587,
+        secure: false,
+        user: '',
+        pass: '',
+        from: '',
+        fromName: 'AegisPanel'
+    },
+    // Days before a server's expires_at at which the owner is emailed a
+    // renewal reminder (0 disables reminders).
+    renewalReminderDays: 7,
+    // DDoS protection integration. DISABLED by default; the arming decision
+    // happens once at panel boot, so enabling requires a panel restart.
+    // Provider 'webhook' posts a signed JSON payload to your own endpoint
+    // (e.g. n8n) which applies the protection — wire it to Path.net /
+    // TCPShield / OVH game-shield however you deploy those.
+    ddosConfig: {
+        enabled: false,
+        provider: 'webhook',
+        webhookUrl: '',
+        webhookSecret: '',
+        notes: ''
     }
 };
 // Legacy keys removed from the panel; stripped again after the DB load below
 // so old panel_settings rows cannot resurrect them.
 const RETIRED_SETTING_KEYS = ['maxServersPerUser', 'defaultRam', 'defaultPort'];
+// Boot-time snapshot of the persisted DDoS config — armed only when
+// enabled in panel_settings AND a restart happened since saving.
+let DDOS_ARMED = false;
 // Live stats cache (Pterodactyl-style real-time monitoring)
 const liveStats = {};
 // Initialize database
@@ -1316,6 +1364,7 @@ db.serialize(() => {
         settings TEXT DEFAULT '{}',
         startup_command TEXT DEFAULT 'java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui',
         backup_limit INTEGER DEFAULT 10,
+        python_version TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (owner_id) REFERENCES users (id)
     )`);
@@ -1400,7 +1449,38 @@ db.serialize(() => {
             console.log('✅ Added user_renewed_at column to servers table');
         }
     });
-    
+    // Renewal-reminder bookkeeping + per-server DDoS protection flag.
+    db.run(`ALTER TABLE servers ADD COLUMN expiry_reminder_sent_at TEXT`, function(err) {
+        if (err && !err.message.includes('duplicate column')) console.error('Error adding expiry_reminder_sent_at column:', err);
+    });
+    db.run(`ALTER TABLE servers ADD COLUMN python_version TEXT`, function(err) {
+        if (err && !/duplicate column name/i.test(err.message)) {
+            console.error('Error adding python_version column:', err);
+        } else if (!err) {
+            console.log('✅ Added python_version column to servers table');
+        }
+    });
+    db.run(`ALTER TABLE servers ADD COLUMN ddos_protected INTEGER DEFAULT 0`, function(err) {
+        if (err && !err.message.includes('duplicate column')) console.error('Error adding ddos_protected column:', err);
+    });
+    // Resource history for the Node Monitor graphs — sampled from heartbeats
+    // (throttled to one row per node per minute), pruned to 30 days.
+    db.run(`CREATE TABLE IF NOT EXISTS node_metrics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        node_id INTEGER NOT NULL,
+        cpu_percent REAL,
+        memory_percent REAL,
+        disk_percent REAL,
+        load_avg_1m REAL,
+        memory_used_bytes INTEGER,
+        memory_total_bytes INTEGER,
+        disk_used_bytes INTEGER,
+        disk_total_bytes INTEGER,
+        uptime_sec INTEGER,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )`);
+    db.run(`CREATE INDEX IF NOT EXISTS idx_node_metrics_node_time ON node_metrics (node_id, created_at)`);
+
     // CLEANUP: Remove old start.sh and startup.sh files from server folders
     // These are no longer needed since startup command is now stored in database
     try {
@@ -1575,6 +1655,15 @@ db.serialize(() => {
                     globalSettings[row.key] = row.value;
                 }
             });
+        }
+        // Snapshot the persisted DDoS config at boot — this is the "restart
+        // required" semantic: settings saved in the UI only take effect here.
+        DDOS_ARMED = computeDdosArmed(globalSettings.ddosConfig);
+        if (DDOS_ARMED) {
+            const c = getDdosConfig();
+            console.log(`[ddos] protection ARMED at boot (provider=${c.provider}, webhook configured) — per-server toggles will fire it`);
+        } else {
+            console.log('[ddos] protection disabled (set it in Admin → Settings → System and restart the panel to arm)');
         }
     });
     
@@ -2372,7 +2461,7 @@ async function getTemplateVars(req, server = null, additionalVars = {}) {
     if (server) {
         const _t = String(server.server_type || '').toLowerCase();
         serverRuntime = {
-            kind: server.egg_config ? 'egg' : (_t === 'static' || _t === 'nodeapp') ? 'runtime'
+            kind: server.egg_config ? 'egg' : isAppRuntimeType(_t) ? 'runtime'
                 : (_t === 'velocity' || _t === 'bungeecord' || _t === 'waterfall') ? 'proxy' : 'minecraft',
             isEgg: !!server.egg_config,
             showMcSidebar: !isEggOrRuntimeServer(server)
@@ -2710,11 +2799,19 @@ async function getServerNode(serverId) {
 // not Java servers either — both get the generic treatment. Proxies keep the
 // old behavior (jar plugins still exist there); a wrongly-blocked page is
 // worse than an extra link someone ignores.
+const APP_RUNTIME_TYPES = ['static', 'nodeapp', 'pythonapp'];
+const PYTHON_VERSION_OPTS = ['any', '3.13', '3.12', '3.11', '3.10', '3.9', '3.8'];
+function isAppRuntimeType(t) {
+    return APP_RUNTIME_TYPES.includes(String(t || '').toLowerCase());
+}
+function normalizePythonVersion(v) {
+    const s = String(v == null ? 'any' : v).trim().toLowerCase();
+    return PYTHON_VERSION_OPTS.includes(s) ? s : null;
+}
 function isEggOrRuntimeServer(server) {
     if (!server) return false;
     if (server.egg_config) return true;
-    const t = String(server.server_type || '').toLowerCase();
-    return t === 'static' || t === 'nodeapp';
+    return isAppRuntimeType(server.server_type);
 }
 // Resolve everything the startup page needs for an egg server in one place.
 // Read-only: image/env/commands come from the row's egg_config snapshot, with
@@ -2866,11 +2963,18 @@ async function startServer(serverId) {
   try {
     // Queue the command with startup_command from database and PORT from database
     const startEgg = parseEggSpec(server);
+    const startType = String(server.server_type || '').toLowerCase();
+    // Runtime servers: send the current runtime selection every start so the
+    // node never runs a stale runtime marker (settings can change it without reinstalling).
+    const startRuntime = isAppRuntimeType(startType)
+      ? { kind: startType, ...(startType === 'pythonapp' ? { python: normalizePythonVersion(server.python_version || 'any') || 'any' } : {}) }
+      : null;
     await queueNodeAction(server.node_id, serverId, 'start', { 
       startup_command: server.startup_command,
       ram: server.ram,
       port: server.port,  // CRITICAL: Pass actual database port to remote node
-      ...(startEgg ? { egg: startEgg } : {})
+      ...(startEgg ? { egg: startEgg } : {}),
+      ...(startRuntime ? { runtime: startRuntime } : {})
     });
     console.log(`✅ Start command queued with port ${server.port} for server ${serverId}`);
     emitConsoleLog(serverId, 'Start command queued to remote node. Server should be starting...', 'system');
@@ -5675,6 +5779,144 @@ async function fireWebhooks(event, data = {}) {
     }
 }
 
+// ================================================
+// OUTBOUND MAIL (SMTP)
+// Configured in Admin → Settings → System → SMTP. Disabled by default;
+// every hook (node-offline, backup-failure, renewal reminders) degrades to
+// a no-op log line when SMTP is not configured.
+// ================================================
+function getSmtpConfig() {
+    const c = globalSettings.smtpConfig;
+    if (!c || typeof c !== 'object') return null;
+    const port = parseInt(c.port, 10);
+    return {
+        enabled: c.enabled === true,
+        host: String(c.host || '').trim(),
+        port: Number.isFinite(port) && port > 0 && port <= 65535 ? port : 587,
+        secure: c.secure === true,
+        user: String(c.user || '').trim(),
+        pass: String(c.pass || ''),
+        from: String(c.from || '').trim(),
+        fromName: String(c.fromName || 'AegisPanel').trim().slice(0, 80) || 'AegisPanel'
+    };
+}
+
+function smtpReady() {
+    const c = getSmtpConfig();
+    return !!(c && c.enabled && c.host && c.from);
+}
+
+// Send one message. Never throws — mail failures must not break the caller.
+async function sendMail({ to, subject, text, html }) {
+    if (!smtpReady()) return { ok: false, error: 'SMTP is disabled or incomplete — configure it in Admin → Settings → System → SMTP.' };
+    if (!to) return { ok: false, error: 'No recipients.' };
+    try {
+        const c = getSmtpConfig();
+        const nodemailer = require('nodemailer');
+        const transport = nodemailer.createTransport({
+            host: c.host,
+            port: c.port,
+            secure: c.secure,
+            auth: c.user ? { user: c.user, pass: c.pass } : undefined,
+            connectionTimeout: 10000,
+            greetingTimeout: 8000,
+            socketTimeout: 15000
+        });
+        const info = await transport.sendMail({
+            from: `"${String(c.fromName).replace(/["\\]/g, '')}" <${c.from}>`,
+            to,
+            subject: String(subject || '').slice(0, 200),
+            text: text ? String(text) : undefined,
+            html: html ? String(html) : undefined
+        });
+        return { ok: true, id: info.messageId || null };
+    } catch (err) {
+        console.error('[smtp] send failed:', err.message);
+        return { ok: false, error: String(err.message || err).slice(0, 300) };
+    }
+}
+
+async function adminEmails() {
+    try {
+        const rows = await dbAll("SELECT email FROM users WHERE role = 'admin' AND status = 'active' AND email IS NOT NULL AND email != ''");
+        return rows.map(r => String(r.email)).filter(Boolean);
+    } catch { return []; }
+}
+
+// Fire-and-forget mail to every active admin. Returns the sendMail result.
+async function emailAdmins(subject, text, html) {
+    const to = await adminEmails();
+    if (!to.length) { console.log('[smtp] no admin recipients configured — skipping admin mail'); return { ok: false, error: 'no admin recipients' }; }
+    return sendMail({ to: to.join(','), subject, text, html });
+}
+
+// ================================================
+// DDoS PROTECTION INTEGRATION (opt-in, default OFF)
+// The arming decision is a boot-time snapshot (DDOS_ARMED) — enabling it in
+// Admin → Settings → System requires a panel restart to take effect. The
+// provider is a generic signed webhook: point it at your shield provider
+// (e.g. via n8n → Path.net / TCPShield / OVH game-shield, or your own
+// automation). Per-server toggles fire it with HMAC-SHA256 signatures over
+// the JSON body, same scheme as the admin webhooks.
+// ================================================
+function getDdosConfig() {
+    const c = globalSettings.ddosConfig;
+    if (!c || typeof c !== 'object') return { enabled: false, provider: 'webhook', webhookUrl: '', webhookSecret: '', notes: '' };
+    return {
+        enabled: c.enabled === true,
+        provider: String(c.provider || 'webhook'),
+        webhookUrl: String(c.webhookUrl || '').trim(),
+        webhookSecret: String(c.webhookSecret || ''),
+        notes: String(c.notes || '')
+    };
+}
+
+function computeDdosArmed(cfg) {
+    if (!cfg || typeof cfg !== 'object') return false;
+    return cfg.enabled === true && /^https?:\/\//i.test(String(cfg.webhookUrl || ''));
+}
+
+// Fire the protection provider for one server. Never throws.
+async function fireDdosWebhook(action, server) {
+    if (!DDOS_ARMED) return { sent: false, reason: 'ddos-not-armed' };
+    const cfg = getDdosConfig();
+    const payload = JSON.stringify({
+        action, // ddos.protect | ddos.unprotect
+        ts: new Date().toISOString(),
+        server: {
+            id: server.id,
+            name: server.name,
+            node_id: server.node_id != null ? server.node_id : null,
+            port: server.port != null ? server.port : null,
+            server_ip: server.server_ip || '',
+            ip_alias: server.ip_alias || ''
+        }
+    });
+    const headers = {
+        'User-Agent': 'AegisPanel-DDoS/1.0',
+        'Content-Type': 'application/json',
+        'X-AegisPanel-Event': action
+    };
+    if (cfg.webhookSecret) {
+        headers['X-AegisPanel-Signature'] = 'sha256=' + crypto.createHmac('sha256', String(cfg.webhookSecret)).update(payload).digest('hex');
+    }
+    try {
+        const res = await axios.post(cfg.webhookUrl, payload, { timeout: 8000, maxRedirects: 2, headers, validateStatus: () => true });
+        const ok = res.status >= 200 && res.status < 300;
+        if (!ok) {
+            console.error(`[ddos] provider webhook ${action} responded HTTP ${res.status}`);
+            logAudit(null, 'ddos.webhook_failed', 'server', String(server.id), { action, status: res.status });
+            return { sent: false, reason: `HTTP ${res.status}` };
+        }
+        logAudit(null, ok ? action : 'ddos.webhook_failed', 'server', String(server.id), { action, status: res.status });
+        return { sent: true };
+    } catch (err) {
+        console.error(`[ddos] provider webhook ${action} failed:`, err.message);
+        logAudit(null, 'ddos.webhook_failed', 'server', String(server.id), { action, error: String(err.message || err).slice(0, 300) });
+        return { sent: false, reason: String(err.message || err).slice(0, 200) };
+    }
+}
+
 function logAudit(req, action, entityType = null, entityId = null, details = {}) {
     try {
         const u = (req && req.session && req.session.user) || {};
@@ -5804,30 +6046,15 @@ async function offsiteBackupCopy(nodeId, serverId, fileName) {
     const safeName = path.basename(String(fileName || ''));
     if (!safeName) throw new Error('Backup file name missing from node result');
     const key = `${cfg.prefix}server-${serverId}/${safeName}`;
-    const tmpPath = path.join(os.tmpdir(), `aegispanel-offsite-${process.pid}-${Date.now()}-${safeName}`);
+    const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'aegispanel-offsite-'));
+    const tmpPath = path.join(tmpDir, `backup-${safeName}`);
     try {
         // 1) Pull the archive from the node to a temp file (bounded memory).
         const node = await getNodeRecord(nodeId);
         let pulled = false;
         try {
-            const resp = await axios({
-                method: 'GET',
-                url: `http://${node.ip_address}:${node.daemon_port}/servers/${serverId}/backups/download/${encodeURIComponent(safeName)}`,
-                headers: { 'Authorization': `Bearer ${node.token}`, 'x-daemon-token': node.token },
-                responseType: 'stream',
-                timeout: 600000,
-                validateStatus: () => true
-            });
-            if (resp.status === 200) {
-                await new Promise((resolve, reject) => {
-                    const out = fs.createWriteStream(tmpPath);
-                    resp.data.pipe(out);
-                    out.on('finish', resolve);
-                    out.on('error', reject);
-                    resp.data.on('error', reject);
-                });
-                pulled = true;
-            }
+            await pullBackupToTemp(node, serverId, safeName, tmpDir, tmpPath);
+            pulled = true;
         } catch (err) {
             console.error('[backup-storage] direct node download failed, trying file-download fallback:', err.message);
         }
@@ -5842,7 +6069,173 @@ async function offsiteBackupCopy(nodeId, serverId, fileName) {
         logAudit(null, 'backup.offsite_copy', 'server', String(serverId), { fileName: safeName, storageKey: key });
         return { ok: true, key };
     } finally {
-        fs.promises.unlink(tmpPath).catch(() => {});
+        fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+}
+
+// Quick TCP reachability probe — a node that accepts connections but is slow
+// is fine; a node that drops packets must fail fast instead of hanging the
+// whole transfer to the 15-minute axios timeout.
+function tcpProbe(host, port, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+        const sock = net.connect({ host, port: Number(port) });
+        let done = false;
+        const finish = (err) => { if (done) return; done = true; sock.destroy(); err ? reject(err) : resolve(); };
+        sock.once('connect', () => finish(null));
+        sock.once('error', (e) => finish(new Error(`TCP probe to ${host}:${port} failed: ${e.message}`)));
+        sock.setTimeout(timeoutMs, () => finish(new Error(`TCP probe to ${host}:${port} timed out after ${timeoutMs}ms — is the daemon reachable?`)));
+    });
+}
+
+// Stream a node's backup archive into a local temp file. Throws on any failure.
+async function pullBackupToTemp(node, serverId, safeName, tmpDir, tmpPath) {
+    await tcpProbe(node.ip_address, node.daemon_port, 5000);
+    const dest = tmpPath || path.join(tmpDir, `backup-${Date.now()}-${safeName}`);
+    const resp = await axios({
+        method: 'GET',
+        url: `http://${node.ip_address}:${node.daemon_port}/servers/${serverId}/backups/download/${encodeURIComponent(safeName)}`,
+        headers: { 'Authorization': `Bearer ${node.token}`, 'x-daemon-token': node.token },
+        responseType: 'stream',
+        timeout: 900000,
+        maxContentLength: Infinity,
+        maxBodyLength: Infinity,
+        validateStatus: () => true
+    });
+    if (resp.status !== 200) {
+        try { resp.data && resp.data.resume && resp.data.resume(); } catch {}
+        throw new Error(`Node download failed: HTTP ${resp.status}`);
+    }
+    await new Promise((resolve, reject) => {
+        const out = fs.createWriteStream(dest);
+        resp.data.pipe(out);
+        out.on('finish', resolve);
+        out.on('error', reject);
+        resp.data.on('error', reject);
+    });
+    return dest;
+}
+
+// ================================================
+// SERVER TRANSFER (node → node, via the backup path)
+// v1 is a MANUAL, admin-triggered move — deliberately not automatic
+// failover. The server must be STOPPED; it will be unavailable for the
+// duration of backup → download → upload → restore. The archive stays on
+// the source node as a normal backup; source files are NOT deleted. The
+// server keeps its port when free on the target, otherwise it gets the
+// next available port and the job reports the new port.
+// ================================================
+const transferJobs = new Map(); // serverId -> job record (kept for polling)
+const TRANSFER_READY_TIMEOUT_MS = 15 * 60 * 1000;
+
+function serverTransferJob(serverId) {
+    return transferJobs.get(Number(serverId)) || null;
+}
+
+async function runServerTransfer(serverId, targetNodeId, actor, job) {
+    job = job || { state: 'starting', step: 'validating', error: null, startedAt: Date.now(), finishedAt: null, targetNodeId, fromNodeId: null, backupFile: null, port: null, bytes: 0 };
+    transferJobs.set(serverId, job);
+    const setState = (state, step) => { job.state = state; job.step = step; console.log(`[transfer] server ${serverId} -> node ${targetNodeId}: ${step}`); };
+    let tmpDir = null;
+    try {
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+        if (!server) throw new Error('Server not found');
+        const sourceNodeId = server.node_id;
+        if (!sourceNodeId) throw new Error('Server is not bound to a node');
+        job.fromNodeId = sourceNodeId;
+        if (Number(sourceNodeId) === Number(targetNodeId)) throw new Error('Target node is the current node');
+        if (String(server.status) !== 'stopped') throw new Error(`Server must be stopped before transfer (current status: ${server.status})`);
+        const sourceNode = await getNodeRecord(sourceNodeId);
+        const targetNode = await getNodeRecord(targetNodeId);
+        if (!nodeIsFresh(sourceNode) || sourceNode.status !== 'online') throw new Error(`Source node "${sourceNode.name}" is offline or stale — a backup cannot be pulled`);
+        if (!nodeIsFresh(targetNode) || targetNode.status !== 'online') throw new Error(`Target node "${targetNode.name}" is offline or stale`);
+
+        // Capacity check on the target (mirrors the create-capacity rule)
+        const used = await dbGet('SELECT COALESCE(SUM(ram),0) AS ram, COALESCE(SUM(cpu),0) AS cpu, COALESCE(SUM(disk),0) AS disk FROM servers WHERE node_id = ?', [targetNodeId]);
+        if (used.ram + server.ram > targetNode.ram_mb) throw new Error(`Target node "${targetNode.name}" has insufficient RAM (${Math.round((targetNode.ram_mb - used.ram) / 1024)} GB free, server needs ${Math.round(server.ram / 1024)} GB)`);
+        if (used.cpu + server.cpu > targetNode.cpu_cores) throw new Error(`Target node "${targetNode.name}" has insufficient CPU (${targetNode.cpu_cores - used.cpu} cores free, server needs ${server.cpu})`);
+        if (used.disk + server.disk > targetNode.disk_mb) throw new Error(`Target node "${targetNode.name}" has insufficient disk allowance (${Math.round((targetNode.disk_mb - used.disk) / 1024)} GB free, server needs ${Math.round(server.disk / 1024)} GB)`);
+
+        // Allocation plan: try to keep the same port, else next free port
+        const freePorts = await getNodeAvailablePorts(targetNodeId);
+        let portToUse = null;
+        if (freePorts.includes(Number(server.port))) portToUse = Number(server.port);
+        else if (freePorts.length) portToUse = freePorts[0];
+        if (portToUse == null) throw new Error(`Target node "${targetNode.name}" has no free ports in its ranges`);
+        job.port = portToUse;
+
+        setState('working', 'backing up on source node');
+        const backupCmd = await remoteCommand(sourceNodeId, serverId, 'backup-create', { name: `transfer-to-node-${targetNodeId}`, backup_limit: 10 }, TRANSFER_READY_TIMEOUT_MS);
+        if (!backupCmd || backupCmd.status !== 'completed') {
+            throw new Error('Backup on source node failed: ' + ((backupCmd && backupCmd.error) || 'unknown error'));
+        }
+        const backupFile = path.basename((backupCmd.result && backupCmd.result.fileName) || '');
+        if (!backupFile) throw new Error('Backup on source completed but returned no file name');
+        job.backupFile = backupFile;
+
+        setState('working', 'downloading archive from source node');
+        tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'aegispanel-transfer-'));
+        const tmpPath = await pullBackupToTemp(sourceNode, serverId, backupFile, tmpDir);
+        const stat = await fs.promises.stat(tmpPath);
+        job.bytes = stat.size;
+        if (stat.size === 0) throw new Error('Downloaded archive is empty');
+
+        setState('working', `uploading archive to target node (${Math.round(stat.size / 1024 / 1024)} MB)`);
+        await tcpProbe(targetNode.ip_address, targetNode.daemon_port, 5000);
+        const up = await axios({
+            method: 'POST',
+            url: `http://${targetNode.ip_address}:${targetNode.daemon_port}/servers/${serverId}/backups/upload`,
+            headers: {
+                'Authorization': `Bearer ${targetNode.token}`,
+                'x-daemon-token': targetNode.token,
+                'x-filename': backupFile,
+                'Content-Length': String(stat.size),
+                'Content-Type': 'application/zip'
+            },
+            data: fs.createReadStream(tmpPath),
+            maxContentLength: Infinity,
+            maxBodyLength: Infinity,
+            timeout: TRANSFER_READY_TIMEOUT_MS,
+            validateStatus: () => true
+        });
+        if (up.status < 200 || up.status >= 300) {
+            const body = typeof up.data === 'object' ? JSON.stringify(up.data) : String(up.data || '');
+            throw new Error(`Target node rejected the upload (HTTP ${up.status}): ${body.slice(0, 300)}`);
+        }
+
+        setState('working', 'restoring on target node');
+        const restoreCmd = await remoteCommand(targetNodeId, serverId, 'restore-backup', { filename: backupFile }, TRANSFER_READY_TIMEOUT_MS);
+        if (!restoreCmd || restoreCmd.status !== 'completed') {
+            throw new Error('Restore on target failed: ' + ((restoreCmd && restoreCmd.error) || 'unknown error'));
+        }
+
+        setState('working', 'switching node assignment');
+        // Flip assignment. Order: servers row first (single write), then
+        // allocations. If this throws, the server is restored on the target
+        // but still recorded on the source — the error message says so and
+        // an admin must fix it (re-run the transfer or edit node_id).
+        await dbRun('UPDATE servers SET node_id = ?, port = ?, status = ? WHERE id = ?', [targetNodeId, portToUse, 'stopped', serverId]);
+        await dbRun('DELETE FROM node_port_allocations WHERE server_id = ? AND node_id = ?', [serverId, sourceNodeId]);
+        await dbRun('INSERT INTO node_port_allocations(node_id, port, server_id, protocol, is_primary, notes, ip_address, ip_alias) VALUES(?,?,?,?,?,?,?,?)',
+            [targetNodeId, portToUse, serverId, 'both', 1, 'Primary Allocation (transferred)', targetNode.ip_address, targetNode.ip_alias || '']);
+        const auditReq = actor && (actor.id || actor.username) ? { session: { user: { id: actor.id || null, username: actor.username || null } } } : null;
+        logAudit(auditReq, 'server.transfer', 'server', String(serverId), {
+            from: sourceNodeId, to: targetNodeId, port: portToUse, backupFile, bytes: job.bytes
+        });
+        job.state = 'done';
+        job.step = `transferred to node ${targetNode.name} on port ${portToUse}`;
+        job.finishedAt = Date.now();
+        return job;
+    } catch (err) {
+        job.state = 'failed';
+        job.step = 'failed';
+        job.error = String(err.message || err).slice(0, 500);
+        job.finishedAt = Date.now();
+        console.error('[transfer] failed:', job.error);
+        const auditReq = actor && (actor.id || actor.username) ? { session: { user: { id: actor.id || null, username: actor.username || null } } } : null;
+        logAudit(auditReq, 'server.transfer_failed', 'server', String(serverId), { targetNodeId, error: job.error });
+        return job;
+    } finally {
+        if (tmpDir) fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
 }
 
@@ -6462,6 +6855,11 @@ app.get('/admin/servers/:id/edit', requireAdmin, async (req, res) => {
         }
         
         const users = await dbAll('SELECT id, username, email FROM users ORDER BY username ASC');
+        const transferTargets = await dbAll(
+            `SELECT id, name, ip_address, daemon_port, status, last_heartbeat FROM nodes
+             WHERE enabled = 1 AND id != COALESCE(?, -1) ORDER BY name ASC`,
+            [editServer.node_id || -1]
+        );
 
         // Egg servers get the Egg Runtime card instead of the Java command field
         let eggInfo = null;
@@ -6489,6 +6887,7 @@ app.get('/admin/servers/:id/edit', requireAdmin, async (req, res) => {
             editServer,
             users,
             eggInfo,
+            transferTargets,
             currentPage: 'admin-server-edit',
             title: `Edit Server - ${editServer.name}`
         }));
@@ -6511,7 +6910,7 @@ app.get('/api/versions/:serverType', async (req, res) => {
         const limit = req.query.limit ? parseInt(req.query.limit) : 50;
 
         let versions;
-        if (serverType === 'static' || serverType === 'nodeapp') {
+        if (isAppRuntimeType(serverType)) {
             versions = []; // app runtimes have no version manifest — created with version 'latest'
         } else if (SERVER_SOFTWARE[serverType]) {
             versions = await fetchMinecraftVersions(serverType, limit);
@@ -6588,7 +6987,7 @@ app.get('/api/port-ranges', requireAuth, (req, res) => {
 });
 app.post('/admin/servers/create', requireAdmin, async (req, res) => {
     try {
-        let { name, description, owner_id, node_id, ram, cpu, disk, port, version, server_type, server_ip = '', ip_alias = '', port_alias = '', startup_command = '', backup_limit = 10, allocation_limit = 5, expires_at = '' } = req.body;
+        let { name, description, owner_id, node_id, ram, cpu, disk, port, version, server_type, server_ip = '', ip_alias = '', port_alias = '', startup_command = '', backup_limit = 10, allocation_limit = 5, expires_at = '', python_version = '' } = req.body;
         
         // Trim and validate required fields
         if (!name || (name = name.trim()) === '') {
@@ -6632,8 +7031,12 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
 
         version = version?.trim() || 'latest';
         server_type = String(server_type || 'vanilla').trim().toLowerCase();
-        const APP_RUNTIME_TYPES = ['static', 'nodeapp'];
-        const runtimeSpec = APP_RUNTIME_TYPES.includes(server_type) ? { kind: server_type } : null;
+        const isRuntimeType = isAppRuntimeType(server_type);
+        const pythonVersion = isRuntimeType && server_type === 'pythonapp' ? normalizePythonVersion(python_version) : null;
+        if (server_type === 'pythonapp' && pythonVersion === null) {
+            return res.status(400).json({ error: `Invalid Python version — pick one of: ${PYTHON_VERSION_OPTS.join(', ')}` });
+        }
+        const runtimeSpec = isRuntimeType ? { kind: server_type, ...(pythonVersion ? { python: pythonVersion } : {}) } : null;
         if (runtimeSpec) version = 'latest';
         ip_alias = ip_alias?.trim() || '';
         port_alias = port_alias?.trim() || '';
@@ -6696,8 +7099,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         
         // Insert into database with node_id
         const result = await dbRun(
-            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at, egg_config)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at, egg_config, python_version)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 name,
                 description,
@@ -6713,11 +7116,12 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 version,
                 server_type,
                 JSON.stringify({ autoRestart: true, remote: true }),
-                startup_command || (eggSpec && eggSpec.startup_raw) || (customType && customType.startup_command) || (runtimeSpec ? (runtimeSpec.kind === 'nodeapp' ? 'npm start' : '') : DEFAULT_STARTUP_COMMAND),
+                startup_command || (eggSpec && eggSpec.startup_raw) || (customType && customType.startup_command) || (runtimeSpec ? (runtimeSpec.kind === 'nodeapp' ? 'npm start' : (runtimeSpec.kind === 'pythonapp' ? 'python3 app.py' : '')) : DEFAULT_STARTUP_COMMAND),
                 parseInt(backup_limit) || 10,
                 parseInt(allocation_limit) || 5,
                 expiryIso,
-                eggSpec ? JSON.stringify(eggSpec) : null
+                eggSpec ? JSON.stringify(eggSpec) : null,
+                pythonVersion
             ]
         );
         
@@ -6798,7 +7202,7 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
 app.post('/admin/servers/:id/update', requireAdmin, async (req, res) => {
     try {
         const serverId = req.params.id;
-        let { name, description, ram, cpu, disk, server_ip = '', ip_alias = '', port_alias = '', port, owner_id, startup_command = '', backup_limit = 10, allocation_limit = 5 } = req.body;
+        let { name, description, ram, cpu, disk, server_ip = '', ip_alias = '', port_alias = '', port, owner_id, startup_command = '', backup_limit = 10, allocation_limit = 5, ddos_protected = '' } = req.body;
         
         if (!name || (name = name.trim()) === '') {
             return res.status(400).json({ error: 'Server name is required' });
@@ -6814,7 +7218,7 @@ app.post('/admin/servers/:id/update', requireAdmin, async (req, res) => {
         }
         
         // Get current server info
-        const currentServer = await dbGet('SELECT port, node_id, server_type, egg_config, startup_command FROM servers WHERE id = ?', [serverId]);
+        const currentServer = await dbGet('SELECT port, node_id, server_type, egg_config, startup_command, ddos_protected, owner_id FROM servers WHERE id = ?', [serverId]);
         if (!currentServer) {
             return res.status(404).json({ error: 'Server not found' });
         }
@@ -6858,12 +7262,46 @@ app.post('/admin/servers/:id/update', requireAdmin, async (req, res) => {
         description = (description || '').trim().slice(0, 500); // Max 500 chars
         ip_alias = ip_alias?.trim() || '';
         port_alias = port_alias?.trim() || '';
+
+        // owner_id is optional — the admin edit form always sends it, but a
+        // missing/blank value must keep the existing owner instead of writing
+        // NULL (NOT NULL constraint → 500). A provided value must reference a
+        // real user.
+        if (owner_id === undefined || owner_id === null || String(owner_id).trim() === '') {
+            owner_id = currentServer.owner_id;
+        } else {
+            const parsedOwner = parseInt(owner_id, 10);
+            const ownerExists = Number.isInteger(parsedOwner) && await dbGet('SELECT id FROM users WHERE id = ?', [parsedOwner]);
+            if (!ownerExists) {
+                return res.status(400).json({ error: `Owner user #${owner_id} does not exist` });
+            }
+            owner_id = parsedOwner;
+        }
         
+        // Per-server DDoS protection flag — the panel fires the configured
+        // provider webhook only when this actually changes (and only when
+        // protection was armed at boot — enabling requires a panel restart).
+        const newDdos = (ddos_protected === 'on' || ddos_protected === 'true' || ddos_protected === '1' || ddos_protected === true) ? 1 : 0;
+        const oldDdos = currentServer.ddos_protected ? 1 : 0;
         // Update server including the port if changed and allocation_limit
         await dbRun(
-            'UPDATE servers SET name = ?, description = ?, ram = ?, cpu = ?, disk = ?, server_ip = ?, ip_alias = ?, port_alias = ?, port = ?, owner_id = ?, startup_command = ?, backup_limit = ?, allocation_limit = ? WHERE id = ?',
-            [name, description, ram, cpu, disk, server_ip, ip_alias, port_alias, port, owner_id || currentServer.owner_id, effectiveStartupCommand, parseInt(backup_limit) || 10, parseInt(allocation_limit) || 5, serverId]
+            'UPDATE servers SET name = ?, description = ?, ram = ?, cpu = ?, disk = ?, server_ip = ?, ip_alias = ?, port_alias = ?, port = ?, owner_id = ?, startup_command = ?, backup_limit = ?, allocation_limit = ?, ddos_protected = ? WHERE id = ?',
+            [name, description, ram, cpu, disk, server_ip, ip_alias, port_alias, port, owner_id, effectiveStartupCommand, parseInt(backup_limit) || 10, parseInt(allocation_limit) || 5, newDdos, serverId]
         );
+        if (newDdos !== oldDdos) {
+            fireDdosWebhook(newDdos ? 'ddos.protect' : 'ddos.unprotect', {
+                id: serverId,
+                name,
+                node_id: currentServer.node_id,
+                port,
+                server_ip,
+                ip_alias
+            }).then(result => {
+                if (!result.sent && result.reason !== 'ddos-not-armed') {
+                    console.error(`[ddos] ${serverId}: provider webhook failed (${result.reason})`);
+                }
+            }).catch(err => console.error('[ddos] provider webhook error:', err.message));
+        }
         
         // Update server configuration with new port
         if (port !== currentServer.port) {
@@ -6990,9 +7428,11 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
         
         // Custom types: resolve the download the same way the create flow does
         let reinstallPayload = { serverType: server_type, version: version, cleanOptions: cleanOptions };
-        if (server_type === 'static' || server_type === 'nodeapp') {
+        if (isAppRuntimeType(server_type)) {
             reinstallPayload.runtime = { kind: server_type };
+            if (server_type === 'pythonapp') reinstallPayload.runtime.python = normalizePythonVersion(server.python_version || 'any') || 'any';
             if (server_type === 'nodeapp' && server.startup_command) reinstallPayload.startup_command = server.startup_command;
+            if (server_type === 'pythonapp' && server.startup_command) reinstallPayload.startup_command = server.startup_command;
         }
         const customType = await getCustomType(server_type);
         if (customType && customType.source === 'pelican') {
@@ -7564,10 +8004,60 @@ app.post('/admin/webhooks/:id/test', requireAdmin, async (req, res) => {
 // ADMIN NODE MANAGEMENT VIEW ROUTES
 // ================================================
 
+// Node monitor — live-ish overview of heartbeat freshness, resource usage,
+// agent-version drift and 30 days of resource history (node_metrics).
+const METRIC_RANGE_SECONDS = { '24h': 86400, '7d': 7 * 86400, '30d': 30 * 86400 };
+const SPARK_BUCKETS = 40;
+
+function sparklinePoints(values, width, height) {
+    if (!values || !values.length) return '';
+    const max = Math.max(...values, 1);
+    const step = values.length > 1 ? width / (values.length - 1) : width;
+    return values.map((v, i) => {
+        const y = height - (Math.max(0, Math.min(100, Number(v) || 0)) / max) * (height - 4) - 2;
+        return `${(i * step).toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+}
+
+function bucketMetricRows(rows, seconds, buckets) {
+    const now = Date.now();
+    const start = now - seconds * 1000;
+    const span = now - start;
+    const out = Array.from({ length: buckets }, () => ({ cpu: [], mem: [], disk: [] }));
+    for (const r of rows) {
+        const t = Date.parse(r.created_at ? String(r.created_at).replace(' ', 'T') + 'Z' : '');
+        if (!Number.isFinite(t) || t < start) continue;
+        const idx = Math.min(buckets - 1, Math.floor(((t - start) / span) * buckets));
+        if (r.cpu_percent != null) out[idx].cpu.push(Number(r.cpu_percent));
+        if (r.memory_percent != null) out[idx].mem.push(Number(r.memory_percent));
+        if (r.disk_percent != null) out[idx].disk.push(Number(r.disk_percent));
+    }
+    const series = (sel) => out.map(b => b[sel].length ? Math.round((b[sel].reduce((a, c) => a + c, 0) / b[sel].length) * 10) / 10 : null);
+    const avg = (arr) => { const vals = arr.filter(v => v != null); return vals.length ? Math.round(vals.reduce((a, c) => a + c, 0) * 10 / vals.length) / 10 : null; };
+    const max = (arr) => { const vals = arr.filter(v => v != null); return vals.length ? Math.max(...vals) : null; };
+    const cpu = series('cpu'), mem = series('mem'), disk = series('disk');
+    return {
+        cpu, mem, disk,
+        cpuAvg: avg(cpu), memAvg: avg(mem), diskAvg: avg(disk),
+        cpuMax: max(cpu), memMax: max(mem), diskMax: max(disk),
+        cpuPoints: sparklinePoints(cpu.map(v => v ?? 0), 320, 44),
+        memPoints: sparklinePoints(mem.map(v => v ?? 0), 320, 44),
+        diskPoints: sparklinePoints(disk.map(v => v ?? 0), 320, 44),
+        samples: rows.length
+    };
+}
+
 // Node monitor — live-ish overview of heartbeat freshness, resource usage and command activity
 app.get('/admin/nodes/monitor', requireAdmin, async (req, res) => {
     try {
         const NODE_HEARTBEAT_TIMEOUT = NODE_HEARTBEAT_TIMEOUT_MS;
+        const rangeKey = ['24h', '7d', '30d'].includes(String(req.query.range)) ? String(req.query.range) : '24h';
+        const metricRows = await dbAll(
+            `SELECT node_id, cpu_percent, memory_percent, disk_percent, created_at FROM node_metrics WHERE created_at >= datetime('now', ?) ORDER BY created_at ASC`,
+            [`-${Math.ceil(METRIC_RANGE_SECONDS[rangeKey] / 86400)} days`]
+        );
+        const metricsByNode = {};
+        for (const row of metricRows) (metricsByNode[row.node_id] = metricsByNode[row.node_id] || []).push(row);
         const rows = await dbAll(`SELECT id, name, ip_address, ip_alias, daemon_port, ram_mb, cpu_cores, disk_mb, enabled, status, last_heartbeat, daemon_version, nodejs_version, os_info, resources_json FROM nodes ORDER BY id`);
         const servers = await dbAll(`SELECT node_id, COUNT(*) AS total, SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END) AS running FROM servers WHERE node_id IS NOT NULL GROUP BY node_id`);
         const serverMap = {};
@@ -7579,19 +8069,28 @@ app.get('/admin/nodes/monitor', requireAdmin, async (req, res) => {
             cmdMap[c.node_id][c.status] = c.c;
         }
         const now = Date.now();
+        const fmtBytes = (b) => {
+            if (b == null || !Number.isFinite(Number(b))) return null;
+            const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+            let v = Number(b), i = 0;
+            while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+            return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
+        };
         const nodes = rows.map(n => {
             let resources = null;
             try { resources = n.resources_json ? JSON.parse(n.resources_json) : null; } catch { resources = null; }
             const hb = n.last_heartbeat ? Date.parse(n.last_heartbeat) : null;
             const ageMs = hb ? now - hb : null;
             const online = n.enabled === 1 && hb !== null && ageMs <= NODE_HEARTBEAT_TIMEOUT;
-            const fmtBytes = (b) => {
-                if (b == null) return null;
-                const u = ['B', 'KB', 'MB', 'GB', 'TB'];
-                let v = Number(b), i = 0;
-                while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-                return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
-            };
+            // Shape-tolerant resource reading: new agents report a nested
+            // resources object with byte counters and percents; pre-1.1.0
+            // agents reported {cpu: cores, memory:{totalMb…}} which is not
+            // graphable — treat it as "no data" and lean on the version badge.
+            const rCpu = resources && typeof resources.cpu === 'object' && resources.cpu ? resources : null;
+            const rMem = resources && typeof resources.memory === 'object' && resources.memory ? resources : null;
+            const rDisk = resources && resources.disk && typeof resources.disk === 'object' ? resources.disk : null;
+            const agentVersion = n.daemon_version || null;
+            const agentDrift = !EXPECTED_AGENT_VERSION || !agentVersion ? null : agentVersion !== EXPECTED_AGENT_VERSION;
             return {
                 id: n.id,
                 name: n.name,
@@ -7600,43 +8099,212 @@ app.get('/admin/nodes/monitor', requireAdmin, async (req, res) => {
                 online,
                 enabled: n.enabled === 1,
                 status: online ? 'online' : 'offline',
+                agentVersion,
+                agentDrift,
+                expectedAgentVersion: EXPECTED_AGENT_VERSION,
                 lastHeartbeat: n.last_heartbeat || null,
                 heartbeatAgeSec: ageMs == null ? null : Math.max(0, Math.floor(ageMs / 1000)),
                 heartbeatTimeoutSec: Math.floor(NODE_HEARTBEAT_TIMEOUT / 1000),
-                daemonVersion: n.daemon_version || null,
+                daemonVersion: agentVersion,
                 nodejsVersion: n.nodejs_version || null,
                 osInfo: n.os_info || null,
                 limits: { ramMb: n.ram_mb, cpuCores: n.cpu_cores, diskMb: n.disk_mb },
-                memory: resources ? {
-                    total: fmtBytes(resources.memoryTotal),
-                    used: fmtBytes(resources.memoryUsed),
-                    usedPercent: resources.memoryUsagePercent ?? null
+                memory: rMem ? {
+                    total: fmtBytes(resources.memory.totalBytes),
+                    used: fmtBytes(resources.memory.usedBytes),
+                    usedPercent: resources.memory.percent != null ? resources.memory.percent : null
                 } : null,
-                cpu: resources ? {
-                    percent: resources.cpuUsagePercent ?? null,
-                    loadAvg: resources.cpuLoadAvg || null,
-                    cores: resources.cpuCount || null
+                cpu: rCpu ? {
+                    percent: resources.cpu.percent != null ? resources.cpu.percent : null,
+                    loadAvg: resources.cpu.loadAvg || null,
+                    cores: resources.cpu.cores || null
                 } : null,
-                disk: resources ? {
-                    total: fmtBytes(resources.diskTotal),
-                    used: fmtBytes(resources.diskUsed),
-                    usedPercent: resources.diskUsagePercent ?? null
+                disk: rDisk ? {
+                    total: fmtBytes(rDisk.totalBytes),
+                    used: fmtBytes(rDisk.usedBytes),
+                    usedPercent: rDisk.percent != null ? rDisk.percent : null
                 } : null,
                 hostname: resources && resources.hostname ? resources.hostname : null,
                 platform: resources && resources.platform ? resources.platform : null,
                 uptimeSec: resources && resources.uptime != null ? resources.uptime : null,
                 servers: serverMap[n.id] || { total: 0, running: 0 },
-                commands: cmdMap[n.id] || {}
+                commands: cmdMap[n.id] || {},
+                history: metricsByNode[n.id] ? bucketMetricRows(metricsByNode[n.id], METRIC_RANGE_SECONDS[rangeKey], SPARK_BUCKETS) : null,
+                range: rangeKey
             };
         });
-        res.render('admin/nodes/monitor', await getTemplateVars(req, null, {
+    res.render('admin/nodes/monitor', await getTemplateVars(req, null, {
             nodes,
+            range: rangeKey,
+            expectedAgentVersion: EXPECTED_AGENT_VERSION,
             currentPage: 'admin-nodes-monitor',
             title: 'Node Monitor'
         }));
     } catch (err) {
         console.error('Node monitor error:', err);
         res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load node monitor', status: 500, title: 'Error' }));
+    }
+});
+
+// Push a self-update to one node's agent. The agent git-fetches the target
+// branch, npm-installs, syntax-checks, then restarts via pm2 (falling back to
+// exit for systemd/docker supervisors). config.json is untracked, so the live
+// node token survives the reset. Rollback is automatic on syntax-check failure.
+app.post('/admin/nodes/:id/update-agent', requireAdmin, async (req, res) => {
+    try {
+        const nodeId = nodeInt(req.params.id, 1, 2147483647, 'nodeId');
+        const node = await dbGet('SELECT id, name FROM nodes WHERE id = ? AND enabled = 1', [nodeId]);
+        if (!node) return res.status(404).json({ success: false, error: 'Node not found or disabled' });
+        const branch = String(req.body?.branch || 'main').trim();
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9._\/-]{0,120}$/.test(branch)) {
+            return res.status(400).json({ success: false, error: 'Invalid branch name' });
+        }
+        const commandId = await queueNodeAction(nodeId, null, 'update-agent', { branch });
+        logAudit(req, 'node.update_agent_pushed', 'node', String(nodeId), { commandId, branch, node: node.name });
+        res.json({ success: true, commandId, message: `Update pushed to ${node.name} (branch ${branch}). The agent will restart and rejoin the fleet — refresh the Node Monitor in ~30s to see the new version.` });
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+});
+
+// Start a server transfer to another node (stopped servers only — v1 manual
+// move, not failover). Runs in the background; poll transfer-status.
+app.post('/admin/servers/:id/transfer', requireAdmin, async (req, res) => {
+    try {
+        const serverId = nodeInt(req.params.id, 1, 2147483647, 'serverId');
+        const targetNodeId = nodeInt(req.body?.targetNodeId, 1, 2147483647, 'targetNodeId');
+        // 409 guard + job insertion in ONE synchronous block — no await in
+        // between, so two parallel requests cannot both pass the check.
+        const existing = serverTransferJob(serverId);
+        if (existing && (existing.state === 'starting' || existing.state === 'working')) {
+            return res.status(409).json({ success: false, error: 'A transfer is already in progress for this server' });
+        }
+        const placeholder = { state: 'working', step: 'validating', error: null, startedAt: Date.now(), finishedAt: null, targetNodeId, fromNodeId: null, backupFile: null, port: null, bytes: 0 };
+        transferJobs.set(serverId, placeholder);
+        const actor = { id: req.session?.user?.id || null, username: req.session?.user?.username || 'admin' };
+        // Async part: validate, then do the actual work. runServerTransfer
+        // reuses the placeholder job and records failures onto it, so polling
+        // always observes one consistent job record.
+        (async () => {
+            const server = await dbGet('SELECT id, node_id, status FROM servers WHERE id = ?', [serverId]);
+            if (!server) { placeholder.state = 'failed'; placeholder.step = 'failed'; placeholder.error = 'Server not found'; placeholder.finishedAt = Date.now(); return; }
+            if (Number(server.node_id) === targetNodeId) { placeholder.state = 'failed'; placeholder.step = 'failed'; placeholder.error = 'That is the node this server already lives on'; placeholder.finishedAt = Date.now(); return; }
+            const target = await dbGet('SELECT id, enabled FROM nodes WHERE id = ?', [targetNodeId]);
+            if (!target || !target.enabled) { placeholder.state = 'failed'; placeholder.step = 'failed'; placeholder.error = 'Target node not found or disabled'; placeholder.finishedAt = Date.now(); return; }
+            placeholder.fromNodeId = server.node_id || null;
+            await runServerTransfer(serverId, targetNodeId, actor, placeholder);
+        })().then(() => {
+            console.log(`[transfer] server ${serverId} job finished: ${placeholder.state} ${placeholder.error || ''}`);
+        }).catch(err => console.error('[transfer] unhandled:', err));
+        res.status(202).json({ success: true, message: 'Transfer started — the server will be moved in the background (backup → download → upload → restore).' });
+        return;
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+});
+
+// Poll transfer progress/result for one server.
+app.get('/admin/servers/:id/transfer-status', requireAdmin, async (req, res) => {
+    try {
+        const serverId = nodeInt(req.params.id, 1, 2147483647, 'serverId');
+        const job = serverTransferJob(serverId);
+        if (!job) return res.json({ success: true, job: null });
+        res.json({ success: true, job: { state: job.state, step: job.step, error: job.error, startedAt: job.startedAt, finishedAt: job.finishedAt, targetNodeId: job.targetNodeId, backupFile: job.backupFile, port: job.port, bytes: job.bytes } });
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+});
+
+// System health — one screen: panel, DB, nodes (incl. agent-version drift),
+// servers, command queue, backups, mail and DDoS status.
+app.get('/admin/system-health', requireAdmin, async (req, res) => {
+    try {
+        const heartbeatTimeout = NODE_HEARTBEAT_TIMEOUT_MS;
+        const now = Date.now();
+        const nodes = await dbAll('SELECT id, name, status, last_heartbeat, daemon_version, nodejs_version, os_info, resources_json FROM nodes ORDER BY name');
+        const nodeHealth = nodes.map(n => {
+            const hb = n.last_heartbeat ? Date.parse(n.last_heartbeat) : null;
+            const online = n.enabled !== 0 && hb != null && (now - hb) <= heartbeatTimeout;
+            let res = null;
+            try { res = n.resources_json ? JSON.parse(n.resources_json) : null; } catch { res = null; }
+            const cpuPct = res && typeof res.cpu === 'object' && res.cpu ? res.cpu.percent ?? null : null;
+            const memPct = res && typeof res.memory === 'object' && res.memory ? res.memory.percent ?? null : null;
+            const diskPct = res && res.disk && typeof res.disk === 'object' ? res.disk.percent ?? null : null;
+            const drift = !EXPECTED_AGENT_VERSION
+                ? 'unknown'
+                : (!n.daemon_version ? 'unknown' : (String(n.daemon_version) === String(EXPECTED_AGENT_VERSION) ? 'current' : 'outdated'));
+            return {
+                id: n.id, name: n.name, online,
+                lastHeartbeat: n.last_heartbeat || null,
+                daemonVersion: n.daemon_version || null,
+                nodejsVersion: n.nodejs_version || null,
+                drift, cpuPct, memPct, diskPct
+            };
+        });
+        let dbSizeBytes = null;
+        try { dbSizeBytes = fs.statSync(DB_PATH).size; } catch { dbSizeBytes = null; }
+        const count = async (sql) => { try { const r = await dbGet(sql); return (r && r.c) || 0; } catch { return 0; } };
+        const serverTotal = await count('SELECT COUNT(*) AS c FROM servers');
+        const serverRunning = await count("SELECT COUNT(*) AS c FROM servers WHERE status = 'running'");
+        const commandsQueued = await count("SELECT COUNT(*) AS c FROM node_commands WHERE status = 'queued'");
+        const commandsRunning = await count("SELECT COUNT(*) AS c FROM node_commands WHERE status = 'running'");
+        const backupTotal = await count('SELECT COUNT(*) AS c FROM backups');
+        const backups24h = await count("SELECT COUNT(*) AS c FROM backups WHERE created_at >= datetime('now','-1 day')");
+        const offsiteFailures24h = await count("SELECT COUNT(*) AS c FROM admin_audit_log WHERE action = 'backup.offsite_copy_failed' AND created_at >= datetime('now','-1 day')");
+        const failedCommands24h = await count("SELECT COUNT(*) AS c FROM node_commands WHERE status = 'failed' AND created_at >= datetime('now','-1 day')");
+        const suspendedServers = await count("SELECT COUNT(*) AS c FROM servers WHERE expiry_suspended = 1");
+        const expiring7d = await count("SELECT COUNT(*) AS c FROM servers WHERE expires_at IS NOT NULL AND expires_at != '' AND date(expires_at) <= date('now','+7 days') AND date(expires_at) >= date('now','-1 day') AND (expiry_suspended IS NULL OR expiry_suspended = 0)");
+        let lastBackupAt = null;
+        try { lastBackupAt = (await dbGet('SELECT MAX(created_at) AS ts FROM backups'))?.ts || null; } catch { lastBackupAt = null; }
+        const smtp = getSmtpConfig();
+        const ddos = getDdosConfig();
+        const driftCount = nodeHealth.filter(n => n.drift === 'outdated').length;
+        const nodesOnlineCount = nodeHealth.filter(n => n.online).length;
+        // Overall verdict for the top banner. Degraded: any node offline, any
+        // agent outdated, recent command/offsite failures or a big queue.
+        // Major: every node offline (or no nodes at all with servers expecting them).
+        let overall = 'operational';
+        const degradedReasons = [];
+        if (nodeHealth.length === 0) { degradedReasons.push('no nodes registered'); }
+        else if (nodesOnlineCount === 0) { overall = 'major'; degradedReasons.push('no nodes online'); }
+        else if (nodesOnlineCount < nodeHealth.length) { degradedReasons.push(`${nodeHealth.length - nodesOnlineCount}/${nodeHealth.length} nodes offline`); }
+        if (driftCount > 0) degradedReasons.push(`${driftCount} outdated agent${driftCount === 1 ? '' : 's'}`);
+        if (failedCommands24h > 0) degradedReasons.push(`${failedCommands24h} failed command${failedCommands24h === 1 ? '' : 's'} in 24h`);
+        if (offsiteFailures24h > 0) degradedReasons.push(`${offsiteFailures24h} offsite backup failure${offsiteFailures24h === 1 ? '' : 's'} in 24h`);
+        if (commandsQueued > 10) degradedReasons.push('command queue building up');
+        if (overall !== 'major' && degradedReasons.length > 0) overall = 'degraded';
+        const health = {
+            panelVersion: PANEL_VERSION,
+            expectedAgentVersion: EXPECTED_AGENT_VERSION,
+            uptimeSec: Math.floor(process.uptime()),
+            dbSizeBytes,
+            overall,
+            degradedReasons,
+            failedCommands24h,
+            suspendedServers,
+            expiring7d,
+            generatedAt: new Date().toISOString(),
+            nodes: nodeHealth,
+            nodesOnline: nodeHealth.filter(n => n.online).length,
+            nodesTotal: nodeHealth.length,
+            driftCount,
+            serverTotal, serverRunning,
+            commandsQueued, commandsRunning,
+            backupTotal, backups24h, lastBackupAt, offsiteFailures24h,
+            smtpEnabled: !!(smtp && smtp.enabled),
+            smtpHost: smtp ? smtp.host : '',
+            smtpFrom: smtp ? smtp.from : '',
+            ddosEnabledPersisted: ddos.enabled,
+            ddosArmed: DDOS_ARMED
+        };
+        res.render('admin/system-health', await getTemplateVars(req, null, {
+            health,
+            currentPage: 'admin-system-health',
+            title: 'System Health'
+        }));
+    } catch (err) {
+        console.error('System health error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load system health', status: 500, title: 'Error' }));
     }
 });
 
@@ -7850,6 +8518,87 @@ app.post('/admin/settings/renewal', requireAdmin, async (req, res) => {
     }
 });
 
+// Save SMTP settings (outbound mail: node-offline, backup-failure, renewals)
+app.post('/admin/settings/smtp', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const cfg = {
+            enabled: b.enabled === true || b.enabled === 'true' || b.enabled === 'on',
+            host: String(b.host || '').trim().slice(0, 200),
+            port: Math.min(65535, Math.max(1, parseInt(b.port, 10) || 587)),
+            secure: b.secure === true || b.secure === 'true' || b.secure === 'on',
+            user: String(b.user || '').trim().slice(0, 200),
+            pass: b.pass == null ? '' : String(b.pass).slice(0, 400),
+            from: String(b.from || '').trim().slice(0, 200),
+            fromName: String(b.fromName || 'AegisPanel').trim().slice(0, 80) || 'AegisPanel'
+        };
+        if (cfg.enabled) {
+            if (!cfg.host) return res.status(400).json({ success: false, error: 'SMTP host is required when mail is enabled.' });
+            if (!cfg.from) return res.status(400).json({ success: false, error: 'From address is required when mail is enabled.' });
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cfg.from)) return res.status(400).json({ success: false, error: 'From address does not look like an email address.' });
+        }
+        const reminderDays = parseInt(b.renewalReminderDays, 10);
+        globalSettings.smtpConfig = cfg;
+        globalSettings.renewalReminderDays = Number.isFinite(reminderDays) ? Math.min(365, Math.max(0, reminderDays)) : 7;
+        await dbRun('INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)', ['smtpConfig', JSON.stringify(cfg)]);
+        await dbRun('INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)', ['renewalReminderDays', JSON.stringify(globalSettings.renewalReminderDays)]);
+        logAudit(req, 'settings.smtp_update', 'settings', 'smtpConfig', { enabled: cfg.enabled, host: cfg.host, port: cfg.port, secure: cfg.secure, user: cfg.user ? '***' : '', from: cfg.from });
+        res.json({ success: true, message: 'SMTP settings saved', smtpReady: smtpReady() });
+    } catch (err) {
+        console.error('Update SMTP settings error:', err);
+        res.status(500).json({ success: false, error: 'Failed to save SMTP settings: ' + err.message });
+    }
+});
+
+// Send a test email — defaults to the logged-in admin's own address
+app.post('/admin/settings/smtp/test', requireAdmin, async (req, res) => {
+    try {
+        let to = String((req.body && req.body.to) || '').trim();
+        if (!to) {
+            try {
+                const me = await dbGet('SELECT email FROM users WHERE id = ?', [req.session.user.id]);
+                to = (me && me.email) || '';
+            } catch { /* handled below */ }
+        }
+        if (!to) return res.json({ success: false, error: 'Enter a recipient, or give your admin account an email address.' });
+        const result = await sendMail({
+            to,
+            subject: '[AegisPanel] SMTP test',
+            text: `This is a test email from your AegisPanel panel (${new Date().toISOString()}).\n\nIf you received it, node-offline alerts, backup-failure alerts and renewal reminders will reach your admins.`
+        });
+        res.json(result.ok
+            ? { success: true, message: `Test email sent to ${to}.` }
+            : { success: false, error: result.error || 'Send failed' });
+    } catch (err) {
+        res.json({ success: false, error: err.message });
+    }
+});
+
+// Save DDoS protection settings — DISABLED by default; the arming decision
+// happens at panel boot, so enabling requires a restart (as documented).
+app.post('/admin/settings/ddos', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const cfg = {
+            enabled: b.enabled === true || b.enabled === 'true' || b.enabled === 'on',
+            provider: ['webhook'].includes(String(b.provider)) ? String(b.provider) : 'webhook',
+            webhookUrl: String(b.webhookUrl || '').trim().slice(0, 500),
+            webhookSecret: b.webhookSecret == null ? '' : String(b.webhookSecret).slice(0, 400),
+            notes: String(b.notes || '').trim().slice(0, 500)
+        };
+        if (cfg.enabled && !/^https?:\/\//i.test(cfg.webhookUrl)) {
+            return res.status(400).json({ success: false, error: 'DDoS protection needs an http(s) webhook URL when enabled (your shield provider endpoint, e.g. via n8n).' });
+        }
+        globalSettings.ddosConfig = cfg;
+        await dbRun('INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)', ['ddosConfig', JSON.stringify(cfg)]);
+        logAudit(req, 'settings.ddos_update', 'settings', 'ddosConfig', { enabled: cfg.enabled, provider: cfg.provider, webhookUrl: cfg.webhookUrl });
+        res.json({ success: true, message: cfg.enabled ? 'DDoS settings saved — restart the panel to arm protection.' : 'DDoS settings saved — disabled. Restart the panel to fully disarm.', armed: DDOS_ARMED });
+    } catch (err) {
+        console.error('Update DDoS settings error:', err);
+        res.status(500).json({ success: false, error: 'Failed to save DDoS settings: ' + err.message });
+    }
+});
+
 app.post('/admin/settings/general', requireAdmin, async (req, res) => {
     try {
         const { panelName, panelDescription, footerText, registrationEnabled } = req.body;
@@ -8007,7 +8756,7 @@ app.post('/servers/:id/renew', requireAuth, async (req, res) => {
         const newExpiry = new Date(base + addDays * 86400000).toISOString();
 
         if (isAdmin) {
-            await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, serverId]);
+            await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, serverId]);
             await createNotification(server.owner_id, 'Server Renewed',
                 `Your server "${server.name}" was renewed until ${new Date(newExpiry).toLocaleString()}.`,
                 'success', { icon: 'clock', type: 'server', server_id: serverId, action_url: `/servers/${serverId}/dashboard`, action_text: 'Open Server' });
@@ -8024,7 +8773,7 @@ app.post('/servers/:id/renew', requireAuth, async (req, res) => {
 
         // Atomic one-time guard: the UPDATE only lands if the renewal was unused,
         // so concurrent requests can't both consume it.
-        const renewed = await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END, user_renewed_at = CURRENT_TIMESTAMP WHERE id = ? AND user_renewed_at IS NULL", [newExpiry, serverId]);
+        const renewed = await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END, user_renewed_at = CURRENT_TIMESTAMP WHERE id = ? AND user_renewed_at IS NULL", [newExpiry, serverId]);
         if (!renewed || renewed.changes === 0) {
             return res.status(403).json({ error: 'You have already used your one-time server renewal. Please contact an administrator for further renewal.' });
         }
@@ -8051,7 +8800,7 @@ app.post('/admin/servers/:id/renew', requireAdmin, async (req, res) => {
         const body = req.body || {};
 
         if (body.lifetime === true || body.lifetime === 'true') {
-            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [serverId]);
+            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [serverId]);
             await createNotification(server.owner_id, 'Server Renewed',
                 `Your server "${server.name}" is now a lifetime server and will never expire.`,
                 'success', { icon: 'infinity', type: 'server', server_id: serverId, action_url: `/servers/${serverId}/dashboard`, action_text: 'Open Server' });
@@ -8067,7 +8816,7 @@ app.post('/admin/servers/:id/renew', requireAdmin, async (req, res) => {
         }
         const base = Math.max(Date.now(), Date.parse(server.expires_at || '') || 0);
         const newExpiry = new Date(base + days * 86400000).toISOString();
-        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, serverId]);
+        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, serverId]);
         await createNotification(server.owner_id, 'Server Renewed',
             `Your server "${server.name}" was renewed by an administrator until ${new Date(newExpiry).toLocaleString()}.`,
             'success', { icon: 'clock', type: 'server', server_id: serverId, action_url: `/servers/${serverId}/dashboard`, action_text: 'Open Server' });
@@ -9838,9 +10587,11 @@ app.get('/servers/:id/settings', requireAuth, requirePermission('settings'), asy
         
         const serverSettings = JSON.parse(server.settings || '{}');
         const eggView = await buildEggView(server);
-        // Eggs have no Minecraft version manifest — skip the (failing) fetch entirely
-        const versions = eggView ? [] : await fetchMinecraftVersions(server.server_type);
-        const serverSoftware = eggView ? {} : getAvailableServerSoftware();
+        // App runtimes have no Minecraft version manifest — skip the fetch entirely
+        const runtimeKind = !eggView && isAppRuntimeType(server.server_type) ? String(server.server_type).toLowerCase() : null;
+        const versions = (eggView || runtimeKind) ? [] : await fetchMinecraftVersions(server.server_type);
+        const serverSoftware = (eggView || runtimeKind) ? {} : getAvailableServerSoftware();
+        const pythonVersion = normalizePythonVersion(server.python_version || 'any') || 'any';
         
         // Disk usage: fetch from remote node stats
         let diskUsage = 0;
@@ -9876,6 +10627,9 @@ app.get('/servers/:id/settings', requireAuth, requirePermission('settings'), asy
             versions,
             serverSoftware,
             eggView,
+            runtimeKind,
+            pythonVersion,
+            pythonVersionOpts: PYTHON_VERSION_OPTS,
             diskUsage: formatFileSize(diskUsage),
             diskUsagePercent,
             serverId,
@@ -9902,7 +10656,15 @@ app.get('/servers/:id/settings/versions/:serverType', requireAuth, requirePermis
         
         if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
         
-        const versions = await fetchMinecraftVersions(serverType);
+        let versions = [];
+        if (!isAppRuntimeType(serverType)) {
+            if (SERVER_SOFTWARE[serverType]) {
+                versions = await fetchMinecraftVersions(serverType);
+            } else {
+                const custom = await getCustomType(serverType);
+                versions = custom ? await fetchCustomTypeVersions(custom) : [];
+            }
+        }
         res.json({ success: true, versions });
     } catch (err) {
         console.error('Fetch versions error:', err);
@@ -9949,7 +10711,7 @@ app.post('/servers/:id/settings/update', requireAuth, requirePermission('setting
         const serverId = req.params.id;
         if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
         
-        const { name, description, version, serverType } = req.body;
+        const { name, description, version, serverType, python_version } = req.body;
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         
         if (!server) {
@@ -9990,6 +10752,21 @@ app.post('/servers/:id/settings/update', requireAuth, requirePermission('setting
             }
             
             message += '. Server software and version updated - restart server to apply changes.';
+        }
+        
+        // Python runtime selection for pythonapp servers — validated against the
+        // same allowlist the create flow uses; needs a reinstall/restart to move
+        // an existing install onto the new interpreter.
+        if (python_version !== undefined) {
+            const py = normalizePythonVersion(python_version);
+            if (py === null) {
+                return res.status(400).json({ error: `Invalid Python version — pick one of: ${PYTHON_VERSION_OPTS.join(', ')}` });
+            }
+            updateQuery += ', python_version = ?';
+            updateFields.push(py);
+            if (String(server.server_type).toLowerCase() === 'pythonapp') {
+                message += ' Python runtime set to ' + (py === 'any' ? 'the system python3' : 'Python ' + py) + ' — takes effect on the next (re)start.';
+            }
         }
         
         updateQuery += ' WHERE id = ?';
@@ -10438,8 +11215,8 @@ app.post('/servers/:id/settings/reinstall', requireAuth, requirePermission('sett
             await queueNodeAction(server.node_id, serverId, 'reinstall', {
                 version: req.body.version || server.version,
                 serverType: _rtType,
-                ...((_rtType === 'static' || _rtType === 'nodeapp') ? { runtime: { kind: _rtType } } : {}),
-                ...((_rtType === 'nodeapp' && server.startup_command) ? { startup_command: server.startup_command } : {}),
+                ...(isAppRuntimeType(_rtType) ? { runtime: { kind: _rtType, ...(_rtType === 'pythonapp' ? { python: normalizePythonVersion(server.python_version || 'any') || 'any' } : {}) } } : {}),
+                ...(((_rtType === 'nodeapp' || _rtType === 'pythonapp') && server.startup_command) ? { startup_command: server.startup_command } : {}),
                 ...(_egg ? { egg: _egg } : {})
             });
             return res.json({ 
@@ -15003,7 +15780,7 @@ const commandOpMap = new Map();
 async function queueNodeAction(nodeId, serverId, action, payload = {}) {
   const node = await getNodeRecord(nodeId);
   if (!nodeIsFresh(node) || node.status !== 'online') throw new Error(`Node "${node.name}" is offline or heartbeat is stale`);
-  const allowed = new Set(['create','start','stop','restart','reinstall','delete','stats','logs','player-list','player-action','plugin-list','file-list','file-read','file-write','file-delete','file-upload','file-pull','file-create','file-rename','file-zip','file-unzip','file-bulk-zip','file-extract','file-download','console-command','plugin-install','plugin-delete','plugin-upload','world-list','world-delete','world-upload','world-install','world-rename','world-switch','backup-delete','backup-create','restore-backup','server-backup-delete','properties-read','properties-save','properties-reset']);
+  const allowed = new Set(['create','start','stop','restart','reinstall','delete','stats','logs','player-list','player-action','plugin-list','file-list','file-read','file-write','file-delete','file-upload','file-pull','file-create','file-rename','file-zip','file-unzip','file-bulk-zip','file-extract','file-download','console-command','plugin-install','plugin-delete','plugin-upload','world-list','world-delete','world-upload','world-install','world-rename','world-switch','backup-delete','backup-create','restore-backup','server-backup-delete','properties-read','properties-save','properties-reset','update-agent']);
   if (!allowed.has(action)) throw new Error(`Unsupported node action: ${action}`);
   const result = await dbRun('INSERT INTO node_commands(node_id,server_id,action,payload) VALUES(?,?,?,?)',[nodeId,serverId||null,action,JSON.stringify(payload)]);
   io.to(`node:${nodeId}`).emit('node-command-queued',{id:result.lastID,serverId,action});
@@ -15220,17 +15997,50 @@ app.post('/api/nodes/:id/reset-token', requireAdmin, async(req,res)=>{
 async function getNodeAvailablePorts(nodeId){const n=await dbGet('SELECT port_ranges FROM nodes WHERE id=?',[nodeId]);if(!n)return [];const used=new Set((await dbAll('SELECT port FROM node_port_allocations WHERE node_id=? AND server_id IS NOT NULL',[nodeId])).map(x=>x.port));const out=[];for(const r of JSON.parse(n.port_ranges||'[]'))for(let p=r.start;p<=r.end&&out.length<5000;p++)if(!used.has(p))out.push(p);return out;}
 app.get('/api/nodes/:id/ports',requireAdmin,async(req,res)=>{try{const id=nodeInt(req.params.id,1,2147483647,'id');const node=await dbGet('SELECT id FROM nodes WHERE id=?',[id]);if(!node)return res.status(404).json({error:'Node not found'});res.json({available:await getNodeAvailablePorts(id),allocated:await dbAll('SELECT port,server_id,protocol FROM node_port_allocations WHERE node_id=? ORDER BY port',[id])});}catch(e){nodeError(res,e,500);}});
 // Agent-only endpoints: agents make outbound HTTPS requests to the panel; no inbound agent port is required.
+// Throttle node_metrics to at most one row per node per minute; heartbeats
+// arrive every ~20s and long-term graphs only need minute granularity.
+const lastMetricBucketByNode = new Map();
+
 app.post('/api/nodes/:nodeId/heartbeat',requireNodeAgent,async(req,res)=>{
   try{
     const b=req.body||{};
     const now = new Date().toISOString();
-    // Log heartbeat silently (commented out for cleaner console)
-    // console.log(`[heartbeat] Received from node ${req.node.id}`, { timestamp: now, daemon_version: b.daemonVersion });
+    // New agents nest the full resource snapshot under `resources`; older
+    // agents sent {cpu: cores, memory:{totalMb}, disk:{totalMb}} flat. Store
+    // it under that one key so consumers have a single shape to read.
+    const resources = (b.resources && typeof b.resources === 'object')
+      ? b.resources
+      : { cpu: b.cpu ?? null, memory: b.memory ?? null, disk: b.disk ?? null, uptime: b.uptime ?? null };
     await dbRun(`UPDATE nodes SET status='online', last_heartbeat=?, daemon_version=?, nodejs_version=?, os_info=?, resources_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-      [now, String(b.daemonVersion||'unknown').slice(0,80), String(b.nodeVersion||'unknown').slice(0,80), String(b.os||'unknown').slice(0,300), JSON.stringify({cpu:b.cpu||null,memory:b.memory||null,disk:b.disk||null,uptime:b.uptime||null}), req.node.id]
+      [now, String(b.daemonVersion||'unknown').slice(0,80), String(b.nodeVersion||'unknown').slice(0,80), String(b.os||'unknown').slice(0,300), JSON.stringify(resources), req.node.id]
     );
+    try {
+      const bucket = Math.floor(Date.now() / 60000);
+      if (lastMetricBucketByNode.get(req.node.id) !== bucket) {
+        lastMetricBucketByNode.set(req.node.id, bucket);
+        const num = (v) => (v == null ? null : Number(v));
+        const r = resources || {};
+        await dbRun(
+          `INSERT INTO node_metrics (node_id, cpu_percent, memory_percent, disk_percent, load_avg_1m, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_sec)
+           VALUES (?,?,?,?,?,?,?,?,?,?)`,
+          [req.node.id,
+           num(r.cpu && typeof r.cpu === 'object' ? r.cpu.percent : null),
+           num(r.memory && typeof r.memory === 'object' ? r.memory.percent : null),
+           num(r.disk && typeof r.disk === 'object' ? r.disk.percent : null),
+           num(r.cpu && r.cpu.loadAvg ? r.cpu.loadAvg.last1m : null),
+           num(r.memory && typeof r.memory === 'object' ? r.memory.usedBytes : null),
+           num(r.memory && typeof r.memory === 'object' ? r.memory.totalBytes : null),
+           num(r.disk && typeof r.disk === 'object' ? r.disk.usedBytes : null),
+           num(r.disk && typeof r.disk === 'object' ? r.disk.totalBytes : null),
+           num(r.uptime != null ? r.uptime : b.uptime)]
+        );
+        await dbRun(`DELETE FROM node_metrics WHERE created_at < datetime('now', '-30 days')`);
+      }
+    } catch (metricErr) {
+      console.error('[metrics] failed to record node metric:', metricErr.message);
+    }
     io.to(`node:${req.node.id}`).emit('node-status',{nodeId:req.node.id,status:'online',resources:b});
-    res.json({ok:true,panelVersion:NODE_PANEL_VERSION,serverTime:new Date().toISOString()});
+    res.json({ok:true,panelVersion:NODE_PANEL_VERSION,expectedAgentVersion:EXPECTED_AGENT_VERSION,serverTime:new Date().toISOString()});
   }catch(e){nodeError(res,e,500);}
 });
 app.get('/api/nodes/:nodeId/commands/next',requireNodeAgent,async(req,res)=>{try{const cmd=await dbGet("SELECT * FROM node_commands WHERE node_id=? AND status='queued' ORDER BY id LIMIT 1",[req.node.id]);if(!cmd)return res.json({command:null});await dbRun("UPDATE node_commands SET status='running',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='queued'",[cmd.id]);res.json({command:{id:cmd.id,serverId:cmd.server_id,action:cmd.action,payload:JSON.parse(cmd.payload||'{}')}});}catch(e){nodeError(res,e,500);}});
@@ -15244,7 +16054,7 @@ app.post('/api/nodes/:nodeId/commands/:commandId/result',requireNodeAgent,async(
   } catch (e) { console.error('[nodes] expiry check failed:', e.message); }
   await dbRun('UPDATE servers SET status=? WHERE id=? AND node_id=?',[status,cmd.server_id,req.node.id]);
   if (!ok) emitConsoleLog(cmd.server_id, `Remote ${cmd.action} failed: ${req.body && req.body.error ? String(req.body.error).slice(0, 500) : 'Remote action failed'}`, 'error');
-}if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}if(cmd.server_id&&ok&&cmd.action==='backup-create'){const _fn=(req.body&&req.body.result&&req.body.result.fileName)||null;if(_fn){offsiteBackupCopy(req.node.id,cmd.server_id,_fn).then(r=>{if(r&&r.ok)console.log('[backup-storage] offsite copy complete:',r.key);}).catch(err=>{console.error('[backup-storage] offsite copy failed:',err.message);logAudit(null,'backup.offsite_copy_failed','server',String(cmd.server_id),{fileName:_fn,error:String(err.message).slice(0,300)});});}}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
+}if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}if(cmd.server_id&&ok&&cmd.action==='backup-create'){const _fn=(req.body&&req.body.result&&req.body.result.fileName)||null;if(_fn){offsiteBackupCopy(req.node.id,cmd.server_id,_fn).then(r=>{if(r&&r.ok)console.log('[backup-storage] offsite copy complete:',r.key);}).catch(err=>{console.error('[backup-storage] offsite copy failed:',err.message);logAudit(null,'backup.offsite_copy_failed','server',String(cmd.server_id),{fileName:_fn,error:String(err.message).slice(0,300)});emailAdmins(`[AegisPanel] Offsite backup copy failed — server ${cmd.server_id}`,`The offsite copy of backup "${_fn}" for server ${cmd.server_id} failed:\n\n${String(err.message).slice(0,300)}\n\nThe backup itself is still on the node; only the S3/B2 copy failed. Check Admin → Settings → System → Offsite Backup Storage, or the endpoint/credentials.`).catch(e=>console.error('[smtp] backup-failure mail failed:',e.message));});}}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:nodeId/commands/:commandId/progress',requireNodeAgent,async(req,res)=>{try{const id=nodeInt(req.params.commandId,1,2147483647,'commandId'),cmd=await dbGet('SELECT id,server_id,action FROM node_commands WHERE id=? AND node_id=?',[id,req.node.id]);if(!cmd)return res.status(404).json({error:'Command not found'});const b=req.body||{};const info=commandOpMap.get(id)||{opId:null};let percent=Number(b.percent)||0,current=Number(b.current)||0,total=Number(b.total)||0;let message=String(b.message||'').slice(0,300);if(info.bulk){percent=Math.round(((info.index+percent/100)/info.total)*100);current=info.index+1;total=info.total;message=`[${info.index+1}/${info.total}] ${info.path} — ${message}`;}if(info.opId&&percent<(info.lastPercent||0))return res.json({ok:true,dropped:'out-of-order'});if(info.opId)info.lastPercent=percent;if(cmd.server_id){io.to(`server:${cmd.server_id}`).emit('file-op-progress',{opId:info.opId||null,commandId:id,action:cmd.action,percent,current,total,message});}res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.get('/api/nodes/:nodeId/commands/:commandId',requireAdmin,async(req,res)=>{try{const c=await dbGet('SELECT id,node_id,server_id,action,status,result_json,error,created_at,updated_at FROM node_commands WHERE id=? AND node_id=?',[nodeInt(req.params.commandId,1,2147483647,'commandId'),nodeInt(req.params.nodeId,1,2147483647,'nodeId')]);if(!c)return res.status(404).json({error:'Command not found'});res.json({...c,result:JSON.parse(c.result_json||'null')});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:id/servers',requireAdmin,async(req,res)=>{try{const nodeId=nodeInt(req.params.id,1,2147483647,'nodeId'),b=req.body||{},node=await dbGet('SELECT * FROM nodes WHERE id=? AND enabled=1',[nodeId]);if(!node)return res.status(404).json({error:'Node not found or disabled'});const ram=nodeInt(b.ram,128,node.ram_mb,'ram'),cpu=Number(b.cpu||1),disk=nodeInt(b.disk||1024,256,node.disk_mb,'disk');if(!Number.isFinite(cpu)||cpu<=0||cpu>node.cpu_cores)throw new Error('CPU request exceeds node capacity');const used=await dbGet('SELECT COALESCE(SUM(ram),0) ram,COALESCE(SUM(cpu),0) cpu,COALESCE(SUM(disk),0) disk FROM servers WHERE node_id=?',[nodeId]);if(used.ram+ram>node.ram_mb||used.cpu+cpu>node.cpu_cores||used.disk+disk>node.disk_mb) return res.status(409).json({error:'Insufficient node resources'});const ports=await getNodeAvailablePorts(nodeId);const requested=b.port===undefined?ports[0]:nodeInt(b.port,1024,65535,'port');if(!ports.includes(requested))return res.status(409).json({error:'Port is outside node ranges or already allocated'});const name=nodeText(b.name||`Server-${Date.now()}`,100),ownerId=nodeInt(b.ownerId||req.session.user.id,1,2147483647,'ownerId');const owner=await dbGet('SELECT id FROM users WHERE id=?',[ownerId]);if(!owner)throw new Error('Owner user not found');const ins=await dbRun(`INSERT INTO servers(name,owner_id,ram,cpu,disk,port,server_ip,ip_alias,status,version,server_type,node_id,settings) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[name,ownerId,ram,cpu,disk,requested,node.ip_address,node.ip_alias||null,'stopped',String(b.version||'latest').slice(0,40),String(b.serverType||'paper').slice(0,30),nodeId,JSON.stringify({remote:true})]);const chosenProto = ['tcp', 'udp', 'both'].includes(String(b.protocol).toLowerCase()) ? String(b.protocol).toLowerCase() : 'both';
@@ -15337,12 +16147,19 @@ setInterval(async()=>{try{
   // string while datetime('now') yields sqlite's space-separated format — a raw
   // SQL string comparison between the two never matches and nodes would stay
   // 'online' in the table forever.
-  const online = await dbAll("SELECT id, last_heartbeat FROM nodes WHERE status='online' AND name != 'Local Node'");
+  const online = await dbAll("SELECT id, name, last_heartbeat FROM nodes WHERE status='online' AND name != 'Local Node'");
   const cutoff = Date.now() - NODE_HEARTBEAT_TIMEOUT_MS;
   for (const n of online) {
     const t = n.last_heartbeat ? Date.parse(n.last_heartbeat) : NaN;
     if (!Number.isFinite(t) || t < cutoff) {
       await dbRun("UPDATE nodes SET status='offline' WHERE id=?", [n.id]);
+      // One-shot alert on the online→offline transition (this sweep only
+      // touches rows still marked 'online', so this fires exactly once).
+      const subject = `[AegisPanel] Node "${n.name}" is offline`;
+      const text = `Node "${n.name}" (id ${n.id}) has not sent a heartbeat within the ${Math.floor(NODE_HEARTBEAT_TIMEOUT_MS / 1000)}s timeout and was marked offline.\n\nLast heartbeat: ${n.last_heartbeat || 'never'}\n\nCheck the node: ssh in, restart the agent, and verify Docker is healthy. The panel will flip it back to ONLINE automatically once heartbeats resume.`;
+      emailAdmins(subject, text).catch(err => console.error('[smtp] node-offline mail failed:', err.message));
+      fireWebhooks('node.offline', { node_id: n.id, name: n.name, last_heartbeat: n.last_heartbeat || null }).catch(err => console.error('[webhooks] node.offline failed:', err.message));
+      logAudit(null, 'node.offline', 'node', n.id, { name: n.name, last_heartbeat: n.last_heartbeat || null });
     }
   }
 }catch(e){console.error('[nodes] stale check',e.message);}},30000).unref?.();
@@ -15605,7 +16422,7 @@ app.post('/api/v1/servers/:id/renew', requireAdmin, async (req, res) => {
         const body = req.body || {};
 
         if (body.lifetime === true || body.lifetime === 'true') {
-            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [id]);
+            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [id]);
             await createNotification(server.owner_id, 'Server Renewed',
                 `Your server "${server.name}" is now a lifetime server and will never expire.`,
                 'success', { icon: 'infinity', type: 'server', server_id: id, action_url: `/servers/${id}/dashboard`, action_text: 'Open Server' });
@@ -15621,7 +16438,7 @@ app.post('/api/v1/servers/:id/renew', requireAdmin, async (req, res) => {
         }
         const base = Math.max(Date.now(), Date.parse(server.expires_at) || 0);
         const newExpiry = new Date(base + days * 86400000).toISOString();
-        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, id]);
+        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, id]);
         await createNotification(server.owner_id, 'Server Renewed',
             `Your server "${server.name}" was renewed until ${new Date(newExpiry).toLocaleString()}.`,
             'success', { icon: 'clock', type: 'server', server_id: id, action_url: `/servers/${id}/dashboard`, action_text: 'Open Server' });
@@ -15654,7 +16471,7 @@ app.put('/api/v1/servers/:id/expiry', requireAdmin, async (req, res) => {
 
         // Clear → lifetime
         if (raw === null || String(raw).trim() === '') {
-            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [id]);
+            await dbRun("UPDATE servers SET expires_at = NULL, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [id]);
             await createNotification(server.owner_id, 'Server Renewed',
                 `Your server "${server.name}" is now a lifetime server and will never expire.`,
                 'success', { icon: 'infinity', type: 'server', server_id: id, action_url: `/servers/${id}/dashboard`, action_text: 'Open Server' });
@@ -15678,7 +16495,7 @@ app.put('/api/v1/servers/:id/expiry', requireAdmin, async (req, res) => {
         }
 
         // Future date: set expiry; a suspended server is revived (future lease = renewal).
-        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, id]);
+        await dbRun("UPDATE servers SET expires_at = ?, expiry_suspended = 0, expiry_reminder_sent_at = NULL, status = CASE WHEN status = 'suspended' THEN 'stopped' ELSE status END WHERE id = ?", [newExpiry, id]);
         if (Number(server.expiry_suspended) === 1) {
             await createNotification(server.owner_id, 'Server Renewed',
                 `Your server "${server.name}" was renewed until ${new Date(newExpiry).toLocaleString()}.`,
@@ -16099,6 +16916,45 @@ async function suspendExpiredServer(server) {
     }
     return true;
 }
+
+// ================================================
+// RENEWAL REMINDERS
+// Once per server per lease: email the owner renewalReminderDays before
+// expires_at (0 disables reminders). The expiry_reminder_sent_at column is
+// the durable record — renewal clears it so the next lease reminds again.
+// ================================================
+let lastReminderSweep = 0;
+setInterval(async () => {
+    try {
+        const days = Number(globalSettings.renewalReminderDays ?? 7);
+        if (!Number.isFinite(days) || days <= 0) return;
+        if (Date.now() - lastReminderSweep < 5 * 60 * 1000) return; // checked every 5 minutes at most
+        lastReminderSweep = Date.now();
+        const cutoff = new Date(Date.now() + days * 86400000).toISOString();
+        const rows = await dbAll(
+            `SELECT s.id, s.name, s.expires_at, s.owner_id, u.email AS owner_email, u.username AS owner_username
+             FROM servers s LEFT JOIN users u ON u.id = s.owner_id
+             WHERE s.expires_at IS NOT NULL AND s.expiry_suspended = 0
+               AND s.expiry_reminder_sent_at IS NULL
+               AND s.expires_at <= ?`, [cutoff]);
+        for (const s of rows) {
+            const expiryText = s.expires_at ? new Date(s.expires_at).toUTCString() : 'unknown';
+            if (s.owner_email) {
+                await sendMail({
+                    to: s.owner_email,
+                    subject: `[AegisPanel] Server "${s.name}" expires soon`,
+                    text: `Hello ${s.owner_username || ''},\n\nYour server "${s.name}" (id ${s.id}) is scheduled to expire at:\n\n    ${expiryText}\n\nRenew it from the server page before then, or contact an administrator if you need more time.\n\n— AegisPanel`
+                }).catch(err => console.error('[smtp] renewal reminder failed:', err.message));
+            } else {
+                console.log(`[renewal] reminder for server ${s.id} — owner has no email on file, skipping mail`);
+            }
+            await dbRun('UPDATE servers SET expiry_reminder_sent_at = CURRENT_TIMESTAMP WHERE id = ?', [s.id]);
+        }
+        if (rows.length) console.log(`[renewal] sent ${rows.length} expiry reminder(s)`);
+    } catch (err) {
+        console.error('[renewal] reminder sweep error:', err.message);
+    }
+}, 60000);
 
 // ================================================
 // SERVER EXPIRY WATCHDOG

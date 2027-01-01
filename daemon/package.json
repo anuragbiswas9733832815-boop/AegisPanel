@@ -1,6 +1,6 @@
 {
   "name": "minecraft-panel-node-agent",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Minecraft Panel - Remote Node Agent. Polls the panel for commands, executes them, and reports back.",
   "main": "agent.js",
   "author": "",

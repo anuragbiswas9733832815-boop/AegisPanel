@@ -369,6 +369,7 @@
                                     <optgroup label="Apps &amp; Sites (no Docker)">
                                         <option value="static">Static Website (HTML/CSS/JS)</option>
                                         <option value="nodeapp">Node.js App (npm start)</option>
+                                        <option value="pythonapp">Python App (python3 app.py)</option>
                                     </optgroup>
                                     <% if (typeof customTypes !== 'undefined' && customTypes.length) { %>
                                     <optgroup label="Custom">
@@ -399,14 +400,34 @@
                                 Runs your Node.js app directly on the node — no Docker. The app gets <code>PORT</code> (also <code>SERVER_PORT</code>) and <code>HOST=0.0.0.0</code> env vars.<br>
                                 After creating: <strong>Files tab</strong> → upload <code>package.json</code> + your source into the server root, then <strong>Reinstall</strong> (runs <code>npm install --omit=dev</code>), then <strong>Start</strong> (default command <code>npm start</code>; override it under Advanced below). Databases &amp; bots: import a Docker egg from the Eggs page instead.
                             </div>
+                            <div id="appOptionsPythonapp" style="display:none;">
+                                <div style="font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
+                                    Runs your Python app directly on the node — no Docker. The app gets <code>PORT</code> (also <code>SERVER_PORT</code>), <code>HOST=0.0.0.0</code> and <code>PYTHONUNBUFFERED=1</code>.<br>
+                                    After creating: <strong>Files tab</strong> → upload your app (and <code>requirements.txt</code> if you have dependencies) into the server root, then <strong>Reinstall</strong> (runs <code>pip install -r requirements.txt</code>), then <strong>Start</strong> (default command <code>python3 app.py</code>; override it under Advanced below).
+                                </div>
+                                <div class="admin-form-group" style="margin:12px 0 0;">
+                                    <label>Python Runtime</label>
+                                    <select name="python_version" id="pythonVersionSelect" class="admin-form-control">
+                                        <option value="any" selected>System default (python3)</option>
+                                        <option value="3.13">Python 3.13</option>
+                                        <option value="3.12">Python 3.12</option>
+                                        <option value="3.11">Python 3.11</option>
+                                        <option value="3.10">Python 3.10</option>
+                                        <option value="3.9">Python 3.9</option>
+                                        <option value="3.8">Python 3.8</option>
+                                    </select>
+                                    <div class="admin-form-hint">Like Pterodactyl eggs, the panel maps this to the interpreter on the node (<code>python3.12</code>, <code>python3.11</code>, …). If the exact version is missing on the node, the agent falls back to the closest available python3 and says so in the console.</div>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Imported egg runtime options (populated by JS when an egg-sourced type is selected) -->
                         <div id="eggOptions" style="display:none;margin-top:14px;border:1px dashed var(--border);border-radius:10px;padding:14px;">
                             <div style="font-size:0.78rem;font-weight:700;color:#f5c518;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;"><i class="fas fa-egg"></i> Egg options — <span id="eggOptionsName"></span></div>
                             <div class="admin-form-group" style="margin-bottom:12px;">
-                                <label>Docker image</label>
+                                <label>Docker image (runtime version)</label>
                                 <select name="egg_image" id="eggImageSelect" class="admin-form-control"></select>
+                                <div class="admin-form-hint">Runtimes are per-image — pick the newest declared major (e.g. <strong>Node.js ≥ 22 LTS</strong>; feather-nodes / helmet 9 require ≥ 22.16). If the console later shows <code>EBADENGINE</code> or an empty <code>node_modules</code>, switch the image on the Startup page and reinstall.</div>
                             </div>
                             <div id="eggVariables"></div>
                             <input type="hidden" name="egg_env" id="eggEnvField" value="{}">
@@ -524,11 +545,11 @@
                     <div class="admin-card-body">
 
                         <div class="admin-form-group" style="margin-bottom:0;">
-                            <label>Java Startup Command <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                            <label>Startup Command <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
                             <textarea name="startup_command" class="admin-form-control" rows="2"
                                       style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;"
                                       placeholder="java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui"></textarea>
-                            <div class="admin-form-hint">Java placeholders: <code style="color:var(--text-primary);">{xms}</code>, <code style="color:var(--text-primary);">{ram}</code>, <code style="color:var(--text-primary);">{jar}</code> — leave empty for default. Node.js apps: this is the start command (default <code>npm start</code>); the app receives <code>PORT</code>/<code>SERVER_PORT</code> env.</div>
+                            <div class="admin-form-hint">Java placeholders: <code style="color:var(--text-primary);">{xms}</code>, <code style="color:var(--text-primary);">{ram}</code>, <code style="color:var(--text-primary);">{jar}</code> — leave empty for default. Node.js apps: this is the start command (default <code>npm start</code>). Python apps: the start command (default <code>python3 app.py</code>); a generic <code>python3</code>/<code>python</code> first word is replaced by the interpreter matching the Python Runtime selected above. Both receive <code>PORT</code>/<code>SERVER_PORT</code> env.</div>
                         </div>
 
                     </div>
@@ -538,7 +559,7 @@
                 <div class="form-info-banner">
                     <i class="fas fa-info-circle"></i>
                     <div>
-                        <strong>Note:</strong> The EULA will be auto-accepted, the port will be auto-assigned if left blank, and the server jar will be downloaded on creation.
+                        <strong>Note:</strong> Minecraft servers get the EULA auto-accepted and the jar downloaded on creation. App runtimes (Static / Node.js / Python) are never downloaded — upload your app after creating. The port is auto-assigned if left blank.
                     </div>
                 </div>
 
@@ -632,7 +653,7 @@ function escapeHtml(s) {
    ============================================ */
 let versionsAbort = null;
 
-const APP_RUNTIME_TYPES = ['static', 'nodeapp'];
+const APP_RUNTIME_TYPES = ['static', 'nodeapp', 'pythonapp'];
 
 function updateAppOptions() {
     const type = document.getElementById('serverType').value;
@@ -640,6 +661,7 @@ function updateAppOptions() {
     const box = document.getElementById('appOptions');
     document.getElementById('appOptionsStatic').style.display = type === 'static' ? 'block' : 'none';
     document.getElementById('appOptionsNodeapp').style.display = type === 'nodeapp' ? 'block' : 'none';
+    document.getElementById('appOptionsPythonapp').style.display = type === 'pythonapp' ? 'block' : 'none';
     box.style.display = isRuntime ? 'block' : 'none';
 }
 
