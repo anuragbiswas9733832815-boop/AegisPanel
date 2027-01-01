@@ -588,6 +588,12 @@ paper: {
 // The panel resolves the direct download URL at server-create time and hands
 // it to the node; the node never fetches the manifest itself.
 const CUSTOM_TYPE_UA = 'AegisPanel/1.0 (+https://github.com/anuragbiswas9733832815-boop/AegisPanel)';
+// CurseForge API key — read from the environment only; the old committed
+// fallback key was removed. When unset, CurseForge-backed providers are
+// skipped gracefully (Modrinth/Hangar remain).
+const CURSEFORGE_API_KEY = String(process.env.CURSEFORGE_API_KEY || '').trim();
+function getCurseForgeKey() { return CURSEFORGE_API_KEY || null; }
+
 const CUSTOM_TYPE_TEMPLATES = ['mc_properties', 'velocity', 'bungee', 'nukkit', 'none'];
 const CUSTOM_TYPE_SORTS = ['none', 'desc', 'asc'];
 
@@ -1205,6 +1211,11 @@ let globalSettings = {
         webhookUrl: '',
         webhookSecret: '',
         notes: ''
+    },
+    // Panel-wide maintenance mode: non-admins get a 503 maintenance page.
+    maintenanceMode: {
+        enabled: false,
+        message: ''
     }
 };
 // Legacy keys removed from the panel; stripped again after the DB load below
@@ -1565,6 +1576,17 @@ db.serialize(() => {
         value TEXT NOT NULL,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
+    // Password reset tokens (single-use, 30 min expiry)
+    db.run(`CREATE TABLE IF NOT EXISTS password_resets (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER DEFAULT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+    db.run(`CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id)`);
+    db.run(`ALTER TABLE users ADD COLUMN discord_id TEXT`, (err) => { if (err && !/duplicate column/i.test(err.message)) console.error('Error adding discord_id column:', err.message); });
+    db.run(`ALTER TABLE servers ADD COLUMN maintenance INTEGER DEFAULT 0`, (err) => { if (err && !/duplicate column/i.test(err.message)) console.error('Error adding servers.maintenance:', err.message); });
     // Custom server types ("data-driven eggs"): admin-defined install specs for
     // software beyond the built-in catalog. The panel resolves the download URL at
     // server-create time and hands the daemon a fully-resolved spec, so new
@@ -1870,7 +1892,27 @@ app.use(async (req, res, next) => {
         const serverId = parseInt(match[2], 10);
         if (!serverId) return next();
 
-        const server = await dbGet('SELECT id, expires_at, expiry_suspended FROM servers WHERE id = ?', [serverId]);
+        const server = await dbGet('SELECT id, expires_at, expiry_suspended, maintenance FROM servers WHERE id = ?', [serverId]);
+
+        // Per-server maintenance mode — panel writes are blocked for non-admins;
+        // the owner can still view the pages and toggle it back off.
+        const MAINT_TOGGLE = /^\/servers\/\d+\/maintenance\/toggle\/?$/;
+        if (server && Number(server.maintenance) === 1 && req.method !== 'GET' && req.method !== 'HEAD' && !MAINT_TOGGLE.test(req.path)) {
+            const message = 'This server is in maintenance mode. Actions are disabled until an admin (or the owner) ends it.';
+            const wantsJson = req.xhr
+                || req.path.startsWith('/api/')
+                || (req.headers.accept || '').includes('application/json')
+                || req.method !== 'GET';
+            if (wantsJson) {
+                return res.status(409).json({ error: message, maintenance: true });
+            }
+            return res.status(409).render('error', await getTemplateVars(req, null, {
+                message,
+                status: 409,
+                title: 'Server Maintenance'
+            }));
+        }
+
         if (!isServerExpired(server)) return next();
 
         const message = 'This server has expired. An administrator must renew it before you can use it again.';
@@ -1888,6 +1930,56 @@ app.use(async (req, res, next) => {
         }));
     } catch (err) {
         console.error('[expiry-guard] error:', err.message);
+        next();
+    }
+});
+
+// ================================================
+// PANEL MAINTENANCE MODE
+// Global flag in panel_settings ('maintenanceMode': {enabled, message}).
+// When enabled, everyone except admins is locked out of the panel — pages
+// get a 503 maintenance page, APIs/fetches get a JSON 503. Admins keep full
+// access (they toggle it off again). /auth/login and /status stay open so
+// the admin can get in and the public status page keeps showing.
+// ================================================
+const maintenanceTtl = { at: 0, value: null };
+async function getMaintenanceMode() {
+    const now = Date.now();
+    if (maintenanceTtl.value && now - maintenanceTtl.at < 30000) return maintenanceTtl.value;
+    try {
+        const row = await dbGet("SELECT value FROM panel_settings WHERE key = 'maintenanceMode'");
+        let value = null;
+        try { value = row ? JSON.parse(row.value) : null; } catch { value = null; }
+        const m = { enabled: !!(value && value.enabled), message: (value && value.message ? String(value.message) : '').slice(0, 300) };
+        maintenanceTtl.at = now;
+        maintenanceTtl.value = m;
+        return m;
+    } catch (err) {
+        console.error('[maintenance] read failed:', err.message);
+        return { enabled: false, message: '' };
+    }
+}
+function invalidateMaintenanceCache() { maintenanceTtl.at = 0; maintenanceTtl.value = null; }
+
+app.use(async (req, res, next) => {
+    try {
+        const m = await getMaintenanceMode();
+        res.locals.maintenanceMode = m;
+        if (!m.enabled) return next();
+        const user = req.session && req.session.user;
+        if (user && user.role === 'admin') return next(); // admins keep full access (banner shows via res.locals)
+
+        // allow the admin to log in while the rest is down; keep the status page up
+        const p = req.path || '/';
+        if (p === '/auth/login' || p === '/auth/login/' || p === '/status' || p === '/status/') return next();
+
+        const message = m.message || 'Scheduled maintenance is in progress. Please check back shortly.';
+        const wantsJson = req.xhr || p.startsWith('/api/') || (req.headers.accept || '').includes('application/json') || req.method !== 'GET';
+        res.status(503);
+        if (wantsJson) return res.json({ error: message, maintenance: true });
+        return res.render('maintenance', await getTemplateVars(req, null, { message, title: 'Maintenance' }));
+    } catch (err) {
+        console.error('[maintenance] gate error:', err.message);
         next();
     }
 });
@@ -3748,6 +3840,7 @@ async function searchHangar(query, page = 1, limit = 12) {
 }
 
 async function searchBukkit(query, page = 1, limit = 12) {
+    if (!getCurseForgeKey()) return { plugins: [], totalHits: 0 };
     try {
         // CurseForge API for Bukkit plugins
         const res = await axios.get(`https://api.curseforge.com/v1/mods/search`, {
@@ -3762,7 +3855,7 @@ async function searchBukkit(query, page = 1, limit = 12) {
             },
             headers: {
                 'User-Agent': 'MinecraftPanel/1.0',
-                'x-api-key': '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm' // Public demo key
+                'x-api-key': getCurseForgeKey() || ''
             }
         });
         
@@ -3988,13 +4081,14 @@ async function getHangarVersions(projectId) {
 }
 
 async function getBukkitDownloadUrl(projectId, fileId = null) {
+    if (!getCurseForgeKey()) { console.warn('[curseforge] CURSEFORGE_API_KEY not set — cannot resolve Bukkit download'); return null; }
     try {
         if (fileId) {
             // Get specific file
             const res = await axios.get(`https://api.curseforge.com/v1/mods/${projectId}/files/${fileId}`, {
                 headers: {
                     'User-Agent': 'MinecraftPanel/1.0',
-                    'x-api-key': '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm'
+                    'x-api-key': getCurseForgeKey() || ''
                 }
             });
             
@@ -4014,7 +4108,7 @@ async function getBukkitDownloadUrl(projectId, fileId = null) {
                 },
                 headers: {
                     'User-Agent': 'MinecraftPanel/1.0',
-                    'x-api-key': '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm'
+                    'x-api-key': getCurseForgeKey() || ''
                 }
             });
             
@@ -4046,7 +4140,7 @@ async function getBukkitVersions(projectId) {
             },
             headers: {
                 'User-Agent': 'MinecraftPanel/1.0',
-                'x-api-key': '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm'
+                'x-api-key': getCurseForgeKey() || ''
             }
         });
         
@@ -4692,9 +4786,10 @@ app.get('/auth/login', async (req, res) => {
     const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || req.connection?.remoteAddress || 'unknown';
     const ipCheck = checkLoginRateLimit(null, clientIp);
     const lockoutSeconds = (!ipCheck.allowed && ipCheck.remainingSeconds > 0) ? ipCheck.remainingSeconds : null;
-    const error = lockoutSeconds ? `Too many failed login attempts. Please wait ${lockoutSeconds} seconds before trying again.` : null;
+    let error = lockoutSeconds ? `Too many failed login attempts. Please wait ${lockoutSeconds} seconds before trying again.` : null;
+    if (!error && typeof req.query.error === 'string' && req.query.error) error = req.query.error.slice(0, 200);
 
-    res.render('auth/login', await getTemplateVars(req, null, { error, lockoutSeconds, title: 'Login' }));
+    res.render('auth/login', await getTemplateVars(req, null, { error, lockoutSeconds, title: 'Login', discordEnabled: discordEnabled() }));
 });
 
 app.post('/auth/login', async (req, res) => {
@@ -4758,12 +4853,7 @@ app.post('/auth/login', async (req, res) => {
      
         clearLoginAttempts(rateLimitKey, clientIp);
 
-        req.session.user = {
-            id: user.id,
-            username: user.username,
-            email: user.email,
-            role: user.role
-        };
+        await establishLoginSession(req, user);
      
         // Create login notification
         await createNotification(user.id, 'Login Successful', `You logged in to your account`, 'success', {
@@ -4837,6 +4927,603 @@ app.post('/auth/register', async (req, res) => {
         res.render('auth/register', { error: 'Registration failed' });
     }
 });
+// ================================================
+// PASSWORD RESET (single-use token, 30 min expiry, SMTP-gated)
+// Never reveals whether an email exists — same response either way.
+// ================================================
+function panelBaseUrl(req) {
+    if (process.env.PANEL_URL) return String(process.env.PANEL_URL).replace(/\/+$/, '');
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    return `${proto}://${req.headers.host}`;
+}
+
+// Reset tokens are stored as SHA-256 hashes — the raw token only ever lives in the email link.
+function hashResetToken(token) {
+    return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+// Fixation hardening: never keep the pre-login session — regenerate it on
+// every privilege change (password login, Discord OAuth).
+function establishLoginSession(req, user) {
+    const payload = { id: user.id, username: user.username, email: user.email, role: user.role };
+    return new Promise((resolve, reject) => {
+        req.session.regenerate((err) => {
+            if (err) return reject(err);
+            req.session.user = payload;
+            req.session.save((saveErr) => (saveErr ? reject(saveErr) : resolve()));
+        });
+    });
+}
+
+app.get('/auth/forgot-password', (req, res) => {
+    if (req.session.user) return res.redirect('/dashboard');
+    res.render('auth/forgot-password', { error: null, sent: false });
+});
+
+app.post('/auth/forgot-password', async (req, res) => {
+    const GENERIC = 'If an account exists for that address, a reset link is on its way.';
+    try {
+        const email = String((req.body && req.body.email) || '').trim().toLowerCase().slice(0, 254);
+        if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            const user = await dbGet('SELECT id, email FROM users WHERE lower(email) = ?', [email]);
+            if (user) {
+                const token = crypto.randomBytes(32).toString('hex');
+                await dbRun('DELETE FROM password_resets WHERE user_id = ?', [user.id]);
+                await dbRun('INSERT INTO password_resets (token, user_id, expires_at) VALUES (?, ?, ?)',
+                    [hashResetToken(token), user.id, Date.now() + 30 * 60 * 1000]);
+                const link = `${panelBaseUrl(req)}/auth/reset-password/${token}`;
+                const mail = await sendMail({
+                    to: user.email,
+                    subject: '[AegisPanel] Password reset',
+                    text: `Someone requested a password reset for your account.\n\nReset your password (valid 30 minutes, single use):\n${link}\n\nIf you did not request this, you can ignore this email.`,
+                    html: `<p>Someone requested a password reset for your account.</p><p><a href="${link}">Reset your password</a> (valid 30 minutes, single use)</p><p>If you did not request this, you can ignore this email.</p>`
+                });
+                if (!mail.ok) console.error('[reset] mail failed:', mail.error);
+                else console.log(`[reset] reset link sent to user #${user.id}`);
+            } else {
+                console.log('[reset] request for unknown address (generic response shown)');
+            }
+        } else {
+            console.log('[reset] malformed email (generic response shown)');
+        }
+    } catch (err) {
+        console.error('Forgot password error:', err);
+    }
+    // Same response whether or not the email exists — no account enumeration.
+    res.render('auth/forgot-password', { error: null, sent: true });
+});
+
+app.get('/auth/reset-password/:token', async (req, res) => {
+    const token = String(req.params.token || '');
+    const row = /^[a-f0-9]{64}$/.test(token) ? await dbGet('SELECT * FROM password_resets WHERE token = ?', [hashResetToken(token)]) : null;
+    const valid = !!(row && !row.used_at && Number(row.expires_at) > Date.now());
+    res.render('auth/reset-password', {
+        valid,
+        token: valid ? token : null,
+        error: valid ? null : 'This reset link is invalid or has expired. Request a new one.'
+    });
+});
+
+app.post('/auth/reset-password/:token', async (req, res) => {
+    try {
+        const token = String(req.params.token || '');
+        const pw = String((req.body && req.body.password) || '');
+        const confirm = String((req.body && req.body.confirmPassword) || '');
+        const row = /^[a-f0-9]{64}$/.test(token) ? await dbGet('SELECT * FROM password_resets WHERE token = ?', [hashResetToken(token)]) : null;
+        const valid = !!(row && !row.used_at && Number(row.expires_at) > Date.now());
+        if (!valid) {
+            return res.status(400).render('auth/reset-password', { valid: false, token: null, error: 'This reset link is invalid or has expired. Request a new one.' });
+        }
+        if (pw.length < 8) {
+            return res.render('auth/reset-password', { valid: true, token, error: 'Password must be at least 8 characters long' });
+        }
+        if (pw !== confirm) {
+            return res.render('auth/reset-password', { valid: true, token, error: 'Passwords do not match' });
+        }
+        const hashed = await bcrypt.hash(pw, 10);
+        await dbRun('UPDATE users SET password = ? WHERE id = ?', [hashed, row.user_id]);
+        const tokenHash = hashResetToken(token);
+        await dbRun('UPDATE password_resets SET used_at = ? WHERE token = ?', [Date.now(), tokenHash]);
+        await dbRun('DELETE FROM password_resets WHERE user_id = ? AND token != ?', [row.user_id, tokenHash]);
+        try { await createNotification(row.user_id, 'Password changed', 'Your account password was changed using a reset link.', 'security', { icon: 'key', type: 'account' }); } catch {}
+        res.redirect('/auth/login?success=Password%20updated%20-%20sign%20in%20with%20your%20new%20password');
+    } catch (err) {
+        console.error('Reset password error:', err);
+        res.status(500).render('auth/reset-password', { valid: false, token: null, error: 'Something went wrong. Try again.' });
+    }
+});
+
+// ================================================
+// DISCORD OAUTH (env-gated: DISCORD_CLIENT_ID/SECRET; optional PANEL_URL)
+// Login with Discord only works for accounts already linked (or, when the
+// Discord account has never been used, creates one IF registration is on).
+// ================================================
+const discordClientId = () => String(process.env.DISCORD_CLIENT_ID || '').trim();
+const discordClientSecret = () => String(process.env.DISCORD_CLIENT_SECRET || '').trim();
+const discordEnabled = () => !!(discordClientId() && discordClientSecret());
+const discordRedirectUri = (req) => `${panelBaseUrl(req)}/auth/discord/callback`;
+
+app.get('/auth/discord', (req, res) => {
+    if (!discordEnabled()) {
+        return res.status(503).render('error', { message: 'Discord login is not configured on this panel (set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET).', status: 503, title: 'Discord' });
+    }
+    const state = crypto.randomBytes(16).toString('hex');
+    req.session.discordOauthState = state;
+    req.session.discordOauthLink = !!(req.session.user && req.query.link === '1');
+    const url = 'https://discord.com/api/oauth2/authorize?' + new URLSearchParams({
+        client_id: discordClientId(),
+        redirect_uri: discordRedirectUri(req),
+        response_type: 'code',
+        scope: 'identify email',
+        state
+    }).toString();
+    res.redirect(url);
+});
+
+app.get('/auth/discord/callback', async (req, res) => {
+    try {
+        if (!discordEnabled()) return res.redirect('/auth/login');
+        const state = String(req.query.state || '');
+        const stored = req.session.discordOauthState;
+        if (!state || !stored || state !== stored) {
+            return res.status(400).render('error', { message: 'Discord login failed: invalid state. Try again.', status: 400, title: 'Discord' });
+        }
+        delete req.session.discordOauthState;
+
+        const tokenRes = await axios.post('https://discord.com/api/oauth2/token', new URLSearchParams({
+            client_id: discordClientId(),
+            client_secret: discordClientSecret(),
+            grant_type: 'authorization_code',
+            code: String(req.query.code || ''),
+            redirect_uri: discordRedirectUri(req)
+        }).toString(), {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            timeout: 10000
+        });
+        const accessToken = tokenRes.data && tokenRes.data.access_token;
+        if (!accessToken) throw new Error('No access token from Discord');
+
+        const userRes = await axios.get('https://discord.com/api/users/@me', {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            timeout: 10000
+        });
+        const d = userRes.data || {};
+        const discordId = String(d.id || '');
+        if (!discordId) throw new Error('Discord returned no user id');
+
+        const linkMode = !!req.session.discordOauthLink;
+        delete req.session.discordOauthLink;
+
+        if (linkMode) {
+            // Attach this Discord account to the currently logged-in user
+            const u = req.session.user;
+            const taken = await dbGet('SELECT id FROM users WHERE discord_id = ? AND id != ?', [discordId, u.id]);
+            if (taken) {
+                return res.render('error', await getTemplateVars(req, null, { message: 'That Discord account is already linked to another panel account.', status: 409, title: 'Discord' }));
+            }
+            await dbRun('UPDATE users SET discord_id = ? WHERE id = ?', [discordId, u.id]);
+            try { await createNotification(u.id, 'Discord linked', `Linked Discord account ${d.username || ''} to your panel account.`, 'success', { icon: 'link', type: 'account' }); } catch {}
+            return res.redirect('/profile?success=Discord+linked');
+        }
+
+        // Login flow — find a linked account
+        let user = await dbGet('SELECT * FROM users WHERE discord_id = ?', [discordId]);
+        if (!user) {
+            // Optionally auto-register when the panel allows open registration
+            if (globalSettings.registrationEnabled) {
+                const base = String(d.username || 'user').toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 24) || 'user';
+                let uname = base, suffix = 1;
+                while (await dbGet('SELECT id FROM users WHERE username = ?', [uname])) {
+                    uname = `${base}${suffix++}`.slice(0, 32);
+                }
+                const fakePassword = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 10);
+                const email = d.email ? String(d.email).trim().toLowerCase().slice(0, 254) : `discord-${discordId}@discord.invalid`;
+                const emailTaken = await dbGet('SELECT id FROM users WHERE email = ?', [email]);
+                await dbRun('INSERT INTO users (username, email, password, discord_id) VALUES (?, ?, ?, ?)', [uname, emailTaken ? `discord-${discordId}@discord.invalid` : email, fakePassword, discordId]);
+                user = await dbGet('SELECT * FROM users WHERE discord_id = ?', [discordId]);
+                console.log(`[discord] auto-registered user #${user.id} (${uname}) from Discord`);
+            } else {
+                return res.redirect('/auth/login?error=' + encodeURIComponent('No panel account is linked to that Discord. An admin can link it, or ask to enable registration.'));
+            }
+        }
+        if (user.status === 'suspended') {
+            return res.redirect('/auth/login?error=' + encodeURIComponent('Account suspended'));
+        }
+        await establishLoginSession(req, user);
+        try { await createNotification(user.id, 'Login Successful', 'You logged in with Discord', 'success', { icon: 'discord', type: 'account' }); } catch {}
+        res.redirect('/dashboard');
+    } catch (err) {
+        console.error('Discord OAuth error:', err.response?.data || err.message);
+        res.redirect('/auth/login?error=' + encodeURIComponent('Discord login failed. Try again or use your password.'));
+    }
+});
+
+app.post('/auth/discord/unlink', requireAuth, async (req, res) => {
+    const wantsJson = req.xhr
+        || (req.headers.accept || '').includes('application/json')
+        || String(req.get('content-type') || '').includes('application/json');
+    try {
+        await dbRun('UPDATE users SET discord_id = NULL WHERE id = ?', [req.session.user.id]);
+        try { await createNotification(req.session.user.id, 'Discord unlinked', 'Discord sign-in has been unlinked from your account.', 'info', { icon: 'unlink' }); } catch {}
+        if (wantsJson) return res.json({ success: true });
+        return res.redirect('/profile');
+    } catch (err) {
+        if (wantsJson) return res.status(500).json({ error: err.message });
+        return res.redirect('/profile');
+    }
+});
+
+// ================================================
+// MAINTENANCE MODE (panel-wide admin toggle + per-server owner/admin toggle)
+// ================================================
+const maintenanceToggleBody = (b) => ({
+    enabled: b.enabled === true || b.enabled === 'true' || b.enabled === 'on' || b.enabled === 1,
+    message: String(b.message || '').replace(/[\r\n\0]/g, ' ').trim().slice(0, 300)
+});
+
+app.post('/admin/maintenance/toggle', requireAdmin, async (req, res) => {
+    try {
+        const cfg = maintenanceToggleBody(req.body || {});
+        globalSettings.maintenanceMode = cfg;
+        await dbRun('INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)', ['maintenanceMode', JSON.stringify(cfg)]);
+        invalidateMaintenanceCache();
+        logAudit(req, cfg.enabled ? 'panel.maintenance_on' : 'panel.maintenance_off', 'settings', 'maintenanceMode', { message: cfg.message });
+        res.json({ success: true, enabled: cfg.enabled, message: cfg.enabled ? 'Maintenance mode ON — non-admins are locked out.' : 'Maintenance mode OFF — panel is open to everyone.' });
+    } catch (err) {
+        console.error('Maintenance toggle error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+const MC_TYPES_FOR_SAY = new Set(['vanilla','paper','purpur','spigot','bukkit','fabric','forge','quilt','neoforge','mohist','catserver','nukkit','arclight','sponge','leaves','canvas','folia','pufferfish']);
+const MC_PROXY_TYPES = new Set(['velocity','bungeecord','waterfall']);
+
+app.post('/servers/:id/maintenance/toggle', requireAuth, requirePermission('settings'), async (req, res) => {
+    try {
+        const serverId = req.params.id;
+        if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+        if (!server) return res.status(404).json({ error: 'Server not found' });
+        if (server.owner_id !== req.session.user.id && req.session.user.role !== 'admin') {
+            return res.status(403).json({ error: 'Only the owner or an admin can toggle maintenance' });
+        }
+        const next = Number(server.maintenance) === 1 ? 0 : 1;
+        await dbRun('UPDATE servers SET maintenance = ? WHERE id = ?', [next, serverId]);
+        logAudit(req, next ? 'server.maintenance_on' : 'server.maintenance_off', 'server', String(serverId), { name: server.name });
+        try {
+            const st = String(server.server_type || '').toLowerCase();
+            if (next && server.node_id && MC_TYPES_FOR_SAY.has(st)) {
+                await queueNodeAction(server.node_id, serverId, 'console-command', { command: 'say [maintenance] This server is under maintenance' });
+                // Drop online players so world saves cannot corrupt mid-edit.
+                await queueNodeAction(server.node_id, serverId, 'console-command', { command: 'kick @a Maintenance in progress — please rejoin shortly' });
+            } else if (next && server.node_id && MC_PROXY_TYPES.has(st)) {
+                await queueNodeAction(server.node_id, serverId, 'console-command', { command: 'alert Maintenance in progress' });
+            }
+        } catch { /* node may be offline — the flag is stored regardless */ }
+        res.json({ success: true, maintenance: next });
+    } catch (err) {
+        console.error('Server maintenance toggle error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ================================================
+// ADDON MARKETPLACES — mods (.jar -> mods/) & datapacks (.zip -> world/datapacks/)
+// Same Modrinth backend as the plugins marketplace, filtered by project_type.
+// ================================================
+const ADDON_KINDS = {
+    mods: { projectType: 'mod', label: 'Mod', plural: 'Mods', icon: 'fas fa-cube', ext: '.jar', dir: 'mods', modrinthPath: 'mod' },
+    datapacks: { projectType: 'datapack', label: 'Datapack', plural: 'Datapacks', icon: 'fas fa-box-open', ext: '.zip', dir: 'world/datapacks', modrinthPath: 'datapack' },
+    modpacks: { projectType: 'modpack', label: 'Modpack', plural: 'Modpacks', icon: 'fas fa-boxes', ext: '.mrpack', dir: '.', modrinthPath: 'modpack' }
+};
+function addonKindOr404(req, res, next) {
+    const kind = String(req.params.kind || '').toLowerCase();
+    if (!ADDON_KINDS[kind]) return res.status(404).json({ error: 'Unknown marketplace: ' + kind });
+    req.addonKind = kind;
+    next();
+}
+
+async function searchModrinthAddons(kind, query, page = 1, limit = 12, server = null) {
+    const meta = ADDON_KINDS[kind];
+    const offset = (page - 1) * limit;
+    const facets = [[`project_type:${meta.projectType}`]];
+    if (kind === 'mods' && server) {
+        const st = String(server.server_type || '').toLowerCase();
+        if (['fabric', 'forge', 'quilt', 'neoforge'].includes(st)) facets.push([`categories:${st}`]);
+    }
+    try {
+        const res = await axios.get('https://api.modrinth.com/v2/search', {
+            params: { query: query || '', limit, offset, facets: JSON.stringify(facets) },
+            headers: { 'User-Agent': 'MinecraftPanel/1.0' },
+            timeout: 10000
+        });
+        return {
+            results: (res.data.hits || []).map(p => ({
+                id: p.project_id,
+                name: p.title,
+                slug: p.slug,
+                description: p.description,
+                author: p.author,
+                downloads: p.downloads,
+                follows: p.follows,
+                categories: p.categories || [],
+                projectId: p.project_id,
+                icon: p.icon_url || null,
+                url: `https://modrinth.com/${meta.modrinthPath}/${p.slug}`,
+                hasVersions: true
+            })),
+            totalHits: res.data.total_hits || 0
+        };
+    } catch (err) {
+        console.error('[addons] Modrinth search error:', err.message);
+        return { results: [], totalHits: 0, error: 'Search unavailable (Modrinth unreachable) — try again later.' };
+    }
+}
+
+async function resolveModrinthAddonDownload(kind, projectId, server) {
+    const meta = ADDON_KINDS[kind];
+    const params = {};
+    if (kind === 'modpacks' && server && server.version && /^\d+\.\d+/.test(server.version)) {
+        params.game_versions = JSON.stringify([server.version]);
+    }
+    if (kind === 'mods' && server) {
+        const st = String(server.server_type || '').toLowerCase();
+        if (['fabric', 'forge', 'quilt', 'neoforge'].includes(st)) params.loaders = JSON.stringify([st]);
+        if (server.version && /^\d+\.\d+\.\d+/.test(server.version)) params.game_versions = JSON.stringify([server.version]);
+    }
+    try {
+        const res = await axios.get(`https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version`, {
+            params: Object.keys(params).length ? params : undefined,
+            headers: { 'User-Agent': 'MinecraftPanel/1.0' },
+            timeout: 10000
+        });
+        const versions = Array.isArray(res.data) ? res.data : [];
+        const pick = versions[0];
+        if (!pick || !Array.isArray(pick.files) || !pick.files.length) return null;
+        const file = kind === 'modpacks'
+            ? (pick.files.find(f => /\.mrpack$/i.test(f.filename || '')) || pick.files.find(f => f.primary) || pick.files[0])
+            : (pick.files.find(f => f.primary) || pick.files[0]);
+        return { url: file.url, filename: file.filename, size: file.size, sha1: (file.hashes && file.hashes.sha1) || null, versionNumber: pick.version_number };
+    } catch (err) {
+        console.error('[addons] resolve download error:', err.message);
+        return null;
+    }
+}
+
+app.get('/servers/:id/addons/:kind', requireAuth, requirePermission('plugins'), addonKindOr404, async (req, res) => {
+    const serverId = req.params.id;
+    if (!await isAuthorized(req, serverId)) return res.status(403).send('Access denied');
+    const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+    if (!server) return res.status(404).send('Server not found');
+    const meta = ADDON_KINDS[req.addonKind];
+    res.render('servers/addons_marketplace', await getTemplateVars(req, server, {
+        kind: req.addonKind,
+        meta,
+        currentPage: 'plugins',
+        activePage: 'plugins',
+        title: `${meta.plural} — ${server.name}`
+    }));
+});
+
+app.get('/servers/:id/addons/:kind/api', requireAuth, requirePermission('plugins'), addonKindOr404, async (req, res) => {
+    const serverId = req.params.id;
+    if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
+    const server = await dbGet('SELECT server_type, version FROM servers WHERE id = ?', [serverId]);
+    if (!server) return res.status(404).json({ error: 'Server not found' });
+    const query = String(req.query.q || '').trim().slice(0, 100);
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const data = await searchModrinthAddons(req.addonKind, query, page, 12, server);
+    res.json(data);
+});
+
+app.get('/servers/:id/addons/:kind/installed', requireAuth, requirePermission('plugins'), addonKindOr404, async (req, res) => {
+    const serverId = req.params.id;
+    if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
+    const server = await dbGet('SELECT node_id FROM servers WHERE id = ?', [serverId]);
+    if (!server) return res.status(404).json({ error: 'Server not found' });
+    try {
+        if (req.addonKind === 'modpacks') return res.json({ addons: [], note: 'Modpack contents are merged into the server folder; there is no single list.' });
+        const result = await remoteCommand(server.node_id, serverId, req.addonKind === 'mods' ? 'mod-list' : 'datapack-list', {}, 15000);
+        res.json({ addons: (result.result && result.result.addons) || [] });
+    } catch (err) {
+        res.json({ addons: [], error: err.message });
+    }
+});
+
+app.post('/servers/:id/addons/:kind/install', requireAuth, requirePermission('plugins'), addonKindOr404, async (req, res) => {
+    const serverId = req.params.id;
+    if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
+    const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+    if (!server) return res.status(404).json({ error: 'Server not found' });
+    const projectId = String((req.body || {}).projectId || '').trim();
+    if (!projectId || !/^[A-Za-z0-9]{1,64}$/.test(projectId)) return res.status(400).json({ error: 'Invalid project id' });
+    const dl = await resolveModrinthAddonDownload(req.addonKind, projectId, server);
+    if (!dl || !dl.url || !dl.filename) {
+        return res.status(502).json({ error: 'Could not resolve a download for that project (no compatible file for this server version/loader)' });
+    }
+    const action = req.addonKind === 'mods' ? 'mod-install' : (req.addonKind === 'modpacks' ? 'modpack-install' : 'datapack-install');
+    await queueNodeAction(server.node_id, serverId, action, {
+        url: dl.url,
+        filename: dl.filename,
+        name: dl.filename.replace(/\.(jar|zip|mrpack)$/i, ''),
+        sha1: dl.sha1 || undefined
+    });
+    logAudit(req, 'addon.install', 'server', String(serverId), { kind: req.addonKind, projectId, filename: dl.filename });
+    res.json({ success: true, message: `Install queued: ${dl.filename} — check the server console.` });
+});
+
+app.post('/servers/:id/addons/:kind/delete', requireAuth, requirePermission('plugins'), addonKindOr404, async (req, res) => {
+    const serverId = req.params.id;
+    if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
+    const server = await dbGet('SELECT node_id FROM servers WHERE id = ?', [serverId]);
+    if (!server) return res.status(404).json({ error: 'Server not found' });
+    if (req.addonKind === 'modpacks') return res.status(400).json({ error: 'Modpacks cannot be uninstalled from here — remove the mods folder or reinstall the server.' });
+    const filename = String((req.body || {}).filename || '').trim();
+    const meta = ADDON_KINDS[req.addonKind];
+    if (!filename || filename.includes('/') || filename.includes('\\') || !filename.toLowerCase().endsWith(meta.ext)) {
+        return res.status(400).json({ error: 'Invalid filename' });
+    }
+    await queueNodeAction(server.node_id, serverId, 'file-delete', { path: `${meta.dir}/${filename}` });
+    res.json({ success: true, message: 'Delete queued' });
+});
+
+// ================================================
+// MCJARS ONE-CLICK VERSION SWITCH (MC servers + Minecraft eggs)
+// Source of truth: https://mcjars.app — https://mcjars.app/api/v1/types (list),
+// https://mcjars.app/api/v2/builds/{TYPE} (versions map). The jar is downloaded
+// on the node via the 'install-jar' agent command (size-verified, old jar kept).
+// ================================================
+const MCJARS_BASE = 'https://mcjars.app';
+const MCJARS_TO_BUILTIN = { VANILLA:'vanilla', PAPER:'paper', PURPUR:'purpur', SPIGOT:'spigot', FABRIC:'fabric', QUILT:'quilt', FORGE:'forge', NEOFORGE:'neoforge', VELOCITY:'velocity', BUNGEECORD:'bungeecord', WATERFALL:'waterfall', FOLIA:'folia', PUFFERFISH:'pufferfish', MOHIST:'mohist', ARCLIGHT:'arclight', LEAVES:'leaves', CANVAS:'canvas', SPONGE:'sponge' };
+const MC_JAR_TYPES = new Set(['vanilla','paper','purpur','spigot','bukkit','fabric','forge','quilt','neoforge','mohist','catserver','velocity','bungeecord','waterfall','nukkit','arclight','sponge','leaves','canvas','folia','pufferfish']);
+
+function isMinecraftJarServer(server) {
+    if (!server) return false;
+    const t = String(server.server_type || '').toLowerCase();
+    if (MC_JAR_TYPES.has(t)) return true;
+    try {
+        const egg = server.egg_config ? JSON.parse(server.egg_config) : null;
+        const hay = `${egg && egg.name || ''} ${egg && egg.image || ''}`;
+        return /paper|spigot|purpur|fabric|forge|quilt|neoforge|velocity|bungeecord|waterfall|folia|pufferfish|minecraft|arclight|nukkit|sponge|canvas/i.test(hay);
+    } catch { return false; }
+}
+
+const mcjarsCache = new Map();
+async function mcjarsGet(pathname, ttlMs) {
+    const hit = mcjarsCache.get(pathname);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+    const res = await axios.get(MCJARS_BASE + pathname, {
+        timeout: 15000,
+        headers: { 'User-Agent': 'AegisPanel/' + (typeof NODE_PANEL_VERSION !== 'undefined' ? NODE_PANEL_VERSION : '1.0') }
+    });
+    mcjarsCache.set(pathname, { at: Date.now(), value: res.data });
+    return res.data;
+}
+
+app.get('/servers/:id/mcjars/types', requireAuth, async (req, res) => {
+    try {
+        const types = await mcjarsGet('/api/v1/types', 60 * 60 * 1000);
+        const list = Object.entries((types && types.types) || {}).map(([id, t]) => ({
+            id, name: t.name || id, icon: t.icon || '', description: t.description || '', categories: t.categories || [], deprecated: !!t.deprecated
+        })).sort((a, b) => a.name.localeCompare(b.name));
+        res.json({ success: true, types: list });
+    } catch (err) {
+        console.error('[mcjars] types fetch failed:', err.message);
+        res.status(502).json({ error: 'MCJars is unavailable right now — try again later' });
+    }
+});
+
+app.get('/servers/:id/mcjars/versions', requireAuth, async (req, res) => {
+    try {
+        const type = String(req.query.type || '').toUpperCase().trim();
+        if (!/^[A-Z0-9_]{2,20}$/.test(type)) return res.status(400).json({ error: 'Invalid type' });
+        const includeSnapshots = req.query.snapshots === '1';
+        const data = await mcjarsGet(`/api/v2/builds/${encodeURIComponent(type)}`, 5 * 60 * 1000);
+        const builds = (data && data.builds) || {};
+        let list = Object.entries(builds).map(([id, v]) => ({
+            id,
+            kind: String(v.type || 'RELEASE'),
+            supported: v.supported !== false,
+            java: v.java || null,
+            build: (v.latest && v.latest.buildNumber) || null,
+            size: (v.latest && v.latest.jarSize) || null,
+            created: v.created || null
+        })).filter(v => includeSnapshots || v.kind === 'RELEASE');
+        list.sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
+        res.json({ success: true, type, versions: list.slice(0, 100) });
+    } catch (err) {
+        console.error('[mcjars] versions fetch failed:', err.message);
+        res.status(502).json({ error: 'MCJars is unavailable right now — try again later' });
+    }
+});
+
+app.post('/servers/:id/mcjars/apply', requireAuth, requirePermission('settings'), async (req, res) => {
+    try {
+        const serverId = req.params.id;
+        if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+        if (!server) return res.status(404).json({ error: 'Server not found' });
+        if (server.owner_id !== req.session.user.id && req.session.user.role !== 'admin') {
+            return res.status(403).json({ error: 'Only the owner or an admin can switch versions' });
+        }
+        const type = String((req.body || {}).type || '').toUpperCase().trim();
+        const version = String((req.body || {}).version || '').trim();
+        if (!/^[A-Z0-9_]{2,20}$/.test(type)) return res.status(400).json({ error: 'Invalid server software type' });
+        if (!/^[A-Za-z0-9._-]{1,40}$/.test(version)) return res.status(400).json({ error: 'Invalid version' });
+        const createBackup = (req.body || {}).createBackup !== false && String((req.body || {}).createBackup) !== 'false';
+        const filename = /^[A-Za-z0-9._-]{1,64}\.jar$/.test(String((req.body || {}).filename || '')) ? String(req.body.filename) : 'server.jar';
+
+        // The version must exist in MCJars for this type — jarUrl is never client-supplied
+        let builds;
+        try {
+            builds = (await mcjarsGet(`/api/v2/builds/${encodeURIComponent(type)}`, 5 * 60 * 1000))?.builds || {};
+        } catch {
+            return res.status(502).json({ error: 'MCJars is unavailable right now — try again later' });
+        }
+        const entry = builds[version];
+        const latest = entry && entry.latest;
+        if (!latest || !latest.jarUrl) return res.status(400).json({ error: `MCJars has no build of ${version} for ${type}` });
+        try { new URL(latest.jarUrl); } catch { return res.status(400).json({ error: 'MCJars returned an invalid download URL' }); }
+
+        // Queue order: stop (if needed) → backup → install-jar
+        if (String(server.status || '').toLowerCase() !== 'stopped') {
+            await queueNodeAction(server.node_id, serverId, 'stop', { force: false });
+        }
+        if (createBackup) {
+            await queueNodeAction(server.node_id, serverId, 'backup-create', { name: `pre-mcjars-${type.toLowerCase()}-${version}` });
+        }
+        await queueNodeAction(server.node_id, serverId, 'install-jar', {
+            url: latest.jarUrl,
+            filename,
+            size: Number(latest.jarSize) || 0,
+            java: entry.java || null
+        });
+
+        // For built-in (non-egg) servers, keep the DB in sync with what runs
+        const isEgg = !!server.egg_config;
+        if (!isEgg) {
+            const builtin = MCJARS_TO_BUILTIN[type];
+            if (builtin) await dbRun('UPDATE servers SET server_type = ?, version = ? WHERE id = ?', [builtin, version, serverId]);
+            else await dbRun('UPDATE servers SET version = ? WHERE id = ?', [version, serverId]);
+        }
+        logAudit(req, 'server.mcjars_switch', 'server', String(serverId), { type, version, createBackup, filename });
+        res.json({ success: true, message: `Switch to ${type} ${version} queued${createBackup ? ' (backup runs first)' : ''}. Watch the console; the previous jar is kept as ${filename}.bak-<timestamp>.` });
+    } catch (err) {
+        console.error('MCJars apply error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ================================================
+// NODE DIAGNOSTICS CONSOLE (admin) — allowlisted commands on remote nodes,
+// executed by the agent ('node-exec'); results polled via /api/nodes/:id/commands/:commandId
+// ================================================
+const NODE_CONSOLE_COMMANDS = ['df', 'free', 'uptime', 'uname', 'node', 'ss', 'docker', 'ports', 'dmesg-tail'];
+
+app.post('/admin/nodes/:id/console', requireAdmin, async (req, res) => {
+    try {
+        const nodeId = parseInt(req.params.id, 10);
+        const command = String((req.body || {}).command || '').trim();
+        if (!NODE_CONSOLE_COMMANDS.includes(command)) {
+            return res.status(400).json({ error: `Command not allowlisted. Allowed: ${NODE_CONSOLE_COMMANDS.join(', ')}` });
+        }
+        const node = await dbGet('SELECT id, name FROM nodes WHERE id = ?', [nodeId]);
+        if (!node) return res.status(404).json({ error: 'Node not found' });
+        let commandId;
+        try {
+            commandId = await queueNodeAction(nodeId, null, 'node-exec', { command });
+        } catch (err) {
+            // Stale/offline nodes throw from queueNodeAction — surface as 503, not 500
+            return res.status(503).json({ error: err.message });
+        }
+        logAudit(req, 'node.console_exec', 'node', String(nodeId), { command });
+        res.json({ success: true, commandId });
+    } catch (err) {
+        console.error('Node console error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 app.get('/auth/logout', async (req, res) => {
     const userId = req.session.user?.id;
     
@@ -5007,6 +5694,8 @@ app.get('/profile', requireAuth, async (req, res) => {
             },
             notifCategories,
             stats,
+            discordEnabled: discordEnabled(),
+            discordLinked: !!user.discord_id,
             currentPage: 'profile',
             title: 'Profile Settings'
         }));
@@ -10633,6 +11322,8 @@ app.get('/servers/:id/settings', requireAuth, requirePermission('settings'), asy
             diskUsage: formatFileSize(diskUsage),
             diskUsagePercent,
             serverId,
+            _mcJarsServer: isMinecraftJarServer(server),
+            _serverMaintenance: Number(server.maintenance) === 1,
             query: req.query,
             currentPage: 'settings',
             activePage: 'settings',
@@ -14054,7 +14745,8 @@ app.get('/servers/:id/worlds', requireAuth, requirePermission('worlds'), async (
       // Get download URL from provider
       if (provider === 'CurseForge') {
         // Get the latest file info from CurseForge API
-        const apiKey = process.env.CURSEFORGE_API_KEY || '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm';
+        const apiKey = (getCurseForgeKey() || '');
+        if (!apiKey) { console.warn('[curseforge] CURSEFORGE_API_KEY not set — cannot resolve world download'); return res.status(503).json({ error: 'CurseForge API key not configured — set CURSEFORGE_API_KEY env var' }); }
         try {
           const modRes = await axios.get(`https://api.curseforge.com/v1/mods/${worldId}/files?pageSize=1`, {
             headers: { 'x-api-key': apiKey },
@@ -14103,8 +14795,8 @@ app.get('/servers/:id/worlds', requireAuth, requirePermission('worlds'), async (
 // ============================================================
 
 async function fetchCurseForgeWorlds(search = '', page = 1) {
-  const apiKey = process.env.CURSEFORGE_API_KEY || '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm';
-  
+  const apiKey = (getCurseForgeKey() || '');
+  if (!apiKey) { console.warn('[curseforge] CURSEFORGE_API_KEY not set — skipping CurseForge worlds'); return []; }
   const params = {
     gameId: 432, // Minecraft
     classId: 17, // Worlds
@@ -14321,7 +15013,8 @@ async function fetchNineMinecraftWorlds(search = '', page = 1) {
 
 async function getCurseForgeDownloadLink(worldId) {
   try {
-    const apiKey = process.env.CURSEFORGE_API_KEY || '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm';
+    const apiKey = (getCurseForgeKey() || '');
+    if (!apiKey) { console.warn('[curseforge] CURSEFORGE_API_KEY not set — skipping CurseForge world details'); return null; }
     
     const response = await axios.get(`https://api.curseforge.com/v1/mods/${worldId}`, {
       headers: {
@@ -14351,7 +15044,7 @@ async function getCurseForgeDownloadLink(worldId) {
       }
       
       // CurseForge API key
-      const apiKey = process.env.CURSEFORGE_API_KEY || '$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm';
+      const apiKey = (getCurseForgeKey() || '');
       let fileName = `world-${worldId}-${fileId}.zip`;
       let curseForgeUrl = `https://www.curseforge.com/minecraft/worlds/`;
       
@@ -15780,7 +16473,7 @@ const commandOpMap = new Map();
 async function queueNodeAction(nodeId, serverId, action, payload = {}) {
   const node = await getNodeRecord(nodeId);
   if (!nodeIsFresh(node) || node.status !== 'online') throw new Error(`Node "${node.name}" is offline or heartbeat is stale`);
-  const allowed = new Set(['create','start','stop','restart','reinstall','delete','stats','logs','player-list','player-action','plugin-list','file-list','file-read','file-write','file-delete','file-upload','file-pull','file-create','file-rename','file-zip','file-unzip','file-bulk-zip','file-extract','file-download','console-command','plugin-install','plugin-delete','plugin-upload','world-list','world-delete','world-upload','world-install','world-rename','world-switch','backup-delete','backup-create','restore-backup','server-backup-delete','properties-read','properties-save','properties-reset','update-agent']);
+  const allowed = new Set(['create','start','stop','restart','reinstall','delete','stats','logs','player-list','player-action','plugin-list','file-list','file-read','file-write','file-delete','file-upload','file-pull','file-create','file-rename','file-zip','file-unzip','file-bulk-zip','file-extract','file-download','console-command','plugin-install','plugin-delete','plugin-upload','world-list','world-delete','world-upload','world-install','world-rename','world-switch','backup-delete','backup-create','restore-backup','server-backup-delete','properties-read','properties-save','properties-reset','update-agent','mod-list','mod-install','datapack-list','datapack-install','modpack-install','install-jar','node-exec']);
   if (!allowed.has(action)) throw new Error(`Unsupported node action: ${action}`);
   const result = await dbRun('INSERT INTO node_commands(node_id,server_id,action,payload) VALUES(?,?,?,?)',[nodeId,serverId||null,action,JSON.stringify(payload)]);
   io.to(`node:${nodeId}`).emit('node-command-queued',{id:result.lastID,serverId,action});

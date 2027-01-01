@@ -752,6 +752,40 @@
             </div>
         </div>
 
+        <!-- Maintenance mode (panel-wide 503 for non-admins) -->
+        <% const maint = (settings && settings.maintenanceMode) || {}; %>
+        <div class="admin-card settings-section" style="margin-top:20px;" id="maintenance">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-wrench"></i> Maintenance Mode <span style="font-size:0.7rem;color:#f59e0b;border:1px solid rgba(245,158,11,0.4);border-radius:6px;padding:1px 8px;margin-left:8px;vertical-align:1px;">PANEL-WIDE</span></h6>
+            </div>
+            <div class="admin-card-body">
+                <div class="admin-form-hint" style="margin-bottom:14px;">
+                    When enabled, everyone <strong>except admins</strong> gets a styled 503 page (APIs return JSON 503). Admins keep full access and see a yellow banner up top. Login stays open so you can get back in; the public status page keeps working.
+                    Per-server maintenance (blocks panel actions for one server) lives on <strong>Servers → Settings → Maintenance Mode</strong>.
+                </div>
+                <label class="checkbox-field" for="maintEnabled" style="margin-bottom:14px;">
+                    <input type="checkbox" id="maintEnabled" <%= maint.enabled ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Put the panel into maintenance mode</span>
+                        <span class="cb-desc">Default: off</span>
+                    </div>
+                </label>
+                <div class="admin-form-group" style="margin-bottom:12px;">
+                    <label>Maintenance message (shown to visitors)</label>
+                    <input type="text" id="maintMessage" class="admin-form-control" maxlength="300"
+                           placeholder="Scheduled maintenance is in progress. Please check back shortly."
+                           value="<%= maint.message || '' %>" autocomplete="off">
+                    <div class="admin-form-hint">Single line, up to 300 characters.</div>
+                </div>
+                <div class="settings-actions" style="margin-top:4px;">
+                    <button type="button" class="admin-btn admin-btn-warning" id="saveMaintenanceBtn" onclick="saveMaintenance()">
+                        <i class="fas fa-wrench"></i> Apply Maintenance State
+                    </button>
+                </div>
+                <div id="maintSaveResult" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
+            </div>
+        </div>
+
         <!-- DDoS protection -->
         <% const ddosc = (settings && settings.ddosConfig) || {}; %>
         <div class="admin-card settings-section" style="margin-top:20px;">
@@ -1067,6 +1101,48 @@ async function testSmtp() {
     } catch (err) {
         out.style.color = '#f87171';
         out.textContent = '✗ Error: ' + err.message;
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
+   Maintenance mode toggle
+   ============================================ */
+async function saveMaintenance() {
+    const btn = document.getElementById('saveMaintenanceBtn');
+    const out = document.getElementById('maintSaveResult');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Applying…';
+    out.style.display = 'block';
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Applying…';
+    try {
+        const res = await fetch('/admin/maintenance/toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                enabled: document.getElementById('maintEnabled').checked,
+                message: document.getElementById('maintMessage').value
+            })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            out.style.color = '#52c572';
+            out.textContent = '✓ ' + (d.message || 'Updated');
+            toastSafe(d.message || 'Maintenance mode updated', 'success');
+        } else {
+            out.style.color = 'var(--danger)';
+            out.textContent = d.error || 'Could not update maintenance mode';
+            toastSafe(d.error || 'Could not update maintenance mode', 'error');
+        }
+    } catch (e) {
+        out.style.color = 'var(--danger)';
+        out.textContent = 'Request failed: ' + e.message;
     } finally {
         btn.disabled = false;
         btn.classList.remove('btn-loading');

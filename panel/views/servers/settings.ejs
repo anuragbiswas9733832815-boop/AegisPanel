@@ -129,6 +129,21 @@
     margin-bottom: 16px;
 }
 .field-row.cols-2 { grid-template-columns: 1fr 1fr; }
+
+/* checkbox-field styles (scoped copy of admin settings) */
+.checkbox-field {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 12px 14px;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+.checkbox-field:hover { border-color: var(--border-hover); }
+.checkbox-field input[type="checkbox"] { width: 18px; height: 18px; margin-top: 1px; cursor: pointer; accent-color: var(--text-white); flex-shrink: 0; }
+.checkbox-field .cb-text { flex: 1; min-width: 0; }
+.checkbox-field .cb-label { display: block; font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
+.checkbox-field .cb-desc { font-size: 11px; color: var(--text-muted); line-height: 1.5; }
 .field-row:last-child { margin-bottom: 0; }
 @media (max-width: 640px) {
     .field-row.cols-2 { grid-template-columns: 1fr; }
@@ -261,6 +276,9 @@
   const _runtimeIcon = _runtime === 'nodeapp' ? 'fab fa-node-js' : (_runtime === 'pythonapp' ? 'fab fa-python' : 'fas fa-file-code');
   const _diskUsage = typeof diskUsage !== 'undefined' ? diskUsage : null;
   const _isAdmin = user && user.role === 'admin';
+  const _mcJars = typeof _mcJarsServer !== 'undefined' && _mcJarsServer;
+  const _maintOn = typeof _serverMaintenance !== 'undefined' && _serverMaintenance;
+  const _isOwner = !!(user && _server && Number(_server.owner_id) === Number(user.id));
 
   function escHtml(s) {
     if (s == null) return '';
@@ -427,6 +445,68 @@
                 </div>
             </div>
         </div>
+
+        <!-- ========== MCJars VERSION SWITCH (MC servers + Minecraft eggs) ========== -->
+        <% if (_mcJars) { %>
+        <div class="admin-card settings-section" style="margin-bottom:20px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-right-left"></i> Minecraft Version — via <a href="https://mcjars.app" target="_blank" rel="noopener" style="color:inherit">MCJars</a></h6>
+            </div>
+            <div class="admin-card-body">
+                <div class="admin-form-hint" style="margin-bottom:12px;">
+                    One-click switch of the server jar to any MCJars-published build (Vanilla/Paper/Purpur/Fabric/Forge/NeoForge/Velocity…). The server is stopped first; a backup runs before the swap when checked; the previous jar is kept as <code>server.jar.bak-&lt;timestamp&gt;</code>.
+                    <strong>Downgrading a world is irreversible</strong> — back up first. Egg servers: only the jar is replaced, the egg recipe is untouched.
+                </div>
+                <div class="field-row cols-2" style="margin-bottom:12px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Server software</label>
+                        <select id="mcjarsType" class="admin-form-control">
+                            <option value="">Loading…</option>
+                        </select>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Version</label>
+                        <select id="mcjarsVersion" class="admin-form-control">
+                            <option value="">Pick a software first</option>
+                        </select>
+                    </div>
+                </div>
+                <label class="checkbox-field" style="margin-bottom:10px;">
+                    <input type="checkbox" id="mcjarsSnapshots">
+                    <div class="cb-text"><span class="cb-label">Include snapshots</span><span class="cb-desc">Only releases are shown by default</span></div>
+                </label>
+                <label class="checkbox-field" style="margin-bottom:12px;">
+                    <input type="checkbox" id="mcjarsBackup" checked>
+                    <div class="cb-text"><span class="cb-label">Back up before switching</span><span class="cb-desc">Strongly recommended</span></div>
+                </label>
+                <button class="admin-btn admin-btn-warning" id="mcjarsApplyBtn" style="width:100%;justify-content:center;">
+                    <i class="fas fa-right-left"></i> Switch version
+                </button>
+                <div id="mcjarsStatus" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
+            </div>
+        </div>
+        <% } %>
+
+        <!-- ========== SERVER MAINTENANCE MODE ========== -->
+        <% if (_isAdmin || _isOwner) { %>
+        <div class="admin-card settings-section" style="margin-bottom:20px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-wrench"></i> Maintenance Mode</h6>
+            </div>
+            <div class="admin-card-body">
+                <p id="maintStateText" style="font-size:12px;color:var(--text-muted);margin:0 0 12px 0;line-height:1.6;">
+                    <% if (_maintOn) { %>
+                    <span style="color:#f59e0b;font-weight:700;">ON</span> — panel actions on this server (start/stop/files/backups/settings saves) are blocked for everyone except admins. On Minecraft servers, enabling also broadcasts a notice and kicks online players (<code>kick @a</code>); on Velocity/BungeeCord proxies an <code>alert</code> is sent.
+                    <% } else { %>
+                    OFF — the panel behaves normally. Turn this on before doing disruptive work (world edits, plugin surgery).
+                    <% } %>
+                </p>
+                <button class="admin-btn <%= _maintOn ? 'admin-btn-primary' : 'admin-btn-warning' %>" id="maintToggleBtn" style="width:100%;justify-content:center;" onclick="toggleServerMaintenance()">
+                    <i class="fas <%= _maintOn ? 'fa-circle-check' : 'fa-wrench' %>"></i> <%= _maintOn ? 'End maintenance mode' : 'Enable maintenance mode' %>
+                </button>
+            </div>
+        </div>
+        <% } %>
 
         <!-- ========== DANGER ZONE ========== -->
         <div>
@@ -734,6 +814,113 @@
             }
         }
     };
+
+// ===== MCJars type/version loader + apply =====
+(function () {
+    var typeSel = document.getElementById('mcjarsType');
+    var verSel = document.getElementById('mcjarsVersion');
+    if (!typeSel || !verSel) return; // not an MC server
+
+    var statusEl = document.getElementById('mcjarsStatus');
+    function setStatus(msg, isError) {
+        if (!statusEl) return;
+        statusEl.style.display = 'block';
+        statusEl.style.color = isError ? 'var(--danger, #ef4444)' : 'var(--text-muted)';
+        statusEl.textContent = msg;
+    }
+
+    async function loadTypes() {
+        try {
+            var res = await fetch('/servers/' + SERVER_ID + '/mcjars/types');
+            var d = await res.json();
+            if (!res.ok || d.error) { typeSel.innerHTML = '<option value="">Unavailable</option>'; setStatus(d.error || 'Could not reach MCJars', true); return; }
+            typeSel.innerHTML = '<option value="">Select software…</option>' + (d.types || []).map(function (t) {
+                var label = t.name + (t.deprecated ? ' (deprecated)' : '') + (t.experimental ? ' (experimental)' : '');
+                return '<option value="' + t.id + '">' + label + '</option>';
+            }).join('');
+        } catch (e) {
+            typeSel.innerHTML = '<option value="">Unavailable</option>';
+            setStatus('Could not reach MCJars right now.', true);
+        }
+    }
+
+    async function loadVersions() {
+        var type = typeSel.value;
+        if (!type) { verSel.innerHTML = '<option value="">Pick a software first</option>'; return; }
+        verSel.innerHTML = '<option value="">Loading…</option>';
+        var snaps = document.getElementById('mcjarsSnapshots').checked ? '1' : '0';
+        try {
+            var res = await fetch('/servers/' + SERVER_ID + '/mcjars/versions?type=' + encodeURIComponent(type) + '&snapshots=' + snaps);
+            var d = await res.json();
+            if (!res.ok || d.error) { verSel.innerHTML = '<option value="">Unavailable</option>'; setStatus(d.error || 'Could not load versions', true); return; }
+            var list = d.versions || [];
+            if (!list.length) { verSel.innerHTML = '<option value="">No builds found</option>'; return; }
+            verSel.innerHTML = list.map(function (v) {
+                var label = v.id
+                    + (v.kind === 'SNAPSHOT' ? ' (snapshot)' : '')
+                    + (v.supported === false ? ' — EOL' : '')
+                    + (v.java ? ' · Java ' + v.java : '');
+                return '<option value="' + v.id + '">' + label + '</option>';
+            }).join('');
+        } catch (e) {
+            verSel.innerHTML = '<option value="">Unavailable</option>';
+            setStatus('Could not reach MCJars right now.', true);
+        }
+    }
+
+    typeSel.addEventListener('change', loadVersions);
+    document.getElementById('mcjarsSnapshots').addEventListener('change', loadVersions);
+
+    var applyBtn = document.getElementById('mcjarsApplyBtn');
+    applyBtn.addEventListener('click', async function () {
+        var type = typeSel.value;
+        var version = verSel.value;
+        if (!type || !version) { setStatus('Pick a software and a version first.', true); return; }
+        if (!confirm('Switch this server to ' + type + ' ' + version + '?\n\nThe server will be stopped. Back up before downgrading worlds!')) return;
+        applyBtn.disabled = true;
+        applyBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Queuing…';
+        try {
+            var res = await fetch('/servers/' + SERVER_ID + '/mcjars/apply', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: type, version: version, backup: document.getElementById('mcjarsBackup').checked })
+            });
+            var d = await res.json().catch(function () { return {}; });
+            if (d && d.success) {
+                setStatus(d.message || 'Queued — the node will stop the server, optionally back it up and swap the jar.', false);
+            } else {
+                setStatus((d && d.error) || 'Could not queue the switch.', true);
+            }
+        } catch (e) {
+            setStatus('Request failed: ' + e.message, true);
+        } finally {
+            applyBtn.disabled = false;
+            applyBtn.innerHTML = '<i class="fas fa-right-left"></i> Switch version';
+        }
+    });
+
+    loadTypes();
+})();
+
+// ===== Per-server maintenance toggle =====
+window.toggleServerMaintenance = async function () {
+    var btn = document.getElementById('maintToggleBtn');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try {
+        var res = await fetch('/servers/' + SERVER_ID + '/maintenance/toggle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        var d = await res.json().catch(function () { return {}; });
+        if (d && d.success) { window.location.reload(); return; }
+        if (typeof window.showToast === 'function') window.showToast((d && d.error) || 'Could not toggle maintenance mode', 'error');
+        btn.disabled = false;
+    } catch (e) {
+        if (typeof window.showToast === 'function') window.showToast('Request failed: ' + e.message, 'error');
+        btn.disabled = false;
+    }
+};
 
 })();
 </script>

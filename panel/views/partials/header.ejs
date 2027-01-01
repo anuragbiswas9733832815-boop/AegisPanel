@@ -243,4 +243,10 @@
     </header>
 
     <main class="page-content">
+      <% if (typeof maintenanceMode !== 'undefined' && maintenanceMode && maintenanceMode.enabled && user && user.role === 'admin') { %>
+      <div style="background: rgba(245,158,11,.12); border-bottom: 1px solid rgba(245,158,11,.5); color: #fbbf24; padding: 8px 16px; font-size: 12px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 50;">
+        <i class="fas fa-wrench"></i>
+        <span><strong>MAINTENANCE MODE ACTIVE</strong> — regular users see the 503 page. <a href="/admin/settings#maintenance" style="color: inherit; text-decoration: underline;">Manage in Admin → Settings</a></span>
+      </div>
+      <% } %>
 <% } %>
