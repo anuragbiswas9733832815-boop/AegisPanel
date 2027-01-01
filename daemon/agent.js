@@ -846,6 +846,10 @@ async function cmdStart(serverId, payload) {
   }
   const dir = serverDir(serverId);
   if (!fs.existsSync(dir)) throw new Error('Server directory missing; reinstall first');
+  // Collected in the egg branch below and injected into the console buffer
+  // right after it exists — the console is what the user reads, and a
+  // permission failure used to be visible only in this agent's log.
+  let eggPermNote = null;
 
   // CRITICAL: Validate and enforce server port from payload BEFORE starting
   const typeMarker = readTypeMarker(dir);
@@ -891,8 +895,12 @@ async function cmdStart(serverId, payload) {
     // The container runs as the image's non-root user (uid 1000 on stock yolks)
     // while this agent creates files as root — hand the directory over before
     // every boot, not just after install, so files added via the file manager
-    // or upload since the last start stay writable too.
-    await eggFixPermissions(dir, 'start', (egg.install && egg.install.image) || egg.image);
+    // or upload since the last start stay writable too. The outcome is surfaced
+    // in the server console (see consoleOutputBuffers below).
+    const permOutcome = (await eggFixPermissions(dir, 'start', (egg.install && egg.install.image) || egg.image)) || { ok: true };
+    eggPermNote = permOutcome.ok
+      ? `[aegispanel] permission check: ${permOutcome.detail || 'server directory is writable by the container user'}\n`
+      : `[aegispanel] WARNING: ${permOutcome.detail}\n`;
     const startup = eggSubstitution(egg.startup_raw || '', { port: payload.port || 25565, env: egg.env || {} }).trim();
     if (!startup) throw new Error('Egg startup command is empty — re-import the egg');
     const containerName = eggContainerName(serverId);
@@ -1033,6 +1041,7 @@ async function cmdStart(serverId, payload) {
       state.baseOffset += removeBytes;
     }
   };
+  if (eggPermNote) appendConsoleOutput(Buffer.from(eggPermNote));
   if (child.stdout) child.stdout.on('data', appendConsoleOutput);
   if (child.stderr) child.stderr.on('data', appendConsoleOutput);
 
@@ -1369,17 +1378,18 @@ function eggFixPermissionsDocker(dir, uid, gid, image) {
 
 // chown -R the server directory so the egg container can write it. `image`
 // is an image that is (almost certainly) already pulled, used by the
-// non-root path for the throwaway-root-container chown.
+// non-root path for the throwaway-root-container chown. Returns
+// { ok, detail } so callers can surface the outcome in the server console.
 async function eggFixPermissions(dir, reason, image) {
-  if (process.platform === 'win32') return;
-  if (!dir || !fs.existsSync(dir)) return;
+  if (process.platform === 'win32') return { ok: true, detail: 'permission check skipped (windows)' };
+  if (!dir || !fs.existsSync(dir)) return { ok: true, detail: 'permission check skipped (directory missing)' };
   const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
   if (isRoot) {
     const { uid, gid } = eggContainerUidGid();
     const res = require('child_process').spawnSync('chown', ['-R', `${uid}:${gid}`, dir], { timeout: 180000 });
     if (!res.error && res.status === 0) {
       log(`[egg] ${dir} chowned to ${uid}:${gid}${reason ? ` (${reason})` : ''}`);
-      return;
+      return { ok: true, detail: `directory chowned to ${uid}:${gid}` };
     }
     const detail = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr || '').trim()}`;
     log(`[egg] WARNING: chown -R ${uid}:${gid} ${dir} failed (${detail}); trying Node fallback`);
@@ -1394,16 +1404,16 @@ async function eggFixPermissions(dir, reason, image) {
       };
       await walk(dir);
       log(`[egg] ${dir} chowned to ${uid}:${gid} via Node fallback${reason ? ` (${reason})` : ''}`);
-      return;
+      return { ok: true, detail: `directory chowned to ${uid}:${gid} (Node fallback)` };
     } catch (err) {
       log(`[egg] WARNING: Node chown fallback failed for ${dir}: ${err.message}; trying a root container as a last resort`);
       const d = eggFixPermissionsDocker(dir, uid, gid, image);
       if (d.ok) {
         log(`[egg] ${dir} chowned to ${uid}:${gid} via a root container${reason ? ` (${reason})` : ''}`);
-      } else {
-        log(`[egg] WARNING: every chown strategy failed for ${dir}: ${d.detail}. The egg container will likely hit EACCES — fix manually: sudo chown -R ${uid}:${gid} "${dir}"`);
+        return { ok: true, detail: `directory chowned to ${uid}:${gid} (root container)` };
       }
-      return;
+      log(`[egg] WARNING: every chown strategy failed for ${dir}: ${d.detail}. The egg container will likely hit EACCES — fix manually: sudo chown -R ${uid}:${gid} "${dir}"`);
+      return { ok: false, detail: `every chown strategy failed (${d.detail}). Run on the node: sudo chown -R ${uid}:${gid} "${dir}"` };
     }
   }
   // Non-root agent: the host cannot chown root-owned files at all, so let a
@@ -1413,14 +1423,16 @@ async function eggFixPermissions(dir, reason, image) {
   const agent = eggAgentUidGid();
   if (!agent) {
     log(`[egg] WARNING: agent uid/gid cannot be determined on this platform — the egg container will likely hit EACCES. Fix: make the server directory writable by the container user manually.`);
-    return;
+    return { ok: false, detail: 'cannot determine agent uid/gid — make the directory writable by the container user manually' };
   }
   const r = eggFixPermissionsDocker(dir, agent.uid, agent.gid, image);
   if (r.ok) {
     log(`[egg] ${dir} chowned to ${agent.uid}:${agent.gid} via a root container (agent is not root)${reason ? ` (${reason})` : ''}`);
-    return;
+    return { ok: true, detail: `directory chowned to ${agent.uid}:${agent.gid} via a root container (runtime starts as ${agent.uid}:${agent.gid})` };
   }
-  log(`[egg] WARNING: could not chown ${dir} — agent is not root and the root-container helper failed: ${r.detail}. The egg container will run as ${agent.uid}:${agent.gid} and needs the directory to be writable by it. Fix manually: docker run --rm --user 0:0 -v "${dir}:/d" ${String(image || '').trim() || '<egg-image>'} chown -R ${agent.uid}:${agent.gid} /d`);
+  const fix = `docker run --rm --user 0:0 -v "${dir}:/d" ${String(image || '').trim() || '<egg-image>'} chown -R ${agent.uid}:${agent.gid} /d`;
+  log(`[egg] WARNING: could not chown ${dir} — agent is not root and the root-container helper failed: ${r.detail}. The egg container will run as ${agent.uid}:${agent.gid} and needs the directory to be writable by it. Fix manually: ${fix}`);
+  return { ok: false, detail: `could not chown ${dir} (agent is not root; root-container helper failed: ${r.detail}). Run on the node: ${fix}` };
 }
 
 function eggEnvArgs(env) {

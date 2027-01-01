@@ -55,3 +55,35 @@ exactly what failed and prints the fix command. `EGG_CONTAINER_UID` /
   stream only; after a crash the console may show the hint line instead of
   history.
 - The Minecraft/jar path is untouched by all of this.
+
+## Troubleshooting: the errors from a real node
+
+Symptom → cause → fix, in the order they appear in the console.
+
+1. **`npm warn EBADENGINE … required: node >=22.16, current: node v21.7.3`** —
+   the server is still running the **Node 21** image. feather-nodes and helmet 9
+   need Node ≥ 22.16, so npm cannot even install. Fix (no SSH needed):
+   server **Startup page → Docker image (runtime version) → Node.js 24 LTS**
+   (or Node.js 22 LTS) → **Switch** → **Start**. The options shown are exactly
+   the egg's declared `docker_images`; the panel does not add or manage them.
+2. **`npm error code EACCES … mkdir '/home/container/node_modules'`** — the
+   process inside the container cannot write the bind-mounted server directory.
+   Since the agent now injects a status line into the egg console, the **first
+   line of the console** says what happened:
+   - `[aegispanel] permission check: directory chowned to …` → permissions were
+     fixed automatically; an EACCES after this means something else is wrong.
+   - `[aegispanel] WARNING: …` → the fix failed; the line includes the exact
+     `docker run --rm --user 0:0 -v "<dir>:/d" <image> chown -R uid:gid /d`
+     command to run on the node. Two prerequisites that are easy to miss: the
+     agent must be **restarted after the panel/agent code is updated**
+     (`git pull` + restart the agent process), and the agent needs Docker
+     access (root, or the `docker` group) for the throwaway-root-container
+     helper. Also make sure the agent that runs on the node was itself pulled —
+     the panel and the agent are deployed separately.
+3. **`ts-node … Cannot read properties of undefined (reading 'fileExists')`** —
+   a **cascade** of (2): `npm install` died with EACCES, so `node_modules` was
+   never created and ts-node cannot load the `typescript` package beside it.
+   Fix (2) first. If it persists, the app needs `typescript` installed
+   (dependency or devDependency) or a plain `npm start`.
+4. `[✓ Server start]` followed by an immediate crash — the panel reports
+   success at spawn time; the crash above it is the real state.
