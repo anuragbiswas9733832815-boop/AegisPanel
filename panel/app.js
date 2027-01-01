@@ -9545,7 +9545,7 @@ app.post('/admin/settings/discord', requireAdmin, async (req, res) => {
         const cfg = {
             enabled: b.enabled === true || b.enabled === 'true' || b.enabled === 'on',
             clientId: String(b.clientId || '').trim().slice(0, 40),
-            clientSecret: b.clientSecret == null ? '' : String(b.clientSecret).slice(0, 200),
+            clientSecret: b.clientSecret == null ? '' : String(b.clientSecret).replace(/[\r\n\t]+/g, '').trim().slice(0, 200),
             panelUrl: String(b.panelUrl || '').trim().slice(0, 300).replace(/\/+$/, ''),
             saved: true // markers: this row was written from the settings page
         };
@@ -9570,28 +9570,49 @@ app.post('/admin/settings/discord', requireAdmin, async (req, res) => {
 
 // Validate the entered/saved credentials against Discord itself (HTTP Basic auth
 // on the application endpoint). The secret is never logged or returned.
+// Validate the Client ID/Secret pair against Discord itself. There is no
+// dedicated "ping" endpoint for OAuth2 apps — the documented way to check a
+// client_id:client_secret pair is the client credentials grant against the
+// token endpoint (HTTP Basic auth). We never store or log the returned token.
+// NOTE: GET /oauth2/applications/@me is the *Bot token* endpoint; it 401s for
+// valid client secrets — do not "simplify" back to it.
 app.post('/admin/settings/discord/test', requireAdmin, async (req, res) => {
     try {
         const b = req.body || {};
         const stored = (globalSettings && globalSettings.discordConfig) || {};
-        const clientId = String(b.clientId || '').trim() || String(stored.clientId || '').trim();
-        const clientSecret = String(b.clientSecret || '') || String(stored.clientSecret || '');
+        const clientId = (String(b.clientId || '').replace(/[\r\n\t]+/g, '').trim() || String(stored.clientId || '').trim());
+        const clientSecret = (String(b.clientSecret || '').replace(/[\r\n\t]+/g, '').trim() || String(stored.clientSecret || '').replace(/[\r\n\t]+/g, '').trim());
         if (!clientId || !clientSecret) {
             return res.json({ success: false, error: 'Enter both Client ID and Client Secret first (or save them).' });
         }
-        const r = await axios.get('https://discord.com/api/oauth2/applications/@me', {
-            auth: { username: clientId, password: clientSecret },
-            timeout: 10000,
-            validateStatus: () => true
-        });
-        if (r.status === 200) {
-            const d = r.data || {};
-            return res.json({ success: true, message: `Credentials OK — app “${d.name || 'unknown'}” (id ${d.id}). Redirect URL: <your panel URL>/auth/discord/callback — register it in Developer Portal → OAuth2 → Redirects with scopes identify + email.` });
+        // Step 1: client credentials grant (scope identify is allowed for all apps, including teams)
+        const tokenRes = await axios.post('https://discord.com/api/v10/oauth2/token',
+            new URLSearchParams({ grant_type: 'client_credentials', scope: 'identify' }).toString(), {
+                auth: { username: clientId, password: clientSecret },
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                timeout: 10000,
+                validateStatus: () => true
+            });
+        if (tokenRes.status === 401) {
+            return res.json({ success: false, error: 'Discord rejected the pair (401). Client ID and Client Secret do not match. Copy the Client Secret from Developer Portal → OAuth2 (the "Client Secret" field — NOT the Bot Token), and make sure you did not reset it after saving (a reset invalidates the old value). Also re-check for a stray space when pasting.' });
         }
-        if (r.status === 401) {
-            return res.json({ success: false, error: 'Discord rejected the Client ID/Secret (401). Re-copy both from the Developer Portal → OAuth2.' });
+        if (tokenRes.status !== 200 || !tokenRes.data || !tokenRes.data.access_token) {
+            const msg = tokenRes.data && (tokenRes.data.error_description || tokenRes.data.message || tokenRes.data.error);
+            return res.json({ success: false, error: `Discord answered HTTP ${tokenRes.status}${msg ? ': ' + msg : ''}` });
         }
-        return res.json({ success: false, error: `Discord answered HTTP ${r.status}${r.data && r.data.message ? ': ' + r.data.message : ''}` });
+        // Step 2 (best effort): identify the app for a friendlier confirmation.
+        let appNote = '';
+        try {
+            const meRes = await axios.get('https://discord.com/api/v10/oauth2/@me', {
+                headers: { Authorization: `Bearer ${tokenRes.data.access_token}` },
+                timeout: 10000,
+                validateStatus: () => true
+            });
+            const app = meRes.status === 200 && meRes.data ? meRes.data.application : null;
+            if (app && app.name) appNote = ` — app “${app.name}”${app.id ? ' (id ' + app.id + ')' : ''}`;
+        } catch { /* identification is best effort only */ }
+        const expectedRedirect = `${publicPanelUrl(req)}/auth/discord/callback`;
+        return res.json({ success: true, message: `Credentials OK${appNote}. Now register this exact redirect URL in Developer Portal → OAuth2 → Redirects: ${expectedRedirect} (scopes identify + email).` });
     } catch (err) {
         res.json({ success: false, error: 'Could not reach discord.com: ' + err.message });
     }
