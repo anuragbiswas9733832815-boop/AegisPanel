@@ -512,6 +512,28 @@ paper: {
         downloadUrl: 'https://api.papermc.io/v2/projects/waterfall/versions/{version}/builds/{build}/downloads/waterfall-{version}-{build}.jar',
         manifestUrl: 'https://api.papermc.io/v2/projects/waterfall',
         supports: ['plugins: true', 'networks: true', 'optimized: true']
+    },
+    // Apps & Sites — run directly on the node, no Docker required.
+    // Binaries are never downloaded by the panel; users upload their app.
+    static: {
+        name: 'Static Website',
+        description: 'Upload HTML/CSS/JS — served on the allocated port (no runtime)',
+        category: 'Apps & Sites',
+        icon: 'fas fa-file-code',
+        color: '#38bdf8',
+        downloadUrl: '',
+        manifestUrl: '',
+        supports: ['no-docker: true', 'static: true']
+    },
+    nodeapp: {
+        name: 'Node.js App',
+        description: 'Node.js web app — PORT/SERVER_PORT env is set (default start: npm start)',
+        category: 'Apps & Sites',
+        icon: 'fab fa-node-js',
+        color: '#22c55e',
+        downloadUrl: '',
+        manifestUrl: '',
+        supports: ['no-docker: true', 'node: true']
     }
 }
 
@@ -6284,7 +6306,9 @@ app.get('/api/versions/:serverType', async (req, res) => {
         const limit = req.query.limit ? parseInt(req.query.limit) : 50;
 
         let versions;
-        if (SERVER_SOFTWARE[serverType]) {
+        if (serverType === 'static' || serverType === 'nodeapp') {
+            versions = []; // app runtimes have no version manifest — created with version 'latest'
+        } else if (SERVER_SOFTWARE[serverType]) {
             versions = await fetchMinecraftVersions(serverType, limit);
         } else {
             const custom = await getCustomType(serverType);
@@ -6403,6 +6427,9 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
 
         version = version?.trim() || 'latest';
         server_type = String(server_type || 'vanilla').trim().toLowerCase();
+        const APP_RUNTIME_TYPES = ['static', 'nodeapp'];
+        const runtimeSpec = APP_RUNTIME_TYPES.includes(server_type) ? { kind: server_type } : null;
+        if (runtimeSpec) version = 'latest';
         ip_alias = ip_alias?.trim() || '';
         port_alias = port_alias?.trim() || '';
         // built-in type or enabled custom type — reject anything else before queueing work for the node
@@ -6481,7 +6508,7 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 version,
                 server_type,
                 JSON.stringify({ autoRestart: true, remote: true }),
-                startup_command || (eggSpec && eggSpec.startup_raw) || (customType && customType.startup_command) || DEFAULT_STARTUP_COMMAND,
+                startup_command || (eggSpec && eggSpec.startup_raw) || (customType && customType.startup_command) || (runtimeSpec ? (runtimeSpec.kind === 'nodeapp' ? 'npm start' : '') : DEFAULT_STARTUP_COMMAND),
                 parseInt(backup_limit) || 10,
                 parseInt(allocation_limit) || 5,
                 expiryIso,
@@ -6513,7 +6540,9 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                                        custom_filename: (customType && customType.filename) || 'server.jar',
                                        custom_config: (customType && customType.config_template) || 'mc_properties',
                                        custom_key: customType && customType.key } : {}),
-                ...(eggSpec ? { egg: eggSpec } : {})
+                ...(eggSpec ? { egg: eggSpec } : {}),
+                ...(runtimeSpec ? { runtime: runtimeSpec } : {}),
+                ...(runtimeSpec && startup_command ? { startup_command } : {})
             });
         } catch (err) {
             console.error(`Failed to queue create command for node ${node_id}:`, err.message);
@@ -6729,6 +6758,10 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
         
         // Custom types: resolve the download the same way the create flow does
         let reinstallPayload = { serverType: server_type, version: version, cleanOptions: cleanOptions };
+        if (server_type === 'static' || server_type === 'nodeapp') {
+            reinstallPayload.runtime = { kind: server_type };
+            if (server_type === 'nodeapp' && server.startup_command) reinstallPayload.startup_command = server.startup_command;
+        }
         const customType = await getCustomType(server_type);
         if (customType && customType.source === 'pelican') {
             let stored = {};
@@ -10135,9 +10168,12 @@ app.post('/servers/:id/settings/reinstall', requireAuth, requirePermission('sett
 
         if (server.node_id) {
             console.log(`📤 Queuing reinstall command for remote node ${server.node_id}, server ${serverId}`);
+            const _rtType = String(req.body.server_type || server.server_type || '');
             await queueNodeAction(server.node_id, serverId, 'reinstall', {
                 version: req.body.version || server.version,
-                serverType: req.body.server_type || server.server_type
+                serverType: _rtType,
+                ...((_rtType === 'static' || _rtType === 'nodeapp') ? { runtime: { kind: _rtType } } : {}),
+                ...((_rtType === 'nodeapp' && server.startup_command) ? { startup_command: server.startup_command } : {})
             });
             return res.json({ 
                 success: true, 

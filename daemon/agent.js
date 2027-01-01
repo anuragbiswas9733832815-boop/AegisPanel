@@ -769,6 +769,52 @@ async function cmdCreate(serverId, payload) {
     log(`[create] egg server ${serverId} ready (${egg.egg_key || 'egg'}, port ${port})`);
     return { ok: true, result: { serverId, type: 'egg', egg: egg.egg_key || 'egg', port } };
   }
+  if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
+    const dir = serverDir(serverId);
+    const kind = String(payload.runtime.kind);
+    const fallbackNumber = (filePath, fallback) => {
+      try {
+        const v = Number(fs.readFileSync(path.join(dir, filePath), 'utf8').trim());
+        return Number.isFinite(v) && v > 0 ? v : fallback;
+      } catch { return fallback; }
+    };
+    // cmdCreate passes ram/disk/port; reinstall does not — reuse persisted values there
+    const ramOut = (typeof ram !== 'undefined' && ram) ? ram : fallbackNumber('.ram_mb', 1024);
+    const diskOut = (typeof disk !== 'undefined' && disk) ? disk : fallbackNumber('.disk_mb', 10240);
+    const portOut = (payload.port !== undefined && Number(payload.port) > 0)
+      ? Number(payload.port)
+      : (readRuntimePort(dir) || (typeof port !== 'undefined' ? Number(port) : 0) || 25565);
+    let note = '';
+    if (kind === 'static') {
+      const www = path.join(dir, 'www');
+      ensureDir(www);
+      const indexPath = path.join(www, 'index.html');
+      if (!fs.existsSync(indexPath)) {
+        const safeName = String(name).replace(/[<&>]/g, '');
+        fs.writeFileSync(indexPath, `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${safeName}</title>\n<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;padding:2rem}code{background:#1e293b;padding:2px 8px;border-radius:6px}</style>\n</head>\n<body>\n<main>\n<h1>${safeName}</h1>\n<p>Your site is ready. Upload your HTML/CSS/JS into <code>www/</code> via the Files tab, then restart.</p>\n</main>\n</body>\n</html>\n`, 'utf8');
+        note = 'placeholder www/index.html created — upload your site via the Files tab';
+      }
+    } else {
+      if (fs.existsSync(path.join(dir, 'package.json'))) {
+        try {
+          await runNpmInstall(dir);
+          note = 'npm install completed';
+        } catch (npmErr) {
+          note = `npm install failed (${npmErr.message}) — fix dependencies and reinstall`;
+          log(`[runtime] nodeapp npm install for server ${serverId} failed: ${npmErr.message}`);
+        }
+      } else {
+        note = 'no package.json — upload your app, then reinstall to run npm install';
+      }
+    }
+    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.port'), String(portOut), 'utf8');
+    writeTypeMarker(dir, { key: kind, configTemplate: 'none', runtime: true });
+    fs.writeFileSync(path.join(dir, '.ram_mb'), String(ramOut), 'utf8');
+    fs.writeFileSync(path.join(dir, '.disk_mb'), String(diskOut), 'utf8');
+    log(`[create] app runtime ${kind} ready for server ${serverId} (port ${portOut})${note ? ' — ' + note : ''}`);
+    return { ok: true, result: { serverId, type: kind, port: portOut, note } };
+  }
   if (payload.custom_download) {
     await installCustomServer(serverId, {
       url: payload.custom_download,
@@ -864,6 +910,40 @@ async function cmdStart(serverId, payload) {
       env: { ...process.env }
     });
     type = 'egg';
+  } else if (payload.runtime || readRuntimeMarker(dir)) {
+    const rt = payload.runtime || readRuntimeMarker(dir) || {};
+    const kind = String(rt.kind || 'static');
+    const rtPort = Number(payload.port) || readRuntimePort(dir) || 25565;
+    if (kind === 'static') {
+      const rootDir = path.join(dir, 'www');
+      if (!fs.existsSync(rootDir)) throw new Error('Static site directory (www/) is missing — reinstall the server');
+      child = spawn(process.execPath, [path.join(__dirname, 'app-runtime.js'), rootDir, String(rtPort)], {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, PORT: String(rtPort) }
+      });
+      type = 'static';
+      log(`[runtime] static site serving ${rootDir} on port ${rtPort}`);
+    } else if (kind === 'nodeapp') {
+      const cmd = String(payload.startup_command || '').trim() || 'npm start';
+      const parts = cmd.match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+      const exe = parts[0];
+      if (!exe) throw new Error('App start command is empty');
+      const args = parts.slice(1).map(a => a.replace(/^"|"$/g, ''));
+      child = spawn(exe, args, {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        shell: process.platform === 'win32',
+        // Own process group on POSIX so stop can signal the wrapper (npm)
+        // and the app it spawned together instead of orphaning the app.
+        detached: process.platform !== 'win32',
+        env: { ...process.env, PORT: String(rtPort), SERVER_PORT: String(rtPort), HOST: '0.0.0.0', NODE_ENV: process.env.NODE_ENV || 'production' }
+      });
+      type = 'nodeapp';
+      log(`[runtime] nodeapp starting "${cmd}" with PORT=${rtPort}`);
+    } else {
+      throw new Error(`Unknown app runtime kind: ${kind}`);
+    }
   } else if (type === 'bedrock') {
     const exe = process.platform === 'win32' ? 'bedrock_server.exe' : path.join(dir, 'bedrock_server');
     if (process.platform !== 'win32' && fs.existsSync(path.join(dir, 'bedrock_server'))) {
@@ -985,7 +1065,8 @@ async function cmdStop(serverId, payload) {
     // The agent was restarted while the server kept running, so the original
     // stdin pipe is gone and a graceful "stop" cannot be delivered. Terminate
     // the detached JVM that is listening on the server port instead.
-    const port = getServerPort(serverId);
+    let port = getServerPort(serverId);
+    if (!port) port = readRuntimePort(serverDir(serverId));
     const listenerPid = await findListeningPid(port);
     if (!listenerPid) return { ok: true, result: { alreadyStopped: true } };
 
@@ -1032,6 +1113,21 @@ async function cmdStop(serverId, payload) {
     rotateServerLog(serverId);
     return { ok: true, result: { egg: true } };
   }
+  const runtimeStop = readRuntimeMarker(serverDir(serverId));
+  if (runtimeStop) {
+    const signalGroup = (signal) => {
+      if (process.platform !== 'win32' && child.pid) {
+        try { process.kill(-child.pid, signal); return true; } catch {}
+      }
+      try { child.kill(signal); return true; } catch {}
+      return false;
+    };
+    signalGroup('SIGTERM');
+    const stopped = await waitForExit(child, 15000);
+    if (!stopped) signalGroup('SIGKILL');
+    rotateServerLog(serverId);
+    return { ok: true, result: { runtime: runtimeStop.kind, signal: stopped ? 'SIGTERM' : 'SIGKILL' } };
+  }
   if (!force) {
     try { child.stdin.write('stop\n'); } catch {}
     const stopped = await waitForExit(child, 30000);
@@ -1075,6 +1171,52 @@ async function cmdReinstall(serverId, payload) {
     applyEggConfigFiles(serverDir(serverId), egg.config_files, { port, env: egg.env || {} });
     writeTypeMarker(serverDir(serverId), { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
     return { ok: true, result: { type: 'egg', egg: egg.egg_key || 'egg', reinstalled: true } };
+  }
+  if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
+    const dir = serverDir(serverId);
+    const kind = String(payload.runtime.kind);
+    const fallbackNumber = (filePath, fallback) => {
+      try {
+        const v = Number(fs.readFileSync(path.join(dir, filePath), 'utf8').trim());
+        return Number.isFinite(v) && v > 0 ? v : fallback;
+      } catch { return fallback; }
+    };
+    // cmdCreate passes ram/disk/port; reinstall does not — reuse persisted values there
+    const ramOut = (typeof ram !== 'undefined' && ram) ? ram : fallbackNumber('.ram_mb', 1024);
+    const diskOut = (typeof disk !== 'undefined' && disk) ? disk : fallbackNumber('.disk_mb', 10240);
+    const portOut = (payload.port !== undefined && Number(payload.port) > 0)
+      ? Number(payload.port)
+      : (readRuntimePort(dir) || (typeof port !== 'undefined' ? Number(port) : 0) || 25565);
+    let note = '';
+    if (kind === 'static') {
+      const www = path.join(dir, 'www');
+      ensureDir(www);
+      const indexPath = path.join(www, 'index.html');
+      if (!fs.existsSync(indexPath)) {
+        const safeName = String(name).replace(/[<&>]/g, '');
+        fs.writeFileSync(indexPath, `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${safeName}</title>\n<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;padding:2rem}code{background:#1e293b;padding:2px 8px;border-radius:6px}</style>\n</head>\n<body>\n<main>\n<h1>${safeName}</h1>\n<p>Your site is ready. Upload your HTML/CSS/JS into <code>www/</code> via the Files tab, then restart.</p>\n</main>\n</body>\n</html>\n`, 'utf8');
+        note = 'placeholder www/index.html created — upload your site via the Files tab';
+      }
+    } else {
+      if (fs.existsSync(path.join(dir, 'package.json'))) {
+        try {
+          await runNpmInstall(dir);
+          note = 'npm install completed';
+        } catch (npmErr) {
+          note = `npm install failed (${npmErr.message}) — fix dependencies and reinstall`;
+          log(`[runtime] nodeapp npm install for server ${serverId} failed: ${npmErr.message}`);
+        }
+      } else {
+        note = 'no package.json — upload your app, then reinstall to run npm install';
+      }
+    }
+    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.port'), String(portOut), 'utf8');
+    writeTypeMarker(dir, { key: kind, configTemplate: 'none', runtime: true });
+    fs.writeFileSync(path.join(dir, '.ram_mb'), String(ramOut), 'utf8');
+    fs.writeFileSync(path.join(dir, '.disk_mb'), String(diskOut), 'utf8');
+    log(`[create] app runtime ${kind} ready for server ${serverId} (port ${portOut})${note ? ' — ' + note : ''}`);
+    return { ok: true, result: { serverId, type: kind, port: portOut, note } };
   }
   if (payload.custom_download) {
     await installCustomServer(serverId, {
@@ -1408,7 +1550,32 @@ async function eggRunInstall(serverId, egg, dir) {
 // The panel resolves the exact download URL at create time; the node only
 // streams that one file into the server dir. No manifest fetching here.
 const TYPE_MARKER = '.aegispanel-type.json';
+const RUNTIME_MARKER = '.aegispanel-runtime.json';
 
+// Runtime servers (static sites, Node apps) persist a small marker so start/
+// stop/reinstall can find the port and kind without server.properties.
+function readRuntimeMarker(dir) {
+  try {
+    const raw = fs.readFileSync(path.join(dir, RUNTIME_MARKER), 'utf8');
+    const m = JSON.parse(raw);
+    return m && typeof m === 'object' && m.kind ? m : null;
+  } catch { return null; }
+}
+function readRuntimePort(dir) {
+  try {
+    const p = Number(fs.readFileSync(path.join(dir, '.port'), 'utf8').trim());
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  } catch { return 0; }
+}
+async function runNpmInstall(dir) {
+  const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  await execFileAsync(npmBin, ['install', '--omit=dev', '--no-audit', '--no-fund'], {
+    cwd: dir,
+    timeout: 600000,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env }
+  });
+}
 function readTypeMarker(dir) {
   try {
     const raw = fs.readFileSync(path.join(dir, TYPE_MARKER), 'utf8');
@@ -1536,7 +1703,8 @@ async function computeStats(serverId) {
     try {
       // The tracked child can be a shell wrapper (cmd.exe on Windows), so always
       // prefer the process actually listening on the server port — that is the JVM.
-      const port = getServerPort(serverId);
+      let port = getServerPort(serverId);
+      if (!port) port = readRuntimePort(serverDir(serverId));
       const listenerPid = isActuallyRunning ? await findListeningPid(port) : 0;
       const statsPid = listenerPid || javaPid || (processTracked ? child.pid : 0);
 
@@ -1642,14 +1810,17 @@ async function isServerPortListening(serverId) {
   try {
     const dir = serverDir(serverId);
     const propsFile = path.join(dir, 'server.properties');
-    
-    if (!fs.existsSync(propsFile)) {
-      return false;
+    // Runtime servers (static sites, Node apps) have no server.properties —
+    // their port lives in the .port marker file written at create time.
+    let port = readRuntimePort(dir);
+    if (!port) {
+      if (!fs.existsSync(propsFile)) {
+        return false;
+      }
+      const content = fs.readFileSync(propsFile, 'utf8');
+      const props = parseProperties(content);
+      port = Number(props['server-port']) || 25565;
     }
-    
-    const content = fs.readFileSync(propsFile, 'utf8');
-    const props = parseProperties(content);
-    const port = Number(props['server-port']) || 25565;
     
     // Try to connect to the port to verify server is listening
     return new Promise((resolve) => {
@@ -1950,7 +2121,8 @@ function buildPlayerCommand(action, name, reason) {
 async function cmdConsoleCommand(serverId, payload) {
   const child = serverProcesses.get(serverId);
   if (!child) {
-    const port = getServerPort(serverId);
+    let port = getServerPort(serverId);
+    if (!port) port = readRuntimePort(serverDir(serverId));
     const listenerPid = await findListeningPid(port);
     if (listenerPid) {
       throw new Error('Server is running detached after an agent restart; restart the server from the panel to re-enable console commands');
@@ -2930,9 +3102,27 @@ async function cmdPropertiesRead(serverId) {
 
 async function cmdPropertiesSave(serverId, payload) {
   const p = path.join(serverDir(serverId), 'server.properties');
+  // Port-validation nudges from the panel carry {port, action:'update_port'}.
+  // They only apply when a properties file already exists — app/egg runtimes
+  // have no server.properties and must not grow one at startup.
+  if (payload && payload.properties == null && (payload.action === 'update_port' || payload.port != null)) {
+    const port = Number(payload.port);
+    if (!Number.isFinite(port)) throw new Error('Invalid port for update_port');
+    if (!fs.existsSync(p)) {
+      log(`[properties] update_port: no server.properties for server ${serverId} — nothing to do`);
+      return { ok: true, result: { saved: false, count: 0, skipped: 'no properties file' } };
+    }
+    const count = applyPropertyUpdates(p, { 'server-port': port });
+    log(`[properties] update_port: set server-port=${port} in ${p}`);
+    return { ok: true, result: { saved: true, count } };
+  }
+  const updates = payload.properties || {};
+  if (!fs.existsSync(p) && Object.keys(updates).length === 0) {
+    return { ok: true, result: { saved: false, count: 0, skipped: 'nothing to apply' } };
+  }
   ensureDir(path.dirname(p));
 
-  const count = applyPropertyUpdates(p, payload.properties || {});
+  const count = applyPropertyUpdates(p, updates);
   log(`[properties] Applied ${count} key(s) to ${p} (comments and untouched lines preserved)`);
   return { ok: true, result: { saved: true, count } };
 }

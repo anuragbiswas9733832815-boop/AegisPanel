@@ -14,3 +14,6 @@ daemon/database.db
 daemon/config.json
 package-lock.json
 panel/eggs-cache/
+# Node runtime data — must never be committed
+daemon/servers/
+daemon/logs/
