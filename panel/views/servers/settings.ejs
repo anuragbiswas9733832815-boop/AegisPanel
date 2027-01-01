@@ -206,6 +206,41 @@
 /* ---------- Button loading ---------- */
 .btn-loading { opacity: 0.6; pointer-events: none; }
 
+/* ---------- Egg runtime tile ---------- */
+.egg-settings-tile {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    background: var(--bg-dark);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 14px 16px;
+}
+.egg-settings-tile > i {
+    font-size: 20px;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+.egg-settings-meta { min-width: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+.egg-settings-key {
+    margin-left: 8px;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.egg-settings-img {
+    display: inline-block;
+    margin-top: 6px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 11px;
+    background: var(--bg-black);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 8px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
 /* ---------- Select loading ---------- */
 .select-loading {
     opacity: 0.6;
@@ -216,6 +251,7 @@
 <%
   /* Safe defaults */
   const _server = server || {};
+  const _egg = (typeof eggView !== 'undefined' && eggView) ? eggView : null;
   const _software = (serverSoftware && typeof serverSoftware === 'object') ? serverSoftware : {};
   const _versions = Array.isArray(versions) ? versions : [];
   const _diskUsage = typeof diskUsage !== 'undefined' ? diskUsage : null;
@@ -269,6 +305,25 @@
                                maxlength="64">
                     </div>
 
+                    <% if (_egg) { %>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Server Type</label>
+                        <div class="egg-settings-tile">
+                            <i class="fas fa-box"></i>
+                            <div class="egg-settings-meta">
+                                <strong><%= escHtml(_egg.name) %></strong>
+                                <span class="egg-settings-key">egg: <%= escHtml(_egg.eggKey) %></span><br>
+                                <code class="egg-settings-img"><%= escHtml(_egg.image) %></code>
+                            </div>
+                        </div>
+                        <div class="admin-form-hint">
+                            This server runs the imported <strong><%= escHtml(_egg.name) %></strong> egg in Docker — it is not a Minecraft server.
+                            The image, startup command and stop command are managed by the egg
+                            (Admin &rarr; Servers &rarr; Edit); environment variables live on the
+                            <a href="/servers/<%= _server.id %>/startup">Startup page</a>.
+                        </div>
+                    </div>
+                    <% } else { %>
                     <div class="field-row cols-2">
                         <div class="admin-form-group" style="margin-bottom:0;">
                             <label>Server Type</label>
@@ -302,6 +357,7 @@
                             </select>
                         </div>
                     </div>
+                    <% } %>
 
                     <div class="admin-form-group" style="margin-top:16px;margin-bottom:0;">
                         <label>Description <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
@@ -379,6 +435,7 @@
     const SERVER_NAME = String('<%= escAttr(_server.name) %>');
     const ORIGINAL_TYPE = String('<%= _server.server_type %>');
     const ORIGINAL_VERSION = String('<%= _server.version %>');
+    const IS_EGG = <%= _egg ? 'true' : 'false' %>;
 
     /* ================================================
        Toast wrapper
@@ -474,10 +531,13 @@
 
         const body = {
             name,
-            description: descInput.value.trim(),
-            version: versionInput.value,
-            serverType: typeInput.value
+            description: descInput.value.trim()
         };
+        // Egg/runtime servers have no type selects — the backend ignores them there anyway
+        if (typeInput && versionInput) {
+            body.version = versionInput.value;
+            body.serverType = typeInput.value;
+        }
 
         const original = btn.innerHTML;
         btn.disabled = true;
@@ -512,7 +572,9 @@
        ================================================ */
     window.reinstallServer = async function () {
         const confirmed = await Modal.confirm(
-            'Reinstall server? Core files will be re-downloaded and may overwrite existing files. Back up your world first!',
+            IS_EGG
+                ? 'Reinstall server? The egg install script (if trusted) re-runs and config files are re-patched. Existing files in the server directory are kept. Continue?'
+                : 'Reinstall server? Core files will be re-downloaded and may overwrite existing files. Back up your world first!',
             {
                 title: 'Reinstall Server',
                 confirmText: 'Reinstall',

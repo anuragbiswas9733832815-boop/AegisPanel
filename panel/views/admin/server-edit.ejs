@@ -522,14 +522,52 @@
                     </div>
                 </div>
 
-                <!-- Advanced -->
+                <% const _egg = (typeof eggInfo !== 'undefined' && eggInfo) ? eggInfo : null; %>
+                <% const _st = String(editServer.server_type || '').toLowerCase(); %>
+                <% const _isJava = !_egg && ['vanilla','purpur','spigot','bukkit','fabric','forge','quilt'].includes(_st); %>
+
+                <!-- Advanced / Egg Runtime -->
                 <div class="admin-card edit-server-section" style="margin-bottom:24px;">
                     <div class="admin-card-header">
-                        <h6><i class="fas fa-terminal"></i> Advanced</h6>
+                        <h6><i class="fas fa-terminal"></i> <%= _egg ? 'Egg Runtime' : 'Advanced' %></h6>
+                        <% if (_egg) { %><span style="font-size:11px;color:var(--text-muted);font-family:'JetBrains Mono','Fira Code',monospace;"><%= _egg.eggKey %></span><% } %>
                     </div>
                     <div class="admin-card-body">
+                        <% if (_egg) { %>
+                        <div class="admin-form-group">
+                            <label>Docker Image</label>
+                            <select name="egg_image" class="admin-form-control" style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;">
+                                <% const _known = _egg.images.map(i => i.image); %>
+                                <% _egg.images.forEach(function (img) { %>
+                                    <option value="<%= img.image %>" <%= img.image === _egg.current ? 'selected' : '' %>><%= img.label %> — <%= img.image %></option>
+                                <% }); %>
+                                <% if (_egg.current && !_known.includes(_egg.current)) { %>
+                                    <option value="<%= _egg.current %>" selected><%= _egg.current %> (current)</option>
+                                <% } %>
+                            </select>
+                            <div class="admin-form-hint">The image the container runs. Applies on next start; reinstall keeps it as long as it is one of the egg's images.</div>
+                        </div>
+                        <div class="admin-form-group">
+                            <label>Egg Startup Command</label>
+                            <textarea name="egg_startup_raw" class="admin-form-control" rows="2"
+                                      style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;"
+                                      placeholder="npx ts-node --esm /home/container/app.js"><%= _egg.currentStartup %></textarea>
+                            <div class="admin-form-hint">
+                                <code style="color:var(--text-primary);">{{VAR}}</code> placeholders are resolved from the egg environment;
+                                <code style="color:var(--text-primary);">$VAR</code> is expanded by the container's shell.
+                                Applies on next start — env can be edited by users on the server's Startup page.
+                            </div>
+                        </div>
                         <div class="admin-form-group" style="margin-bottom:0;">
-                            <label>Java Startup Command <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+                            <label>Stop Command</label>
+                            <input type="text" name="egg_stop_command" class="admin-form-control"
+                                   style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;"
+                                   value="<%= _egg.currentStop %>" maxlength="100">
+                            <div class="admin-form-hint">Sent to the container to stop it. <code>^C</code> sends SIGINT. Applies on next stop/start.</div>
+                        </div>
+                        <% } else { %>
+                        <div class="admin-form-group" style="margin-bottom:0;">
+                            <label><%= _isJava ? 'Java Startup Command' : 'Startup Command' %> <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
                             <textarea name="startup_command" class="admin-form-control" rows="2"
                                       style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;"
                                       placeholder="java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui"><%= editServer.startup_command || '' %></textarea>
@@ -539,6 +577,7 @@
                                 <code style="color:var(--text-primary);">{jar}</code> — leave empty for default
                             </div>
                         </div>
+                        <% } %>
                     </div>
                 </div>
 

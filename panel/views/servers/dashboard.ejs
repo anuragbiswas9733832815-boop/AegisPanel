@@ -17,7 +17,9 @@
 
   var serverAddr = (server.node_ip_alias || server.node_ip || server.server_ip || 'localhost') + ':' + server.port;
   var serverType = (server.server_type || 'vanilla');
-  var serverTypeLabel = serverType.charAt(0).toUpperCase() + serverType.slice(1);
+  var _eggInfo = null;
+  try { _eggInfo = server.egg_config ? JSON.parse(server.egg_config) : null; } catch (e) { _eggInfo = null; }
+  var serverTypeLabel = _eggInfo ? String(_eggInfo.name || 'Egg') : (serverType.charAt(0).toUpperCase() + serverType.slice(1));
 %>
 
 <style>
