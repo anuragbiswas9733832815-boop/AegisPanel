@@ -1,0 +1,270 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+.types-page { padding: 20px; max-width: 1500px; margin: 0 auto; }
+.types-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.types-title { margin: 0; font-size: 24px; font-weight: 700; color: var(--text-white); display: flex; align-items: center; gap: 12px; }
+.types-title i { opacity: 0.85; font-size: 20px; }
+.types-sub { color: var(--text-muted); font-size: 12px; margin-top: 4px; }
+.field-row { display: grid; gap: 14px; margin-bottom: 14px; }
+.field-row.cols-2 { grid-template-columns: 1fr 1fr; }
+@media (max-width: 760px) { .field-row.cols-2 { grid-template-columns: 1fr; } }
+.admin-form-group { display: flex; flex-direction: column; gap: 6px; }
+.admin-form-group label { font-size: 0.78rem; color: var(--text-secondary); font-weight: 600; letter-spacing: 0.3px; }
+.admin-form-hint { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; line-height: 1.5; }
+.admin-form-group label .required { color: #f87171; }
+.admin-form-control { padding: 9px 12px; background: var(--bg-card); color: var(--text-white); border: 1px solid var(--border); border-radius: 8px; font-size: 0.88rem; width: 100%; box-sizing: border-box; }
+.admin-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md, 12px); }
+.admin-card-header { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.admin-card-header h6 { margin: 0; font-size: 0.95rem; color: var(--text-white); }
+.type-flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.35); color: #4ade80; font-size: 0.88rem; }
+.type-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:0.68rem; font-weight:700; letter-spacing:0.5px; background: rgba(124,77,255,0.18); color:#b79cff; vertical-align: middle; margin-left: 6px; }
+</style>
+
+<div class="types-page">
+    <div class="types-header">
+        <div>
+            <h1 class="types-title"><i class="fas fa-cubes"></i> Server Types</h1>
+            <div class="types-sub">Data-driven install specs for software beyond the built-in catalog<% if (msg) { %> — <%= msg %><% } %></div>
+        </div>
+    </div>
+
+    <% if (msg) { %><div class="type-flash"><%= msg %></div><% } %>
+
+    <!-- Types table -->
+    <div class="admin-card" style="margin-bottom: 20px;">
+        <div class="admin-card-header"><h6><i class="fas fa-list"></i> Defined Types (<%= types.length %>)</h6></div>
+        <div class="admin-card-body" style="padding: 0;">
+            <% if (!types.length) { %>
+            <div style="padding: 32px 16px; text-align: center; color: var(--text-muted);">No custom server types yet — add one below.</div>
+            <% } else { %>
+            <div style="overflow-x:auto;">
+                <table style="width:100%;border-collapse:collapse;font-size:0.86rem;">
+                    <thead>
+                        <tr>
+                            <th style="text-align:left;padding:12px 14px;color:var(--text-secondary);font-size:0.72rem;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1px solid var(--border);">Type</th>
+                            <th style="text-align:left;padding:12px 14px;color:var(--text-secondary);font-size:0.72rem;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1px solid var(--border);">Key</th>
+                            <th style="text-align:left;padding:12px 14px;color:var(--text-secondary);font-size:0.72rem;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1px solid var(--border);">Category</th>
+                            <th style="text-align:left;padding:12px 14px;color:var(--text-secondary);font-size:0.72rem;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1px solid var(--border);">Servers</th>
+                            <th style="text-align:left;padding:12px 14px;color:var(--text-secondary);font-size:0.72rem;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1px solid var(--border);">Status</th>
+                            <th style="text-align:right;padding:12px 14px;color:var(--text-secondary);font-size:0.72rem;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1px solid var(--border);">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% types.forEach(function(t) { %>
+                        <tr>
+                            <td style="padding:10px 12px;">
+                                <span style="display:inline-flex;align-items:center;gap:8px;">
+                                    <i class="<%= t.icon || 'fas fa-cube' %>" style="color:<%= t.color || '#4CAF50' %>;width:18px;text-align:center;"></i>
+                                    <strong><%= t.name %></strong>
+                                </span>
+                            </td>
+                            <td style="padding:10px 12px;font-family:monospace;font-size:0.85rem;"><%= t.key %></td>
+                            <td style="padding:10px 12px;font-size:0.85rem;"><%= t.category %></td>
+                            <td style="padding:10px 12px;font-size:0.85rem;"><%= counts[t.key] || 0 %></td>
+                            <td style="padding:10px 12px;font-size:0.82rem;">
+                                <% if (t.enabled) { %><span style="color:#22c55e;">● Enabled</span><% } else { %><span style="color:#ef4444;">● Disabled</span><% } %>
+                            </td>
+                            <td style="padding:10px 12px;text-align:right;white-space:nowrap;">
+                                <a class="admin-btn" style="padding:4px 10px;font-size:12px;text-decoration:none;" href="/admin/server-types?edit=<%= t.id %>#typeForm">Edit</a>
+                                <form method="POST" action="/admin/server-types/<%= t.id %>/toggle" style="display:inline;">
+                                    <button type="submit" class="admin-btn" style="padding:4px 10px;font-size:12px;"><%= t.enabled ? 'Disable' : 'Enable' %></button>
+                                </form>
+                                <form method="POST" action="/admin/server-types/<%= t.id %>/delete" style="display:inline;" onsubmit="return confirm('Delete <%= t.name %>? Servers already using it keep it stored, but new installs will no longer offer it.');">
+                                    <button type="submit" class="admin-btn" style="padding:4px 10px;font-size:12px;color:#ef4444;">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            <% } %>
+        </div>
+    </div>
+
+    <!-- ============ ADD / EDIT FORM ============ -->
+    <%
+        const t = editType || {};
+        const val = (k, dflt) => (t[k] != null ? t[k] : (dflt != null ? dflt : ''));
+        const isEdit = !!editType;
+    %>
+    <form method="POST" action="/admin/server-types/save" id="typeForm">
+        <% if (isEdit) { %><input type="hidden" name="id" value="<%= t.id %>"><% } %>
+
+        <div class="admin-card" style="margin-bottom:18px;">
+            <div class="admin-card-header"><h6><i class="fas fa-id-card"></i> <%= isEdit ? 'Edit Type — ' + t.name : 'Add New Type' %></h6></div>
+            <div class="admin-card-body" style="padding:16px;">
+                <div class="field-row cols-2">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Name <span class="required">*</span></label>
+                        <input name="name" class="admin-form-control" required value="<%= val('name') %>" placeholder="Folia" maxlength="80">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Key <span class="required">*</span> <span style="color:var(--text-secondary);font-weight:normal;">(used in URLs, immutable)</span></label>
+                        <input name="key" class="admin-form-control" required pattern="[a-z0-9_\-]{2,32}" value="<%= val('key') %>" placeholder="folia" maxlength="32" <%= isEdit ? 'readonly' : '' %>>
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Category</label>
+                        <input name="category" class="admin-form-control" value="<%= val('category', 'Custom') %>" placeholder="Java Edition" maxlength="60">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Description</label>
+                        <input name="description" class="admin-form-control" value="<%= val('description') %>" placeholder="Multithreaded Folia server software" maxlength="500">
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Icon (Font Awesome)</label>
+                        <input name="icon" class="admin-form-control" value="<%= val('icon', 'fas fa-cube') %>" placeholder="fas fa-cube" maxlength="60">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Color</label>
+                        <input name="color" type="color" class="admin-form-control" value="<%= val('color', '#4CAF50') %>" style="height:38px;padding:2px 6px;">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Download source -->
+        <div class="admin-card" style="margin-bottom:18px;">
+            <div class="admin-card-header"><h6><i class="fas fa-download"></i> Download Source</h6></div>
+            <div class="admin-card-body" style="padding:16px;">
+                <div class="admin-form-group">
+                    <label>Version manifest URL <span style="color:var(--text-secondary);font-weight:normal;">(optional — leave empty for a fixed "latest")</span></label>
+                    <input name="versions_url" class="admin-form-control" value="<%= val('versions_url') %>" placeholder="https://terraria.org/api/version">
+                </div>
+                <div class="field-row cols-2">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>JSON path to versions array</label>
+                        <input name="versions_path" class="admin-form-control" value="<%= val('versions_path', 'versions') %>" placeholder="versions  (use a.b.c for nested, empty = root)">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Version field (if items are objects)</label>
+                        <input name="version_field" class="admin-form-control" value="<%= val('version_field') %>" placeholder="name  (empty = items are plain strings)">
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Filter field</label>
+                        <input name="version_filter_field" class="admin-form-control" value="<%= val('version_filter_field') %>" placeholder="channel  (optional)">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Filter value</label>
+                        <input name="version_filter_value" class="admin-form-control" value="<%= val('version_filter_value') %>" placeholder="stable  (optional)">
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Sort</label>
+                        <select name="version_sort" class="admin-form-control">
+                            <% ['none','desc','asc'].forEach(function(s) { %><option value="<%= s %>" <%= (t.version_sort || 'none') === s ? 'selected' : '' %>><%= s === 'desc' ? 'Newest first' : (s === 'asc' ? 'Oldest first' : 'As provided by the API') %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Max versions shown</label>
+                        <input name="limit_versions" type="number" min="1" max="200" class="admin-form-control" value="<%= val('limit_versions', 30) %>">
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Builds manifest URL <span style="color:var(--text-secondary);font-weight:normal;">(optional — for per-build downloads)</span></label>
+                        <input name="builds_url" class="admin-form-control" value="<%= val('builds_url') %>" placeholder="https://fill.papermc.io/v3/projects/folia/versions/{version}/builds">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Builds JSON path (empty = root)</label>
+                        <input name="builds_path" class="admin-form-control" value="<%= val('builds_path') %>" placeholder="builds  (optional)">
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Build id field</label>
+                        <input name="build_id_field" class="admin-form-control" value="<%= val('build_id_field', 'id') %>" placeholder="id">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Build URL field <span style="color:var(--text-secondary);font-weight:normal;">(empty = template below)</span></label>
+                        <input name="build_url_field" class="admin-form-control" value="<%= val('build_url_field') %>" placeholder="downloads.application.url">
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Download URL <span class="required">*</span></label>
+                        <input name="download_url" class="admin-form-control" required value="<%= val('download_url') %>" placeholder="https://example.com/server-{version}.jar  (or {build})">
+                        <div class="admin-form-hint">Placeholders <code>{version}</code> and <code>{build}</code> are substituted. The node downloads <strong>exactly this file</strong>.</div>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Filename</label>
+                        <input name="filename" class="admin-form-control" value="<%= val('filename', 'server.jar') %>" placeholder="server.jar" maxlength="80">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Install & run -->
+        <div class="admin-card" style="margin-bottom:18px;">
+            <div class="admin-card-header"><h6><i class="fas fa-terminal"></i> Install &amp; Run</h6></div>
+            <div class="admin-card-body" style="padding:16px;">
+                <div class="field-row cols-2">
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Config template</label>
+                        <select name="config_template" class="admin-form-control">
+                            <% [['mc_properties','Minecraft server.properties'],['velocity','Velocity proxy (velocity.toml)'],['bungee','BungeeCord (config.yml)'],['nukkit','Nukkit (nukkit.yml)'],['none','None — do not write configs']].forEach(function(pair) { %>
+                            <option value="<%= pair[0] %>" <%= (t.config_template || 'mc_properties') === pair[0] ? 'selected' : '' %>><%= pair[1] %></option>
+                            <% }) %>
+                        </select>
+                        <div class="admin-form-hint">What the node writes into the server directory at install time, and which files the port enforcer manages.</div>
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:0;">
+                        <label>Startup command <span style="color:var(--text-secondary);font-weight:normal;">(optional)</span></label>
+                        <input name="startup_command" class="admin-form-control" value="<%= val('startup_command') %>" placeholder="java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui" maxlength="300">
+                        <div class="admin-form-hint">Placeholders: <code>{ram}</code> <code>{xms}</code> <code>{jar}</code>. Empty = panel default for Java.</div>
+                    </div>
+                </div>
+                <div class="field-row cols-2" style="margin-top:14px;">
+                    <label style="display:flex;align-items:center;gap:10px;font-size:0.88rem;color:var(--text-white);cursor:pointer;">
+                        <input type="checkbox" name="enabled" value="on" <%= (t.enabled == null || t.enabled) ? 'checked' : '' %>> Enabled (shown in the create-server list)
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:40px;">
+            <button type="button" class="admin-btn" id="previewBtn" style="margin-right:auto;"><i class="fas fa-flask"></i> Preview (fetch versions &amp; first download)</button>
+            <button type="submit" class="admin-btn" style="background:var(--primary, #4CAF50);border-color:transparent;"><i class="fas fa-save"></i> <%= isEdit ? 'Save Changes' : 'Add Type' %></button>
+        </div>
+    </form>
+
+    <div id="previewResult" style="display:none;margin-top:-28px;margin-bottom:32px;padding:12px 16px;border-radius:8px;font-size:0.85rem;"></div>
+</div>
+
+<script>
+document.getElementById('previewBtn').addEventListener('click', async function () {
+    const box = document.getElementById('previewResult');
+    box.style.display = 'block';
+    box.style.background = 'rgba(255,255,255,0.05)';
+    box.style.border = '1px solid var(--border)';
+    box.textContent = 'Resolving latest version and probing download URL…';
+    try {
+        const form = document.getElementById('typeForm');
+        const data = new URLSearchParams(new FormData(form));
+        const res = await fetch('/admin/server-types/preview', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: data });
+        const json = await res.json();
+        if (!res.ok) { box.textContent = 'Preview failed: ' + (json.error || res.status); box.style.borderColor = '#ef4444'; return; }
+        const size = json.contentLength ? ' — ' + (json.contentLength / 1048576).toFixed(1) + ' MB' : '';
+        box.innerHTML = '';
+        const b = document.createElement('div');
+        b.innerHTML = '<strong>Latest:</strong> ' + (json.latestVersion || '?') + (json.build ? ' (build ' + json.build + ')' : '') + '<br>' +
+            '<strong>Download:</strong> <code>' + json.url + '</code>' + size + '<br>' +
+            '<strong>Reachable:</strong> ' + (json.reachable ? '✅ yes' : '❌ HEAD failed (check the URL/auth — node downloads must not need credentials)') +
+            (json.versions && json.versions.length ? '<br><strong>Versions:</strong> ' + json.versions.slice(0, 10).join(', ') + (json.versions.length > 10 ? '…' : '') : '');
+        box.appendChild(b);
+        box.style.borderColor = json.reachable ? '#22c55e' : '#ef4444';
+    } catch (err) {
+        box.textContent = 'Preview failed: ' + err.message;
+        box.style.borderColor = '#ef4444';
+    }
+});
+</script>
+
+<%- include('../partials/footer') %>

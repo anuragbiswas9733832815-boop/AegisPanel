@@ -749,9 +749,22 @@ async function cmdCreate(serverId, payload) {
   const ram = payload.ram || 1024;
   const disk = payload.disk || 10240;  // in MB
   
-  await downloadServer(serverId, type, version);
-  await ensureEula(serverId);
-  await writeDefaultConfig(serverId, type, port, name);
+  const dirPath = serverDir(serverId);
+  if (payload.custom_download) {
+    await installCustomServer(serverId, {
+      url: payload.custom_download,
+      filename: payload.custom_filename || 'server.jar',
+      configTemplate: payload.custom_config || 'mc_properties',
+      typeKey: payload.custom_key || 'custom'
+    });
+    if (String(payload.custom_config || 'mc_properties') === 'mc_properties') await ensureEula(serverId);
+    writeDefaultConfig(serverId, templateToBuiltin(payload.custom_config || 'mc_properties'), port, name);
+  } else {
+    await downloadServer(serverId, type, version);
+    await ensureEula(serverId);
+    writeDefaultConfig(serverId, type, port, name);
+    writeTypeMarker(dirPath, { key: type, configTemplate: templateForBuiltin(type) });
+  }
   
   // Write allocated RAM and DISK to files for stats calculation
   fs.writeFileSync(path.join(dir, '.ram_mb'), String(ram), 'utf8');
@@ -769,7 +782,9 @@ async function cmdStart(serverId, payload) {
   if (!fs.existsSync(dir)) throw new Error('Server directory missing; reinstall first');
 
   // CRITICAL: Validate and enforce server port from payload BEFORE starting
-  if (payload.port) {
+  const typeMarker = readTypeMarker(dir);
+  const skipProps = typeMarker && String(typeMarker.configTemplate || '') === 'none';
+  if (payload.port && !skipProps) {
     try {
       const propsFile = path.join(dir, 'server.properties');
       if (fs.existsSync(propsFile)) {
@@ -949,9 +964,21 @@ async function cmdReinstall(serverId, payload) {
   const port = payload.port || 25565;
   const name = payload.name || `Server-${serverId}`;
   // Only refresh software/config, keep world and player data
+  if (payload.custom_download) {
+    await installCustomServer(serverId, {
+      url: payload.custom_download,
+      filename: payload.custom_filename || 'server.jar',
+      configTemplate: payload.custom_config || 'mc_properties',
+      typeKey: payload.custom_key || 'custom'
+    });
+    if (String(payload.custom_config || 'mc_properties') === 'mc_properties') await ensureEula(serverId);
+    writeDefaultConfig(serverId, templateToBuiltin(payload.custom_config || 'mc_properties'), port, name);
+    return { ok: true, result: { type: payload.custom_key || 'custom', version, custom: true } };
+  }
   await downloadServer(serverId, type, version);
   await ensureEula(serverId);
-  await writeDefaultConfig(serverId, type, port, name);
+  writeDefaultConfig(serverId, type, port, name);
+  writeTypeMarker(serverDir(serverId), { key: type, configTemplate: templateForBuiltin(type) });
   return { ok: true, result: { type, version } };
 }
 
@@ -962,6 +989,87 @@ async function cmdDelete(serverId) {
     await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
   }
   return { ok: true, result: {} };
+}
+
+// ------------------------------------------------------------
+// Custom (data-driven) server types
+// ------------------------------------------------------------
+// The panel resolves the exact download URL at create time; the node only
+// streams that one file into the server dir. No manifest fetching here.
+const TYPE_MARKER = '.aegispanel-type.json';
+
+function readTypeMarker(dir) {
+  try {
+    const raw = fs.readFileSync(path.join(dir, TYPE_MARKER), 'utf8');
+    const m = JSON.parse(raw);
+    return m && typeof m === 'object' ? m : null;
+  } catch { return null; }
+}
+
+function writeTypeMarker(dir, info) {
+  try {
+    fs.writeFileSync(path.join(dir, TYPE_MARKER), JSON.stringify({ ...info, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+  } catch (err) {
+    log(`[custom] warning: could not write type marker: ${err.message}`);
+  }
+}
+
+function templateForBuiltin(type) {
+  switch (String(type || '').toLowerCase()) {
+    case 'velocity': return 'velocity';
+    case 'bungeecord':
+    case 'waterfall': return 'bungee';
+    case 'nukkit': return 'nukkit';
+    case 'bedrock': return 'mc_properties';
+    default: return 'mc_properties';
+  }
+}
+
+function templateToBuiltin(template) {
+  switch (String(template || 'mc_properties')) {
+    case 'velocity': return 'velocity';
+    case 'bungee': return 'bungeecord';
+    case 'nukkit': return 'nukkit';
+    case 'none': return 'none';
+    default: return 'vanilla';
+  }
+}
+
+async function installCustomServer(serverId, { url, filename, configTemplate, typeKey }) {
+  const u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) throw new Error('custom_download must be an http(s) URL');
+  const dir = serverDir(serverId);
+  ensureDir(dir);
+  const safeName = path.basename(String(filename || 'server.jar').replace(/\\/g, '/'))
+    .replace(/[^\w.\-]+/g, '_').replace(/^\.+/, '') || 'server.jar';
+  const target = path.join(dir, safeName);
+
+  log(`[custom] downloading ${u} -> ${safeName}`);
+  const res = await axios({
+    url: u, method: 'GET', responseType: 'stream', timeout: 600000,
+    maxRedirects: 10, maxContentLength: 3 * 1024 * 1024 * 1024,
+    headers: { 'User-Agent': 'AegisPanelAgent/1.0' }
+  });
+
+  let written = 0;
+  await new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(target + '.part');
+    res.data.on('data', (chunk) => {
+      written += chunk.length;
+      if (written > 3 * 1024 * 1024 * 1024) {
+        out.destroy(new Error('download exceeded 3 GB'));
+      }
+    });
+    res.data.pipe(out);
+    out.on('finish', resolve);
+    out.on('error', reject);
+    res.data.on('error', reject);
+  });
+  fs.renameSync(target + '.part', target);
+  const size = fs.statSync(target).size;
+  log(`[custom] saved ${target} (${size} bytes)`);
+  writeTypeMarker(dir, { key: typeKey || 'custom', configTemplate: configTemplate || 'mc_properties' });
+  return { filename: safeName, size };
 }
 
 // ------------------------------------------------------------

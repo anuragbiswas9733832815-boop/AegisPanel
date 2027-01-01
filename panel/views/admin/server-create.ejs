@@ -366,6 +366,11 @@
                                     <optgroup label="Bedrock">
                                         <option value="bedrock">Bedrock Dedicated</option>
                                     </optgroup>
+                                    <% if (typeof customTypes !== 'undefined' && customTypes.length) { %>
+                                    <optgroup label="Custom">
+                                        <% customTypes.forEach(function(t) { %><option value="<%= t.key %>"><%= t.name %></option><% }) %>
+                                    </optgroup>
+                                    <% } %>
                                 </select>
                             </div>
                             <div class="admin-form-group" style="margin-bottom:0;">

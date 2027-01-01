@@ -12,3 +12,5 @@ daemon/database.db
 .aegispanel-update-status.json.tmp
 # Wings node token lives here after install — never track it
 daemon/config.json
+package-lock.json
+panel/eggs-cache/

@@ -512,7 +512,141 @@ paper: {
         manifestUrl: 'https://api.papermc.io/v2/projects/waterfall',
         supports: ['plugins: true', 'networks: true', 'optimized: true']
     }
-};
+}
+
+// ================================================
+// CUSTOM SERVER TYPES (admin-defined, data-driven)
+// ================================================
+// Admins describe a game/server distribution declaratively (version manifest
+// URL + download URL template) so new servers install without code changes.
+// The panel resolves the direct download URL at server-create time and hands
+// it to the node; the node never fetches the manifest itself.
+const CUSTOM_TYPE_UA = 'AegisPanel/1.0 (+https://github.com/anuragbiswas9733832815-boop/AegisPanel)';
+const CUSTOM_TYPE_TEMPLATES = ['mc_properties', 'velocity', 'bungee', 'nukkit', 'none'];
+const CUSTOM_TYPE_SORTS = ['none', 'desc', 'asc'];
+
+function safeJsonParse(raw, fallback) {
+    try { const v = JSON.parse(raw); return v == null ? fallback : v; } catch { return fallback; }
+}
+function getPathByDot(data, dotPath) {
+    const pathStr = String(dotPath == null ? '' : dotPath).trim();
+    if (!pathStr) return data;
+    let cur = data;
+    for (const part of pathStr.split('.')) {
+        if (cur == null || typeof cur !== 'object') return undefined;
+        cur = cur[part];
+    }
+    return cur;
+}
+function naturalCompare(a, b) {
+    const ax = String(a).split(/(\d+)/);
+    const bx = String(b).split(/(\d+)/);
+    for (let i = 0; i < Math.max(ax.length, bx.length); i++) {
+        const x = ax[i], y = bx[i];
+        if (x === undefined) return -1;
+        if (y === undefined) return 1;
+        const xn = /^\d+$/.test(x) ? parseInt(x, 10) : NaN;
+        const yn = /^\d+$/.test(y) ? parseInt(y, 10) : NaN;
+        if (!Number.isNaN(xn) && !Number.isNaN(yn)) { if (xn !== yn) return xn - yn; }
+        else { const c = x.localeCompare(y); if (c !== 0) return c; }
+    }
+    return 0;
+}
+async function getCustomType(key, includeDisabled = false) {
+    return dbGet('SELECT * FROM custom_server_types WHERE key = ?' + (includeDisabled ? '' : ' AND enabled = 1'), [String(key || '')]);
+}
+async function listCustomTypes(includeDisabled = false) {
+    return dbAll('SELECT * FROM custom_server_types' + (includeDisabled ? '' : ' WHERE enabled = 1') + ' ORDER BY category, name');
+}
+function normalizeVersionList(items, customType) {
+    const filterField = String(customType.version_filter_field || '').trim();
+    const filterValue = customType.version_filter_value == null ? '' : String(customType.version_filter_value);
+    let out = [];
+    for (const item of items) {
+        if (item == null) continue;
+        if (typeof item === 'object') {
+            if (filterField && String(item[filterField]) !== filterValue) continue;
+            const f = String(customType.version_field || '').trim();
+            const v = f ? item[f] : null;
+            if (v == null || v === '') continue;
+            out.push(String(v));
+        } else {
+            out.push(String(item));
+        }
+    }
+    out = [...new Set(out)];
+    if (customType.version_sort === 'desc') out = out.slice().sort(naturalCompare).reverse();
+    else if (customType.version_sort === 'asc') out = out.slice().sort(naturalCompare);
+    const limit = Math.max(1, Math.min(200, parseInt(customType.limit_versions, 10) || 30));
+    return out.slice(0, limit);
+}
+async function fetchCustomTypeVersions(customType, limit = 30) {
+    if (!customType || !customType.versions_url) return [];
+    const res = await axios.get(customType.versions_url, { timeout: 10000, headers: { 'User-Agent': CUSTOM_TYPE_UA } });
+    const arr = getPathByDot(res.data, customType.versions_path == null ? 'versions' : customType.versions_path);
+    if (!Array.isArray(arr)) throw new Error('Version manifest did not contain an array (check the JSON path)');
+    return normalizeVersionList(arr, customType).slice(0, limit);
+}
+function validateExternalUrl(raw, label) {
+    const s = String(raw || '').trim();
+    if (!/^https?:\/\//i.test(s)) throw new Error(label + ' must start with http:// or https://');
+    return s;
+}
+// Resolve the direct download URL for a version of a custom type. Throws with
+// a human-readable message on any manifest problem — callers turn that into a
+// 400/preview error rather than a failed server.
+async function resolveCustomDownload(customType, version) {
+    const wanted = String(version || 'latest').trim() || 'latest';
+    if (customType.versions_url) {
+        const list = await fetchCustomTypeVersions(customType, parseInt(customType.limit_versions, 10) || 30);
+        if (!list.length) throw new Error('Version manifest produced an empty list');
+        let chosen = null;
+        if (wanted === 'latest') {
+            chosen = list[0];
+        } else {
+            chosen = list.find(v => String(v).toLowerCase() === wanted.toLowerCase()) || null;
+            if (!chosen) throw new Error('Version ' + wanted + ' not found in the manifest');
+        }
+        if (customType.builds_url) {
+            const buildsUrl = String(customType.builds_url).replaceAll('{version}', encodeURIComponent(chosen));
+            const bres = await axios.get(buildsUrl, { timeout: 10000, headers: { 'User-Agent': CUSTOM_TYPE_UA } });
+            const barr = getPathByDot(bres.data, customType.builds_path || '');
+            if (!Array.isArray(barr)) throw new Error('Builds manifest did not contain an array (check the builds JSON path)');
+            const idField = String(customType.build_id_field || 'id');
+            const urlField = String(customType.build_url_field || '').trim();
+            const builds = barr
+                .map(b => (b && typeof b === 'object' ? b : { [idField]: b }))
+                .filter(b => b && b[idField] != null && b[idField] !== '');
+            builds.sort((a, b) => (Number(b[idField]) || 0) - (Number(a[idField]) || 0));
+            // "version-build" syntax (e.g. 1.20.1-150) selects a specific build
+            let wantBuild = null;
+            if (wanted !== 'latest') {
+                const dash = wanted.lastIndexOf('-');
+                const tail = dash > 0 ? wanted.slice(dash + 1) : '';
+                if (/^\d+$/.test(tail)) wantBuild = parseInt(tail, 10);
+            }
+            const pick = wantBuild != null ? builds.find(b => Number(b[idField]) === wantBuild) : builds[0];
+            if (!pick) throw new Error('Build ' + wantBuild + ' not found for ' + chosen);
+            const buildId = pick[idField];
+            let url = urlField && pick[urlField] ? String(pick[urlField]) : '';
+            if (!url) {
+                url = String(customType.download_url || '')
+                    .replaceAll('{version}', encodeURIComponent(chosen))
+                    .replaceAll('{build}', encodeURIComponent(String(buildId)));
+            }
+            return { url: validateExternalUrl(url, 'Download URL'), version: chosen, build: buildId };
+        }
+        const url = String(customType.download_url || '')
+            .replaceAll('{version}', encodeURIComponent(chosen))
+            .replaceAll('{build}', 'latest');
+        return { url: validateExternalUrl(url, 'Download URL'), version: chosen };
+    }
+    // No versions endpoint — direct URL, optionally templated
+    const url = String(customType.download_url || '')
+        .replaceAll('{version}', encodeURIComponent(wanted === 'latest' ? 'latest' : wanted))
+        .replaceAll('{build}', 'latest');
+    return { url: validateExternalUrl(url, 'Download URL'), version: wanted };
+}
 
 // Enhanced version fetching with comprehensive support and complete version history
 async function fetchMinecraftVersions(serverType = 'vanilla', limit = null) {
@@ -1222,6 +1356,69 @@ db.serialize(() => {
         value TEXT NOT NULL,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
+    // Custom server types ("data-driven eggs"): admin-defined install specs for
+    // software beyond the built-in catalog. The panel resolves the download URL at
+    // server-create time and hands the daemon a fully-resolved spec, so new
+    // games/platforms work without touching the built-in catalog in code.
+    db.run(`CREATE TABLE IF NOT EXISTS custom_server_types (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        category TEXT DEFAULT 'Custom',
+        icon TEXT DEFAULT 'fas fa-cube',
+        color TEXT DEFAULT '#4CAF50',
+        versions_url TEXT,
+        versions_path TEXT DEFAULT 'versions',
+        version_field TEXT,
+        version_filter_field TEXT,
+        version_filter_value TEXT,
+        version_sort TEXT DEFAULT 'none',
+        limit_versions INTEGER DEFAULT 30,
+        builds_url TEXT,
+        builds_path TEXT DEFAULT '',
+        build_id_field TEXT DEFAULT 'id',
+        build_url_field TEXT DEFAULT '',
+        download_url TEXT NOT NULL,
+        filename TEXT DEFAULT 'server.jar',
+        config_template TEXT DEFAULT 'mc_properties',
+        post_install TEXT DEFAULT 'none',
+        startup_command TEXT DEFAULT '',
+        enabled INTEGER DEFAULT 1,
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now')),
+        source TEXT DEFAULT 'custom',
+        egg_path TEXT,
+        egg_key TEXT,
+        docker_images TEXT,
+        variables TEXT,
+        install_script TEXT,
+        install_container TEXT,
+        startup_raw TEXT,
+        stop_command TEXT,
+        egg_features TEXT,
+        author TEXT,
+        config_files TEXT
+    )`);
+    // Egg (pelican-eggs/eggs) columns, added later — ALTER is idempotent by swallowing the duplicate-column error.
+    ['source TEXT DEFAULT \'custom\'',
+     'egg_path TEXT',
+     'egg_key TEXT',
+     'docker_images TEXT',
+     'variables TEXT',
+     'install_script TEXT',
+     'install_container TEXT',
+     'startup_raw TEXT',
+     'stop_command TEXT',
+     'egg_features TEXT',
+     'author TEXT',
+     'config_files TEXT'].forEach(col => {
+        db.run(`ALTER TABLE custom_server_types ADD COLUMN ${col}`, function(alterErr) {
+            if (alterErr && !/duplicate column/i.test(alterErr.message || '')) {
+                console.error(`Error adding custom_server_types column "${col}":`, alterErr.message);
+            }
+        });
+    });
     // Create admin user if not exists
     db.get('SELECT * FROM users WHERE username = ?', ['admin'], (err, row) => {
         if (err) console.error('Error checking admin:', err);
@@ -5771,13 +5968,15 @@ app.get('/admin/servers/create', requireAdmin, async (req, res) => {
         const nodes = await dbAll('SELECT id, name, ip_address, daemon_port, status FROM nodes WHERE enabled = 1 ORDER BY name ASC');
         const leaseDays = Math.max(0, parseInt(globalSettings.defaultLeaseDays, 10) || 0);
         const suggestedExpiry = leaseDays > 0 ? new Date(Date.now() + leaseDays * 86400000).toISOString().slice(0, 10) : '';
+        const customTypes = await listCustomTypes();
         res.render('admin/server-create', await getTemplateVars(req, null, {
             users,
             nodes,
             currentPage: 'admin-server-create',
             title: 'Create Server',
             defaultLeaseDays: leaseDays,
-            suggestedExpiry
+            suggestedExpiry,
+            customTypes
         }));
     } catch (err) {
         console.error('Server create form error:', err);
@@ -5831,8 +6030,14 @@ app.get('/api/versions/:serverType', async (req, res) => {
     try {
         const serverType = req.params.serverType;
         const limit = req.query.limit ? parseInt(req.query.limit) : 50;
-        
-        const versions = await fetchMinecraftVersions(serverType, limit);
+
+        let versions;
+        if (SERVER_SOFTWARE[serverType]) {
+            versions = await fetchMinecraftVersions(serverType, limit);
+        } else {
+            const custom = await getCustomType(serverType);
+            versions = custom ? await fetchCustomTypeVersions(custom, limit) : [];
+        }
         res.json({ success: true, versions });
     } catch (err) {
         console.error('Fetch versions error:', err);
@@ -5945,9 +6150,22 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         }
 
         version = version?.trim() || 'latest';
-        server_type = server_type?.trim() || 'vanilla';
+        server_type = String(server_type || 'vanilla').trim().toLowerCase();
         ip_alias = ip_alias?.trim() || '';
         port_alias = port_alias?.trim() || '';
+        // built-in type or enabled custom type — reject anything else before queueing work for the node
+        const customType = await getCustomType(server_type);
+        if (!SERVER_SOFTWARE[server_type] && !customType) {
+            return res.status(400).json({ error: `Unknown server type "${server_type}". Add it under Admin → Server Types first.` });
+        }
+        let customDownload = null;
+        if (customType && customType.source !== 'pelican') {
+            try {
+                customDownload = await resolveCustomDownload(customType, version);
+            } catch (err) {
+                return res.status(400).json({ error: `Could not resolve a download for ${customType.name} (${version}): ${err.message}` });
+            }
+        }
         
         // Check if owner exists
         const owner = await dbGet('SELECT * FROM users WHERE id = ?', [owner_id]);
@@ -6000,7 +6218,7 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 version,
                 server_type,
                 JSON.stringify({ autoRestart: true, remote: true }),
-                startup_command || DEFAULT_STARTUP_COMMAND,
+                startup_command || (customType && customType.startup_command) || DEFAULT_STARTUP_COMMAND,
                 parseInt(backup_limit) || 10,
                 parseInt(allocation_limit) || 5,
                 expiryIso
@@ -6025,7 +6243,12 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 ram: ram,
                 cpu: cpu,
                 disk: disk,
-                port: assignedPort
+                port: assignedPort,
+                // custom (data-driven) types: the daemon downloads exactly this
+                ...(customDownload ? { custom_download: customDownload.url,
+                                       custom_filename: (customType && customType.filename) || 'server.jar',
+                                       custom_config: (customType && customType.config_template) || 'mc_properties',
+                                       custom_key: customType && customType.key } : {})
             });
         } catch (err) {
             console.error(`Failed to queue create command for node ${node_id}:`, err.message);
@@ -6230,14 +6453,25 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
             return res.status(404).json({ error: 'Server not found' });
         }
         
+        // Custom types: resolve the download the same way the create flow does
+        let reinstallPayload = { serverType: server_type, version: version, cleanOptions: cleanOptions };
+        const customType = await getCustomType(server_type);
+        if (customType && customType.source !== 'pelican' && !SERVER_SOFTWARE[server_type]) {
+            try {
+                const resolved = await resolveCustomDownload(customType, version);
+                reinstallPayload.custom_download = resolved.url;
+                reinstallPayload.custom_filename = customType.filename || 'server.jar';
+                reinstallPayload.custom_config = customType.config_template || 'mc_properties';
+                reinstallPayload.custom_key = customType.key;
+            } catch (err) {
+                return res.status(400).json({ error: `Could not resolve a download for ${customType.name} (${version}): ${err.message}` });
+            }
+        }
+
         // Queue a 'reinstall' command to the remote node daemon
         console.log(`📤 Queuing reinstall command for remote node ${server.node_id}...`);
         try {
-            await queueNodeAction(server.node_id, serverId, 'reinstall', {
-                serverType: server_type,
-                version: version,
-                cleanOptions: cleanOptions
-            });
+            await queueNodeAction(server.node_id, serverId, 'reinstall', reinstallPayload);
             
             logAudit(req, 'server.reinstalled', 'server', serverId, { serverType: server_type, version });
             res.json({
@@ -6278,6 +6512,185 @@ app.get('/admin/audit-log', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Audit log page error:', err);
         res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load the audit log', status: 500, title: 'Error' }));
+    }
+});
+
+// ================================================
+// ADMIN SERVER TYPES ROUTES (data-driven custom types)
+// ================================================
+const CUSTOM_TYPE_KEY_RE = /^[a-z0-9_-]{2,32}$/;
+const CUSTOM_TYPE_ICON_RE = /^fa[srb]? fa-[a-z0-9-]+$/i;
+const CUSTOM_TYPE_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const RESERVED_TYPE_KEYS = new Set(['app', 'custom', 'none', 'egg']);
+
+function normalizeCustomTypeBody(body) {
+    const out = {};
+    out.name = String(body.name || '').trim().slice(0, 80);
+    if (!out.name) return { error: 'Name is required.' };
+    if (body.id) {
+        out.id = parseInt(body.id, 10);
+        if (!Number.isFinite(out.id)) return { error: 'Invalid type id.' };
+    }
+    const keyRaw = String(body.key || '').trim().toLowerCase();
+    if (!CUSTOM_TYPE_KEY_RE.test(keyRaw)) return { error: 'Key must be 2–32 chars of lowercase letters, numbers, - or _.' };
+    if (SERVER_SOFTWARE[keyRaw] || RESERVED_TYPE_KEYS.has(keyRaw)) {
+        return { error: `"${keyRaw}" is a reserved type key — pick another.` };
+    }
+    out.key = keyRaw;
+    out.description = String(body.description || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    out.category = String(body.category || 'Custom').trim().slice(0, 60) || 'Custom';
+    out.icon = CUSTOM_TYPE_ICON_RE.test(String(body.icon || '').trim()) ? String(body.icon).trim() : 'fas fa-cube';
+    out.color = CUSTOM_TYPE_COLOR_RE.test(String(body.color || '').trim()) ? String(body.color).trim() : '#4CAF50';
+    out.versions_url = String(body.versions_url || '').trim().slice(0, 500);
+    if (out.versions_url && !/^https?:\/\//i.test(out.versions_url)) return { error: 'Version manifest URL must start with http:// or https://.' };
+    out.versions_path = String(body.versions_path == null ? 'versions' : body.versions_path).trim().slice(0, 120);
+    out.version_field = String(body.version_field || '').trim().slice(0, 60);
+    out.version_filter_field = String(body.version_filter_field || '').trim().slice(0, 60);
+    out.version_filter_value = String(body.version_filter_value || '').trim().slice(0, 60);
+    out.version_sort = CUSTOM_TYPE_SORTS.includes(body.version_sort) ? body.version_sort : 'none';
+    out.limit_versions = Math.max(1, Math.min(200, parseInt(body.limit_versions, 10) || 30));
+    out.builds_url = String(body.builds_url || '').trim().slice(0, 500);
+    if (out.builds_url && !/^https?:\/\//i.test(out.builds_url)) return { error: 'Builds URL must start with http:// or https://.' };
+    out.builds_path = String(body.builds_path || '').trim().slice(0, 120);
+    out.build_id_field = String(body.build_id_field || 'id').trim().slice(0, 60) || 'id';
+    out.build_url_field = String(body.build_url_field || '').trim().slice(0, 60);
+    out.download_url = String(body.download_url || '').trim().slice(0, 500);
+    if (!out.download_url) return { error: 'Download URL is required.' };
+    if (!/^https?:\/\//i.test(out.download_url)) return { error: 'Download URL must start with http:// or https://.' };
+    // filename: bare file name only — the daemon stores it inside the server dir
+    const fn = String(body.filename || 'server.jar').trim();
+    out.filename = /^[^\\/:*?"<>|\s]{1,80}$/.test(fn) ? fn : null;
+    if (!out.filename) return { error: 'Filename must be a plain file name like server.jar (no folders).' };
+    out.config_template = CUSTOM_TYPE_TEMPLATES.includes(body.config_template) ? body.config_template : 'mc_properties';
+    out.startup_command = String(body.startup_command || '').replace(/[\r\n\0]/g, '').slice(0, 300);
+    out.enabled = (body.enabled === 'on' || body.enabled === 'true' || body.enabled === true || body.enabled === '1') ? 1 : 0;
+    return { value: out };
+}
+
+// List + create/edit form
+app.get('/admin/server-types', requireAdmin, async (req, res) => {
+    try {
+        const types = await listCustomTypes(true);
+        const usageRows = await dbAll('SELECT server_type, COUNT(*) AS c FROM servers GROUP BY server_type');
+        const counts = {};
+        for (const u of usageRows) counts[u.server_type] = u.c;
+        const editId = parseInt(req.query.edit, 10);
+        const editType = Number.isFinite(editId) ? (types.find(t => t.id === editId) || null) : null;
+        res.render('admin/server-types', await getTemplateVars(req, null, {
+            types,
+            counts,
+            editType,
+            currentPage: 'admin-server-types',
+            title: 'Server Types',
+            msg: req.query.msg || ''
+        }));
+    } catch (err) {
+        console.error('Server types page error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load server types', status: 500, title: 'Error' }));
+    }
+});
+
+// Save (create or edit)
+app.post('/admin/server-types/save', requireAdmin, async (req, res) => {
+    try {
+        const { error, value } = normalizeCustomTypeBody(req.body || {});
+        if (error) return res.redirect('/admin/server-types?msg=' + encodeURIComponent(error));
+        const now = new Date().toISOString();
+        if (value.id) {
+            // Egg (pelican-eggs/eggs) types keep their runtime fields immutable; only cosmetics are editable.
+            const existing = await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [value.id]);
+            if (!existing) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
+            await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, versions_url=?, versions_path=?, version_field=?, version_filter_field=?, version_filter_value=?, version_sort=?, limit_versions=?, builds_url=?, builds_path=?, build_id_field=?, build_url_field=?, download_url=?, filename=?, config_template=?, startup_command=?, enabled=?, updated_at=? WHERE id=?`,
+                [value.name, value.description, value.category, value.icon, value.color, value.versions_url || null, value.versions_path, value.version_field || null, value.version_filter_field || null, value.version_filter_value || null, value.version_sort, value.limit_versions, value.builds_url || null, value.builds_path, value.build_id_field, value.build_url_field || null, value.download_url, value.filename, value.config_template, value.startup_command, value.enabled, now, value.id]);
+            logAudit(req, 'server-type.saved', 'server-type', value.id, { key: value.key, name: value.name });
+            return res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Saved "${value.name}".`));
+        }
+        // Key immutable after creation — check collision on insert only
+        try {
+            await dbRun(`INSERT INTO custom_server_types
+                (key, name, description, category, icon, color, versions_url, versions_path, version_field, version_filter_field, version_filter_value, version_sort, limit_versions, builds_url, builds_path, build_id_field, build_url_field, download_url, filename, config_template, startup_command, enabled)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                [value.key, value.name, value.description, value.category, value.icon, value.color, value.versions_url || null, value.versions_path, value.version_field || null, value.version_filter_field || null, value.version_filter_value || null, value.version_sort, value.limit_versions, value.builds_url || null, value.builds_path, value.build_id_field, value.build_url_field || null, value.download_url, value.filename, value.config_template, value.startup_command, value.enabled]);
+        } catch (insErr) {
+            if (/unique/i.test(insErr.message || '')) {
+                return res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Key "${value.key}" is already in use.`));
+            }
+            throw insErr;
+        }
+        logAudit(req, 'server-type.created', 'server-type', value.key, { name: value.name });
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Added "${value.name}".`));
+    } catch (err) {
+        console.error('Save custom server type error:', err);
+        const msg = 'Save failed: ' + err.message;
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent(msg));
+    }
+});
+
+// Delete (blocked while servers use the type)
+app.post('/admin/server-types/:id/delete', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const type = await dbGet('SELECT key, name FROM custom_server_types WHERE id = ?', [id]);
+        if (!type) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
+        const inUse = await dbGet('SELECT COUNT(*) AS c FROM servers WHERE server_type = ?', [type.key]);
+        if ((inUse && inUse.c) > 0) {
+            return res.redirect('/admin/server-types?msg=' + encodeURIComponent(`"${type.key}" is used by ${inUse.c} server(s) — disable it instead of deleting.`));
+        }
+        await dbRun('DELETE FROM custom_server_types WHERE id = ?', [id]);
+        logAudit(req, 'server-type.deleted', 'server-type', id, { key: type.key, name: type.name });
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Deleted "${type.name}".`));
+    } catch (err) {
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent('Delete failed: ' + err.message));
+    }
+});
+
+// Toggle enabled
+app.post('/admin/server-types/:id/toggle', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const existing = await dbGet('SELECT enabled, name FROM custom_server_types WHERE id = ?', [id]);
+        if (!existing) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
+        await dbRun('UPDATE custom_server_types SET enabled = CASE WHEN enabled = 1 THEN 0 ELSE 1 END, updated_at = datetime("now") WHERE id = ?', [id]);
+        logAudit(req, 'server-type.toggled', 'server-type', id, { name: existing.name, enabled: existing.enabled ? 0 : 1 });
+        res.redirect('/admin/server-types');
+    } catch (err) {
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent('Toggle failed: ' + err.message));
+    }
+});
+
+// Validate a config WITHOUT saving it (used by the Preview button): resolve
+// the newest version's download URL and check it's fetchable.
+app.post('/admin/server-types/preview', requireAdmin, async (req, res) => {
+    try {
+        const body = req.body || {};
+        let draft = null;
+        if (body.id) {
+            draft = await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [parseInt(body.id, 10)]);
+            if (!draft) return res.status(404).json({ error: 'Type not found' });
+        } else {
+            const { error, value } = normalizeCustomTypeBody(body);
+            if (error) return res.status(400).json({ error });
+            draft = value;
+        }
+        const resolved = await resolveCustomDownload(draft, 'latest');
+        let reachable = false, contentLength = null;
+        try {
+            const head = await axios.head(resolved.url, { timeout: 15000, maxRedirects: 10, headers: { 'User-Agent': CUSTOM_TYPE_UA } });
+            reachable = head.status >= 200 && head.status < 400;
+            contentLength = head.headers['content-length'] ? parseInt(head.headers['content-length'], 10) : null;
+        } catch {
+            // Some CDNs reject HEAD — fall back to a ranged GET
+            try {
+                const r = await axios.get(resolved.url, { timeout: 15000, maxRedirects: 10, responseType: 'stream', headers: { 'User-Agent': CUSTOM_TYPE_UA, 'Range': 'bytes=0-0' } });
+                reachable = r.status >= 200 && r.status < 400;
+                if (r.data && typeof r.data.destroy === 'function') r.data.destroy();
+            } catch { reachable = false; }
+        }
+        let versions = [];
+        try { versions = draft.versions_url ? await fetchCustomTypeVersions(draft, 10) : []; } catch { /* preview still useful without version list */ }
+        res.json({ ok: true, latestVersion: resolved.version, build: resolved.build || null, url: resolved.url, reachable, contentLength, versions });
+    } catch (err) {
+        res.status(400).json({ error: err.message });
     }
 });
 
