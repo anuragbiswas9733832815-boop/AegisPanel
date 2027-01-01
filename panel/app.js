@@ -5573,22 +5573,77 @@ app.post('/notifications/test', requireAuth, async (req, res) => {
 
 // Admin audit log: single choke point for who-did-what across the panel.
 // Never throws — auditing must not break the action being audited.
+// Discord webhook endpoints only accept { content | embeds | components … } —
+// the generic { event, ts, data } envelope is rejected with HTTP 400. Detect
+// Discord URLs and deliver a rich-embed message instead. The HMAC signature,
+// when a secret is set, is computed over the exact body being sent.
+function isDiscordWebhookUrl(url) {
+    try {
+        const u = new URL(String(url || ''));
+        const host = u.hostname.toLowerCase();
+        const discordHost = host === 'discord.com' || host === 'discordapp.com' ||
+            host.endsWith('.discord.com') || host.endsWith('.discordapp.com');
+        return discordHost && /^\/api\/webhooks\/\d+\/[^/]+/.test(u.pathname);
+    } catch { return false; }
+}
+
+function buildDiscordBody(eventName, parsedPayload) {
+    const ts = (parsedPayload && parsedPayload.ts) || new Date().toISOString();
+    const data = (parsedPayload && parsedPayload.data && typeof parsedPayload.data === 'object') ? parsedPayload.data : {};
+    let description = Object.entries(data).map(([k, v]) => {
+        let val = v == null ? String(v) : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+        if (val.length > 400) val = val.slice(0, 400) + '…';
+        return `**${k}:** ${val}`;
+    }).join('\n').slice(0, 4000);
+    if (!description) description = 'No details were provided.';
+    return {
+        username: 'AegisPanel',
+        embeds: [{
+            title: String(eventName || 'aegispanel.event').slice(0, 256),
+            description,
+            color: 0x5865F2, // Discord blurple
+            timestamp: ts,
+            footer: { text: 'AegisPanel · audit webhook' }
+        }]
+    };
+}
+
+// Pull a short human-readable detail out of an endpoint's error response
+// body — Discord answers with JSON like { "message": "…", "code": 50006 } —
+// so the status column shows the real reason instead of a bare "HTTP 400".
+function webhookResponseDetail(data) {
+    if (data == null) return '';
+    let d = data;
+    if (typeof d === 'string') {
+        try { d = JSON.parse(d); } catch { return d.slice(0, 200); }
+    }
+    if (typeof d !== 'object') return String(d).slice(0, 200);
+    const msg = d.message || d.error || d.error_description || JSON.stringify(d);
+    return String(msg).slice(0, 200);
+}
+
 // Fire admin webhooks for an event — opt-in delivery, never blocks the caller,
 // endpoint failures are recorded on the row for the /admin/webhooks UI.
 async function deliverWebhook(ep, eventName, payload) {
+    let bodyToSend = String(payload || '{}');
+    if (isDiscordWebhookUrl(ep.url)) {
+        try { bodyToSend = JSON.stringify(buildDiscordBody(eventName, JSON.parse(payload))); }
+        catch { bodyToSend = JSON.stringify(buildDiscordBody(eventName, null)); }
+    }
     const headers = {
         'User-Agent': 'AegisPanel-Webhook/1.0',
         'Content-Type': 'application/json',
         'X-AegisPanel-Event': eventName
     };
     if (ep.secret) {
-        headers['X-AegisPanel-Signature'] = 'sha256=' + crypto.createHmac('sha256', String(ep.secret)).update(payload).digest('hex');
+        headers['X-AegisPanel-Signature'] = 'sha256=' + crypto.createHmac('sha256', String(ep.secret)).update(bodyToSend).digest('hex');
     }
     try {
-        const res = await axios.post(ep.url, payload, { timeout: 8000, maxRedirects: 3, headers, validateStatus: () => true });
+        const res = await axios.post(ep.url, bodyToSend, { timeout: 8000, maxRedirects: 3, headers, validateStatus: () => true });
         const ok = res.status >= 200 && res.status < 300;
+        const detail = ok ? '' : webhookResponseDetail(res.data);
         await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
-            [ok ? 'ok' : 'error', ok ? null : `HTTP ${res.status}`, new Date().toISOString(), ep.id]);
+            [ok ? 'ok' : 'error', ok ? null : `HTTP ${res.status}${detail ? ' — ' + detail : ''}`.slice(0, 300), new Date().toISOString(), ep.id]);
         return ok;
     } catch (err) {
         await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
