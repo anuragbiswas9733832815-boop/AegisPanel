@@ -7079,6 +7079,82 @@ app.post('/admin/webhooks/:id/test', requireAdmin, async (req, res) => {
 // ADMIN NODE MANAGEMENT VIEW ROUTES
 // ================================================
 
+// Node monitor — live-ish overview of heartbeat freshness, resource usage and command activity
+app.get('/admin/nodes/monitor', requireAdmin, async (req, res) => {
+    try {
+        const NODE_HEARTBEAT_TIMEOUT = NODE_HEARTBEAT_TIMEOUT_MS;
+        const rows = await dbAll(`SELECT id, name, ip_address, ip_alias, daemon_port, ram_mb, cpu_cores, disk_mb, enabled, status, last_heartbeat, daemon_version, nodejs_version, os_info, resources_json FROM nodes ORDER BY id`);
+        const servers = await dbAll(`SELECT node_id, COUNT(*) AS total, SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END) AS running FROM servers WHERE node_id IS NOT NULL GROUP BY node_id`);
+        const serverMap = {};
+        for (const s of servers) serverMap[s.node_id] = { total: s.total, running: s.running || 0 };
+        const commands = await dbAll(`SELECT node_id, status, COUNT(*) AS c FROM node_commands GROUP BY node_id, status`);
+        const cmdMap = {};
+        for (const c of commands) {
+            if (!cmdMap[c.node_id]) cmdMap[c.node_id] = {};
+            cmdMap[c.node_id][c.status] = c.c;
+        }
+        const now = Date.now();
+        const nodes = rows.map(n => {
+            let resources = null;
+            try { resources = n.resources_json ? JSON.parse(n.resources_json) : null; } catch { resources = null; }
+            const hb = n.last_heartbeat ? Date.parse(n.last_heartbeat) : null;
+            const ageMs = hb ? now - hb : null;
+            const online = n.enabled === 1 && hb !== null && ageMs <= NODE_HEARTBEAT_TIMEOUT;
+            const fmtBytes = (b) => {
+                if (b == null) return null;
+                const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+                let v = Number(b), i = 0;
+                while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+                return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
+            };
+            return {
+                id: n.id,
+                name: n.name,
+                ip: n.ip_alias || n.ip_address,
+                daemonPort: n.daemon_port,
+                online,
+                enabled: n.enabled === 1,
+                status: online ? 'online' : 'offline',
+                lastHeartbeat: n.last_heartbeat || null,
+                heartbeatAgeSec: ageMs == null ? null : Math.max(0, Math.floor(ageMs / 1000)),
+                heartbeatTimeoutSec: Math.floor(NODE_HEARTBEAT_TIMEOUT / 1000),
+                daemonVersion: n.daemon_version || null,
+                nodejsVersion: n.nodejs_version || null,
+                osInfo: n.os_info || null,
+                limits: { ramMb: n.ram_mb, cpuCores: n.cpu_cores, diskMb: n.disk_mb },
+                memory: resources ? {
+                    total: fmtBytes(resources.memoryTotal),
+                    used: fmtBytes(resources.memoryUsed),
+                    usedPercent: resources.memoryUsagePercent ?? null
+                } : null,
+                cpu: resources ? {
+                    percent: resources.cpuUsagePercent ?? null,
+                    loadAvg: resources.cpuLoadAvg || null,
+                    cores: resources.cpuCount || null
+                } : null,
+                disk: resources ? {
+                    total: fmtBytes(resources.diskTotal),
+                    used: fmtBytes(resources.diskUsed),
+                    usedPercent: resources.diskUsagePercent ?? null
+                } : null,
+                hostname: resources && resources.hostname ? resources.hostname : null,
+                platform: resources && resources.platform ? resources.platform : null,
+                uptimeSec: resources && resources.uptime != null ? resources.uptime : null,
+                servers: serverMap[n.id] || { total: 0, running: 0 },
+                commands: cmdMap[n.id] || {}
+            };
+        });
+        res.render('admin/nodes/monitor', await getTemplateVars(req, null, {
+            nodes,
+            currentPage: 'admin-nodes-monitor',
+            title: 'Node Monitor'
+        }));
+    } catch (err) {
+        console.error('Node monitor error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load node monitor', status: 500, title: 'Error' }));
+    }
+});
+
 // List nodes
 app.get('/admin/nodes', requireAdmin, async (req, res) => {
     try {
