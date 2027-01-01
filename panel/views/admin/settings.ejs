@@ -399,7 +399,7 @@
     <div class="settings-toolbar">
         <div class="settings-search" role="search">
             <i class="fas fa-magnifying-glass"></i>
-            <input type="text" id="settingsSearch" placeholder="Filter settings… (e.g. renewal, smtp, backup, ddos)" autocomplete="off" aria-label="Filter settings sections">
+            <input type="text" id="settingsSearch" placeholder="Filter settings… (e.g. renewal, smtp, discord, backup, ddos)" autocomplete="off" aria-label="Filter settings sections">
             <kbd>/</kbd>
         </div>
         <span class="match-count" id="searchMatchCount" aria-live="polite"></span>
@@ -867,6 +867,68 @@
                     </button>
                 </div>
                 <div id="smtpTestResult" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
+            </div>
+        </div>
+
+        <!-- Discord login -->
+        <% const dcc = (settings && settings.discordConfig) || {}; %>
+        <% const discordLive = (typeof discordEffective !== 'undefined') ? discordEffective : (dcc.enabled && dcc.clientId && dcc.clientSecret); %>
+        <% const discordSrc = (typeof discordSource !== 'undefined') ? discordSource : (dcc.saved ? 'settings' : 'env'); %>
+        <div class="admin-card settings-section" style="margin-top:20px;" id="discord">
+            <div class="admin-card-header">
+                <h6><i class="fab fa-discord"></i> Discord — Login with Discord</h6>
+                <span class="sec-badge <%= discordLive ? 'on' : 'off' %>" id="badge-discord" title="Effective state — source: <%= discordSrc %>"><%= discordLive ? 'Discord login on' : 'Discord login off' %></span>
+            </div>
+            <div class="admin-card-body">
+                <div class="admin-form-hint" style="margin-bottom:14px;">
+                    Let players sign in with their Discord account. Create an application at
+                    <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" style="color:var(--text-white);">discord.com/developers/applications</a>,
+                    then under <strong>OAuth2</strong> copy the Client ID + Client Secret, add the redirect URL shown below under
+                    <strong>OAuth2 → Redirects</strong>, and set the scopes <code>identify</code> + <code>email</code>.
+                    Discord sign-in only works for accounts already linked from <strong>Profile → Discord</strong> — or auto-registers a new account when public registration is enabled.
+                    Saved settings here <strong>override</strong> the <code>DISCORD_CLIENT_ID</code> / <code>DISCORD_CLIENT_SECRET</code> / <code>PANEL_URL</code> environment variables (legacy installs with nothing saved keep working untouched).
+                </div>
+                <label class="checkbox-field" for="discordEnabled" style="margin-bottom:14px;">
+                    <input type="checkbox" id="discordEnabled" <%= dcc.enabled ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Enable “Sign in with Discord”</span>
+                        <span class="cb-desc">Shows the Discord button on the login page and activates the OAuth callback</span>
+                    </div>
+                </label>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Client ID</label>
+                        <input type="text" id="discordClientId" class="admin-form-control" inputmode="numeric" autocomplete="off" placeholder="123456789012345678" value="<%= dcc.clientId || '' %>">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Client Secret</label>
+                        <input type="password" id="discordClientSecret" class="admin-form-control" autocomplete="off" value="<%= dcc.clientSecret || '' %>">
+                        <div class="admin-form-hint">Stored as plain text in panel settings (admin-only page)</div>
+                    </div>
+                </div>
+                <div class="admin-form-group" style="margin-bottom:12px;">
+                    <label>Public Panel URL <span style="font-weight:400;color:var(--text-muted);">(optional)</span></label>
+                    <input type="url" id="discordPanelUrl" class="admin-form-control" autocomplete="off" placeholder="https://panel.example.com" value="<%= dcc.panelUrl || '' %>">
+                    <div class="admin-form-hint">Leave empty to derive from the request (<code>X-Forwarded-Proto</code> is honored behind a reverse proxy), or set it if Discord rejects the redirect behind your proxy</div>
+                </div>
+                <div class="admin-form-group" style="margin-bottom:12px;">
+                    <label>Redirect URL to register in Discord</label>
+                    <div style="display:flex;gap:8px;align-items:stretch;">
+                        <code id="discordRedirectPreview" style="flex:1;align-self:center;background:var(--bg-black);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;font-size:12px;word-break:break-all;color:var(--text-primary);">—</code>
+                        <button type="button" class="admin-btn admin-btn-secondary" style="flex-shrink:0;" onclick="copyDiscordRedirect()" title="Copy redirect URL">
+                            <i class="fas fa-copy"></i> Copy
+                        </button>
+                    </div>
+                </div>
+                <div class="settings-actions" style="margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="saveDiscordBtn" onclick="saveDiscord()">
+                        <i class="fas fa-save"></i> Save Discord Settings
+                    </button>
+                    <button type="button" class="admin-btn admin-btn-secondary" id="testDiscordBtn" onclick="testDiscord()">
+                        <i class="fas fa-vial"></i> Test Credentials
+                    </button>
+                </div>
+                <div id="discordTestResult" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
             </div>
         </div>
 
@@ -1389,6 +1451,96 @@ async function saveMaintenance() {
         btn.innerHTML = original;
     }
 }
+
+/* ============================================
+   Discord — login settings
+   ============================================ */
+function discordFormConfig() {
+    return {
+        enabled: document.getElementById('discordEnabled').checked,
+        clientId: document.getElementById('discordClientId').value.trim(),
+        clientSecret: document.getElementById('discordClientSecret').value,
+        panelUrl: document.getElementById('discordPanelUrl').value.trim()
+    };
+}
+function discordRedirectPreviewUrl() {
+    const base = (document.getElementById('discordPanelUrl').value.trim() || window.location.origin).replace(/\/+$/, '');
+    const el = document.getElementById('discordRedirectPreview');
+    if (el) el.textContent = base + '/auth/discord/callback';
+    return base + '/auth/discord/callback';
+}
+async function copyDiscordRedirect() {
+    const url = discordRedirectPreviewUrl();
+    try {
+        await navigator.clipboard.writeText(url);
+        toastSafe('Redirect URL copied', 'success');
+    } catch (err) {
+        toastSafe('Copy failed: ' + err.message, 'error');
+    }
+}
+['discordPanelUrl'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', discordRedirectPreviewUrl);
+});
+document.addEventListener('DOMContentLoaded', discordRedirectPreviewUrl);
+async function saveDiscord() {
+    const btn = document.getElementById('saveDiscordBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+    const out = document.getElementById('discordTestResult');
+    try {
+        const res = await fetch('/admin/settings/discord', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(discordFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            toastSafe(d.message || 'Discord settings saved', 'success');
+            setBadge('badge-discord', !!d.discordReady, 'Discord login on', 'Discord login off');
+        } else {
+            toastSafe(d.error || 'Failed to save Discord settings', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+async function testDiscord() {
+    const btn = document.getElementById('testDiscordBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Testing…';
+    const out = document.getElementById('discordTestResult');
+    out.style.display = 'block';
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Asking Discord to validate the application credentials…';
+    try {
+        const res = await fetch('/admin/settings/discord/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(discordFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        out.style.color = d.success ? '#4ade80' : '#f87171';
+        out.textContent = (d.success ? '✓ ' : '✗ ') + (d.message || d.error || 'No response');
+    } catch (err) {
+        out.style.color = '#f87171';
+        out.textContent = '✗ Error: ' + err.message;
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+wireBadge('discordEnabled', 'badge-discord', 'Discord login on', 'Discord login off');
 
 /* ============================================
    Save DDoS protection settings

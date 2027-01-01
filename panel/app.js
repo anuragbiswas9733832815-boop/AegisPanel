@@ -1216,6 +1216,16 @@ let globalSettings = {
     maintenanceMode: {
         enabled: false,
         message: ''
+    },
+    // Login with Discord (OAuth2) — configured from Admin → Settings → System.
+    // Saving any field here switches Discord login from the DISCORD_CLIENT_ID /
+    // DISCORD_CLIENT_SECRET / PANEL_URL env vars to these saved settings; when
+    // nothing is saved the env vars keep working (legacy installs).
+    discordConfig: {
+        enabled: false,
+        clientId: '',
+        clientSecret: '',
+        panelUrl: ''
     }
 };
 // Legacy keys removed from the panel; stripped again after the DB load below
@@ -5051,18 +5061,39 @@ app.post('/auth/reset-password/:token', async (req, res) => {
 });
 
 // ================================================
-// DISCORD OAUTH (env-gated: DISCORD_CLIENT_ID/SECRET; optional PANEL_URL)
+// DISCORD OAUTH — configured from Admin → Settings → System → Discord.
+// Saved settings win over the env vars (DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET
+// / PANEL_URL); with nothing saved the env vars keep working (legacy installs).
 // Login with Discord only works for accounts already linked (or, when the
 // Discord account has never been used, creates one IF registration is on).
 // ================================================
-const discordClientId = () => String(process.env.DISCORD_CLIENT_ID || '').trim();
-const discordClientSecret = () => String(process.env.DISCORD_CLIENT_SECRET || '').trim();
-const discordEnabled = () => !!(discordClientId() && discordClientSecret());
-const discordRedirectUri = (req) => `${panelBaseUrl(req)}/auth/discord/callback`;
+// Effective Discord OAuth configuration. "Anything saved" (a non-empty id,
+// secret or URL) switches the whole config to panel settings.
+const discordConfig = () => {
+    const s = (globalSettings && globalSettings.discordConfig) || {};
+    const savedId = String(s.clientId || '').trim();
+    const savedSecret = String(s.clientSecret || '').trim();
+    const savedUrl = String(s.panelUrl || '').trim().replace(/\/+$/, '');
+    // `saved: true` is written on every save from the settings page — it keeps
+    // "admin cleared everything" from silently reviving the env-var fallback.
+    if (s.saved === true || savedId || savedSecret || savedUrl) {
+        return { source: 'settings', enabled: s.enabled === true && !!savedId && !!savedSecret, clientId: savedId, clientSecret: savedSecret, panelUrl: savedUrl };
+    }
+    const envId = String(process.env.DISCORD_CLIENT_ID || '').trim();
+    const envSecret = String(process.env.DISCORD_CLIENT_SECRET || '').trim();
+    return { source: 'env', enabled: !!(envId && envSecret), clientId: envId, clientSecret: envSecret, panelUrl: String(process.env.PANEL_URL || '').trim().replace(/\/+$/, '') };
+};
+const discordClientId = () => discordConfig().clientId;
+const discordClientSecret = () => discordConfig().clientSecret;
+const discordEnabled = () => discordConfig().enabled;
+// Public URL used to build the OAuth redirect — saved settings URL first,
+// then PANEL_URL/request-derived panelBaseUrl.
+const publicPanelUrl = (req) => discordConfig().panelUrl || panelBaseUrl(req);
+const discordRedirectUri = (req) => `${publicPanelUrl(req)}/auth/discord/callback`;
 
 app.get('/auth/discord', (req, res) => {
     if (!discordEnabled()) {
-        return res.status(503).render('error', { message: 'Discord login is not configured on this panel (set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET).', status: 503, title: 'Discord' });
+        return res.status(503).render('error', { message: 'Discord login is not configured on this panel. An admin can enable it under Admin → Settings → System → Discord (or set DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET).', status: 503, title: 'Discord' });
     }
     const state = crypto.randomBytes(16).toString('hex');
     req.session.discordOauthState = state;
@@ -9301,6 +9332,8 @@ app.get('/admin/settings', requireAdmin, async (req, res) => {
         LOGS_DIR,
         PANEL_VERSION,
         EXPECTED_AGENT_VERSION: typeof EXPECTED_AGENT_VERSION !== 'undefined' ? EXPECTED_AGENT_VERSION : null,
+        discordEffective: discordEnabled(),
+        discordSource: discordConfig().source,
         nodeVersion: process.versions.node,
         platform: `${process.platform} · ${process.arch}`,
         processPid: process.pid,
@@ -9500,6 +9533,67 @@ app.post('/admin/settings/ddos', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Update DDoS settings error:', err);
         res.status(500).json({ success: false, error: 'Failed to save DDoS settings: ' + err.message });
+    }
+});
+
+// Save Discord OAuth settings — saved from Admin → Settings → System → Discord.
+// Note: saving any field switches Discord login from the env vars to these
+// settings; logging in via Discord then needs enabled=true + id + secret.
+app.post('/admin/settings/discord', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const cfg = {
+            enabled: b.enabled === true || b.enabled === 'true' || b.enabled === 'on',
+            clientId: String(b.clientId || '').trim().slice(0, 40),
+            clientSecret: b.clientSecret == null ? '' : String(b.clientSecret).slice(0, 200),
+            panelUrl: String(b.panelUrl || '').trim().slice(0, 300).replace(/\/+$/, ''),
+            saved: true // markers: this row was written from the settings page
+        };
+        if (cfg.clientId && !/^\d{15,22}$/.test(cfg.clientId)) {
+            return res.status(400).json({ success: false, error: 'Client ID must be the 17–20 digit application ID from the Discord Developer Portal → General Information.' });
+        }
+        if (cfg.panelUrl && !/^https?:\/\/[^\s]+$/i.test(cfg.panelUrl)) {
+            return res.status(400).json({ success: false, error: 'Public panel URL must be an http(s) URL, e.g. https://panel.example.com' });
+        }
+        if (cfg.enabled && (!cfg.clientId || !cfg.clientSecret)) {
+            return res.status(400).json({ success: false, error: 'Client ID and Client Secret are both required to enable Discord login.' });
+        }
+        globalSettings.discordConfig = cfg;
+        await dbRun('INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)', ['discordConfig', JSON.stringify(cfg)]);
+        logAudit(req, 'settings.discord_update', 'settings', 'discordConfig', { enabled: cfg.enabled, clientIdTail: cfg.clientId ? cfg.clientId.slice(-4) : '', panelUrl: cfg.panelUrl, hasSecret: !!cfg.clientSecret });
+        res.json({ success: true, message: cfg.enabled ? 'Discord login enabled.' : 'Discord settings saved — the login button stays hidden until enabled.', discordReady: discordEnabled() });
+    } catch (err) {
+        console.error('Update Discord settings error:', err);
+        res.status(500).json({ success: false, error: 'Failed to save Discord settings: ' + err.message });
+    }
+});
+
+// Validate the entered/saved credentials against Discord itself (HTTP Basic auth
+// on the application endpoint). The secret is never logged or returned.
+app.post('/admin/settings/discord/test', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const stored = (globalSettings && globalSettings.discordConfig) || {};
+        const clientId = String(b.clientId || '').trim() || String(stored.clientId || '').trim();
+        const clientSecret = String(b.clientSecret || '') || String(stored.clientSecret || '');
+        if (!clientId || !clientSecret) {
+            return res.json({ success: false, error: 'Enter both Client ID and Client Secret first (or save them).' });
+        }
+        const r = await axios.get('https://discord.com/api/oauth2/applications/@me', {
+            auth: { username: clientId, password: clientSecret },
+            timeout: 10000,
+            validateStatus: () => true
+        });
+        if (r.status === 200) {
+            const d = r.data || {};
+            return res.json({ success: true, message: `Credentials OK — app “${d.name || 'unknown'}” (id ${d.id}). Redirect URL: <your panel URL>/auth/discord/callback — register it in Developer Portal → OAuth2 → Redirects with scopes identify + email.` });
+        }
+        if (r.status === 401) {
+            return res.json({ success: false, error: 'Discord rejected the Client ID/Secret (401). Re-copy both from the Developer Portal → OAuth2.' });
+        }
+        return res.json({ success: false, error: `Discord answered HTTP ${r.status}${r.data && r.data.message ? ': ' + r.data.message : ''}` });
+    } catch (err) {
+        res.json({ success: false, error: 'Could not reach discord.com: ' + err.message });
     }
 });
 

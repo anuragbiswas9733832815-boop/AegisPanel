@@ -851,6 +851,12 @@ const env = [
     `PORT=${process.env.CONFIG_PORT}`,
     `NODE_ENV=production`,
     `SESSION_SECRET=${process.env.CONFIG_SECRET}`,
+    ``,
+    `# Optional: Login with Discord — Admin → Settings → System → Discord works too,`,
+    `# and overrides these when saved there.`,
+    `# DISCORD_CLIENT_ID=`,
+    `# DISCORD_CLIENT_SECRET=`,
+    `# PANEL_URL=https://your-panel-domain.com`,
     ``
 ].join("\n");
 
