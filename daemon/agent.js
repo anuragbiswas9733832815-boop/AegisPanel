@@ -637,16 +637,21 @@ async function writeDefaultConfig(serverId, serverType, port, name) {
   const dir = serverDir(serverId);
   if (['vanilla', 'paper', 'purpur', 'spigot', 'bukkit', 'fabric', 'forge', 'quilt', 'mohist', 'catserver'].includes(serverType)) {
     const p = path.join(dir, 'server.properties');
-    let props = {};
-    if (fs.existsSync(p)) props = parseProperties(fs.readFileSync(p, 'utf8'));
-    props['server-port'] = port;
-    props['server-ip'] = '';
-    props['motd'] = name || 'Minecraft Server';
-    props['online-mode'] = props['online-mode'] !== undefined ? props['online-mode'] : 'true';
-    props['max-players'] = props['max-players'] || 20;
-    props['view-distance'] = props['view-distance'] || 10;
-    props['simulation-distance'] = props['simulation-distance'] || 10;
-    fs.writeFileSync(p, writePropertiesString(props));
+    if (!fs.existsSync(p)) {
+      fs.writeFileSync(p, `server-port=${port}\nserver-ip=\nmotd=${name || 'Minecraft Server'}\nonline-mode=true\nmax-players=20\nview-distance=10\nsimulation-distance=10\n`);
+    } else {
+      const cur = parseProperties(fs.readFileSync(p, 'utf8'));
+      const updates = {
+        'server-port': port,
+        'server-ip': '',
+        'motd': cur['motd'] || name || 'Minecraft Server',
+        'online-mode': cur['online-mode'] !== undefined ? cur['online-mode'] : 'true',
+        'max-players': cur['max-players'] || 20,
+        'view-distance': cur['view-distance'] || 10,
+        'simulation-distance': cur['simulation-distance'] || 10
+      };
+      applyPropertyUpdates(p, updates);
+    }
   } else if (serverType === 'velocity') {
     const p = path.join(dir, 'velocity.toml');
     if (!fs.existsSync(p)) {
@@ -667,12 +672,11 @@ async function writeDefaultConfig(serverId, serverType, port, name) {
     }
   } else if (serverType === 'bedrock') {
     const p = path.join(dir, 'server.properties');
-    let props = {};
-    if (fs.existsSync(p)) props = parseProperties(fs.readFileSync(p, 'utf8'));
-    props['server-port'] = port;
-    props['server-portv6'] = port;
-    props['server-name'] = name || 'Bedrock Server';
-    fs.writeFileSync(p, writePropertiesString(props));
+    if (!fs.existsSync(p)) {
+      fs.writeFileSync(p, `server-port=${port}\nserver-portv6=${port}\nserver-name=${name || 'Bedrock Server'}\n`);
+    } else {
+      applyPropertyUpdates(p, { 'server-port': port, 'server-portv6': port, 'server-name': name || 'Bedrock Server' });
+    }
   } else if (serverType === 'nukkit') {
     const p = path.join(dir, 'nukkit.yml');
     if (!fs.existsSync(p)) fs.writeFileSync(p, `server-port: ${port}\nserver-ip: "0.0.0.0"\n`);
@@ -729,10 +733,6 @@ function applyPropertyUpdates(filePath, updates) {
   while (lines.length && lines[lines.length - 1] === '') lines.pop();
   fs.writeFileSync(filePath, lines.join(eol) + eol, 'utf8');
   return Object.keys(clean).length;
-}
-
-function writePropertiesString(props) {
-  return Object.entries(props).map(([k, v]) => `${k}=${v}`).join('\n') + '\n';
 }
 
 async function cmdCreate(serverId, payload) {
@@ -809,11 +809,10 @@ async function cmdStart(serverId, payload) {
       if (fs.existsSync(propsFile)) {
         const content = fs.readFileSync(propsFile, 'utf8');
         const props = parseProperties(content);
-        
-        if (props['server-port'] !== payload.port) {
+
+        if (String(props['server-port']) !== String(payload.port)) {
           log(`[start] Enforcing port ${payload.port} for server ${serverId} (was ${props['server-port']})`);
-          props['server-port'] = payload.port;
-          fs.writeFileSync(propsFile, writePropertiesString(props));
+          applyPropertyUpdates(propsFile, { 'server-port': payload.port });
           log(`[start] ✅ Port corrected in server.properties to ${payload.port}`);
         } else {
           log(`[start] ✅ Port ${payload.port} confirmed in server.properties`);
@@ -1920,25 +1919,7 @@ async function cmdWhitelistToggle(serverId, payload) {
   }
   
   try {
-    let content = fs.readFileSync(propertiesPath, 'utf8');
-    const lines = content.split('\n');
-    let found = false;
-    
-    const updated = lines.map(line => {
-      if (line.trim().startsWith('white-list=')) {
-        found = true;
-        return `white-list=${enabled}`;
-      }
-      return line;
-    }).join('\n');
-    
-    // If not found, add it
-    let finalContent = updated;
-    if (!found) {
-      finalContent = updated + (updated.endsWith('\n') ? '' : '\n') + `white-list=${enabled}\n`;
-    }
-    
-    fs.writeFileSync(propertiesPath, finalContent, 'utf8');
+    applyPropertyUpdates(propertiesPath, { 'white-list': enabled ? 'true' : 'false' });
     log(`[whitelist-toggle] Whitelist ${enabled ? 'enabled' : 'disabled'}`);
     
     return { ok: true, result: { enabled, message: `Whitelist ${enabled ? 'enabled' : 'disabled'}` } };
@@ -2880,18 +2861,10 @@ async function cmdWorldRename(serverId, payload) {
   const propertiesPath = path.join(serverDir(serverId), 'server.properties');
   if (fs.existsSync(propertiesPath)) {
     try {
-      let content = fs.readFileSync(propertiesPath, 'utf8');
-      const lines = content.split('\n');
-      const updated = lines.map(line => {
-        if (line.trim().startsWith('level-name=')) {
-          const currentName = line.split('=')[1];
-          if (currentName === oldName) {
-            return `level-name=${newName}`;
-          }
-        }
-        return line;
-      }).join('\n');
-      fs.writeFileSync(propertiesPath, updated, 'utf8');
+      const current = parseProperties(fs.readFileSync(propertiesPath, 'utf8'));
+      if (current['level-name'] === oldName) {
+        applyPropertyUpdates(propertiesPath, { 'level-name': newName });
+      }
     } catch (err) {
       log(`[world-rename] Warning: could not update server.properties: ${err.message}`);
     }
@@ -2930,9 +2903,7 @@ async function cmdWorldSwitch(serverId, payload) {
   const propertiesPath = path.join(serverDir(serverId), 'server.properties');
   if (fs.existsSync(propertiesPath)) {
     try {
-      let content = fs.readFileSync(propertiesPath, 'utf8');
-      content = content.replace(/^level-name=.*$/m, 'level-name=world');
-      fs.writeFileSync(propertiesPath, content, 'utf8');
+      applyPropertyUpdates(propertiesPath, { 'level-name': 'world' });
     } catch (err) {
       log(`[world-switch] Warning: could not update server.properties: ${err.message}`);
     }

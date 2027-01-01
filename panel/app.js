@@ -1994,19 +1994,6 @@ function parseProperties(content) {
     });
     return properties;
 }
-// Utility: Write server.properties
-function writeProperties(properties, filePath) {
-    const content = Object.entries(properties)
-        .map(([key, value]) => `${key}=${value}`)
-        .join('\n');
-    // Ensure directory exists
-    const dir = path.dirname(filePath);
-    if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(filePath, content, 'utf8');
-}
-
 // ================================================
 // ENHANCED PORT MANAGEMENT SYSTEM WITH SMART PROTECTION
 // ================================================
@@ -2171,32 +2158,6 @@ async function updateProxyServerPort(serverId, serverType, port) {
     } catch (err) {
         console.warn(`[Remote-Only] Skipping local proxy configuration for server ${serverId}`);
     }
-}
-
-// Bedrock server configuration management
-// Validate and sanitize server.properties to prevent port changes
-function sanitizeServerProperties(content, serverPort) {
-    try {
-        const properties = parseProperties(content);
-        
-        // ONLY force the correct port (users CAN change everything else)
-        properties['server-port'] = serverPort;
-        
-        // Allow all other properties to be edited freely
-        // No validation or restrictions on other settings
-        
-        return writePropertiesString(properties);
-    } catch (err) {
-        console.error('Error sanitizing server.properties:', err);
-        throw err;
-    }
-}
-
-// Convert properties object to string format
-function writePropertiesString(properties) {
-    return Object.entries(properties)
-        .map(([key, value]) => `${key}=${value}`)
-        .join('\n') + '\n';
 }
 
 // Validate and sanitize velocity.toml to prevent bind port changes
@@ -9686,55 +9647,8 @@ app.post('/servers/:id/settings/reinstall', requireAuth, requirePermission('sett
             });
         }
         
-        // Local Node: do file operations locally
-        const serverDir = resolveServerPath(serverId);
-        
-        // DISABLED: Don't delete and recreate directory, just update configuration
-        // if (fs.existsSync(serverDir)) {
-        //     fs.rmSync(serverDir, { recursive: true, force: true });
-        // }
-        // fs.mkdirSync(serverDir, { recursive: true });
-        
-        // Ensure server directory exists
-        if (!fs.existsSync(serverDir)) {
-            fs.mkdirSync(serverDir, { recursive: true });
-        }
-        
-        // Download server jar
-        console.log(`🔄 Reinstalling server ${serverId} with ${server.server_type} ${server.version}...`);
-        await downloadServerJar(server.server_type, server.version, serverDir);
-        
-        // Create EULA if it doesn't exist
-        const eulaPath = path.join(serverDir, 'eula.txt');
-        if (!fs.existsSync(eulaPath)) {
-            fs.writeFileSync(eulaPath, 'eula=true\n', 'utf8');
-        }
-        
-        // Update server.properties with existing port (don't change it)
-        const propertiesPath = path.join(serverDir, 'server.properties');
-        const properties = {
-            'server-port': server.port, // Keep existing port
-            'server-ip': server.server_ip || '',
-            'max-players': 20,
-            'online-mode': true,
-            'view-distance': 10,
-            'simulation-distance': 10,
-            'motd': server.name
-        };
-        writeProperties(properties, propertiesPath);
-        
-        // Update configuration files for the server type
-        try {
-            await updateServerConfigurationPort(serverId, server.server_type, server.port);
-            console.log(`Updated configuration files for server ${serverId} (${server.server_type}) with existing port ${server.port}`);
-        } catch (configErr) {
-            console.error(`Failed to update configuration files for server ${serverId}:`, configErr);
-        }
-        
-        res.json({ 
-            success: true, 
-            message: '✅ Server reinstalled successfully! Configuration updated, no files downloaded.' 
-        });
+        // Remote-only: a server without a node cannot be reinstalled
+        return res.status(400).json({ error: 'Server has no node assigned and this panel is remote-only' });
     } catch (err) {
         console.error('Server reinstall error:', err);
         res.status(500).json({ error: 'Failed to reinstall server: ' + err.message });
@@ -9756,6 +9670,20 @@ async function loadLiveProperties(server, timeoutMs = 6000) {
         return { ok: true, entries, mtime: (data && data.mtime) || null };
     } catch (err) {
         return { ok: false, reason: 'daemon_unreachable', error: err.message, entries: [] };
+    }
+}
+
+// Mirror a partial properties change into the settings.properties snapshot the
+// startup page falls back on (the node file stays the source of truth).
+async function mirrorSettingsProperties(server, changes) {
+    try {
+        let settings = {};
+        try { settings = JSON.parse(server.settings || '{}'); } catch { settings = {}; }
+        const merged = { ...(settings.properties || {}), ...changes };
+        settings.properties = merged;
+        await dbRun('UPDATE servers SET settings = ? WHERE id = ?', [JSON.stringify(settings), server.id]);
+    } catch (err) {
+        console.warn(`[properties] snapshot mirror failed for server ${server.id}:`, err.message);
     }
 }
 
@@ -11786,16 +11714,13 @@ app.get('/servers/:id/worlds', requireAuth, requirePermission('worlds'), async (
     if (!worldName) return res.status(400).json({ error: 'World name required' });
     try {
       const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
-      const worldDir = resolveServerPath(serverId, worldName);
-      if (!fs.existsSync(path.join(worldDir, 'level.dat'))) return res.redirect(`/servers/${serverId}/worlds?error=Invalid world`);
-      const propertiesPath = resolveServerPath(serverId, 'server.properties');
-      let properties = {};
-      if (fs.existsSync(propertiesPath)) {
-        properties = parseProperties(fs.readFileSync(propertiesPath, 'utf8'));
-      }
-      properties['level-name'] = worldName;
-      writeProperties(properties, propertiesPath);
-      res.redirect(`/servers/${serverId}/worlds?success=Active world set to ${worldName}`);
+      if (!server) return res.redirect(`/servers/${serverId}/worlds?error=Server not found`);
+      // The node file is the single source of truth — queue the change there
+      // instead of writing a local copy the remote server never sees.
+      if (!server.node_id) return res.redirect(`/servers/${serverId}/worlds?error=Server has no node — cannot switch worlds remotely`);
+      await queueNodeAction(server.node_id, serverId, 'properties-save', { properties: { 'level-name': worldName } });
+      await mirrorSettingsProperties(server, { 'level-name': worldName });
+      res.redirect(`/servers/${serverId}/worlds?success=Active world set to ${worldName} (queued on node)`);
     } catch (err) {
       console.error(`Set world error for server ${serverId}`, err);
       res.redirect(`/servers/${serverId}/worlds?error=Failed to set active world`);
@@ -12308,22 +12233,20 @@ app.get('/servers/:id/worlds', requireAuth, requirePermission('worlds'), async (
       const worldDir = resolveServerPath(serverId, worldName);
       const levelDatPath = path.join(worldDir, 'level.dat');
       
-      // If level.dat exists, modify it
-      if (fs.existsSync(levelDatPath)) {
+      // level.dat only exists once the world is generated; a local check tells us
+      // nothing about a remote world, so worlds remotely fall back to
+      // server.properties (which only applies to ungenerated worlds anyway).
+      if (!server.node_id && fs.existsSync(levelDatPath)) {
         await setWorldSeed(worldDir, newSeed);
         res.redirect(`/servers/${serverId}/worlds?success=Seed changed to ${newSeed}`);
       } else {
-        // If level.dat doesn't exist, update server.properties instead
-        const propertiesPath = resolveServerPath(serverId, 'server.properties');
-        if (fs.existsSync(propertiesPath)) {
-          const propertiesContent = fs.readFileSync(propertiesPath, 'utf8');
-          const properties = parseProperties(propertiesContent);
-          properties['level-seed'] = newSeed;
-          writeProperties(properties, propertiesPath);
-          res.redirect(`/servers/${serverId}/worlds?success=Seed set to ${newSeed} (will apply on first start)`);
-        } else {
-          res.redirect(`/servers/${serverId}/worlds?error=Server properties not found`);
+        // If level.dat doesn't exist, update server.properties on the node instead
+        if (!server.node_id) {
+          return res.redirect(`/servers/${serverId}/worlds?error=Server has no node — cannot set seed remotely`);
         }
+        await queueNodeAction(server.node_id, serverId, 'properties-save', { properties: { 'level-seed': String(newSeed) } });
+        await mirrorSettingsProperties(server, { 'level-seed': String(newSeed) });
+        res.redirect(`/servers/${serverId}/worlds?success=Seed set to ${newSeed} on the node (applies to ungenerated world only)`);
       }
     } catch (err) {
       console.error(`Change seed error for server ${serverId}`, err);
@@ -12948,19 +12871,8 @@ app.post('/servers/:id/properties/save', requireAuth, async (req, res) => {
             });
         }
 
-        // Local Node: write properties to file
-        const propertiesPath = resolveServerPath(serverId, 'server.properties');
-        
-        // Write properties to file
-        writeProperties(properties, propertiesPath);
-
-        console.log(`Properties saved for server ${serverId}`);
-        
-        res.json({ 
-            success: true, 
-            message: 'Properties saved successfully!',
-            warning: properties['server-port'] !== server.port ? 'Server port was protected and not changed' : null
-        });
+        // Remote-only: the node file is the single source of truth
+        return res.status(400).json({ error: 'Server has no node assigned and this panel is remote-only' });
     } catch (err) {
         console.error('Save properties error:', err);
         res.status(500).json({ error: 'Failed to save properties' });
@@ -12997,18 +12909,8 @@ app.post('/servers/:id/properties/reset', requireAuth, async (req, res) => {
             });
         }
 
-        // Local Node: write default properties to file
-        const propertiesPath = resolveServerPath(serverId, 'server.properties');
-        
-        // Write default properties to file
-        writeProperties(defaultProperties, propertiesPath);
-
-        console.log(`Properties reset to defaults for server ${serverId}`);
-        
-        res.json({ 
-            success: true, 
-            message: 'Properties reset to defaults successfully!'
-        });
+        // Remote-only: the node file is the single source of truth
+        return res.status(400).json({ error: 'Server has no node assigned and this panel is remote-only' });
     } catch (err) {
         console.error('Reset properties error:', err);
         res.status(500).json({ error: 'Failed to reset properties' });
