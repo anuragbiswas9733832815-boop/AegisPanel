@@ -1,0 +1,77 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+.audit-page { padding: 20px; max-width: 1500px; margin: 0 auto; }
+.audit-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.audit-title { margin: 0; font-size: 24px; font-weight: 700; color: var(--text-white); display: flex; align-items: center; gap: 12px; }
+.audit-title i { opacity: 0.85; font-size: 20px; }
+.audit-sub { color: var(--text-muted); font-size: 12px; margin-top: 4px; }
+.audit-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.audit-filters input, .audit-filters select { padding: 8px 12px; background: var(--bg-card); color: var(--text-white); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; min-width: 160px; }
+.audit-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.audit-table th { text-align: left; padding: 12px 14px; color: var(--text-secondary); font-size: 0.72rem; letter-spacing: 0.6px; text-transform: uppercase; border-bottom: 1px solid var(--border); }
+.audit-table td { padding: 12px 14px; border-top: 1px solid rgba(255,255,255,0.06); color: var(--text-white); vertical-align: top; }
+.audit-table tr:hover td { background: rgba(255,255,255,0.03); }
+.audit-action { font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; background: rgba(59,130,246,0.12); color: #93c5fd; border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
+.audit-details { font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--text-secondary); max-width: 520px; word-break: break-all; }
+.audit-empty { text-align: center; padding: 48px 16px; color: var(--text-muted); }
+</style>
+
+<div class="audit-page">
+    <div class="audit-header">
+        <div>
+            <h1 class="audit-title"><i class="fas fa-clipboard-list"></i> Audit Log</h1>
+            <div class="audit-sub">Last 200 administrative actions, newest first<% if (typeof actionFilter !== 'undefined' && actionFilter) { %> — filtered by “<%= actionFilter %>”<% } %></div>
+        </div>
+        <form class="audit-filters" method="GET" action="/admin/audit-log">
+            <input type="text" name="action" placeholder="Filter action… (e.g. server.created)" value="<%= typeof actionFilter !== 'undefined' ? actionFilter : '' %>" maxlength="80">
+            <select name="entity">
+                <option value="">All entities</option>
+                <% (typeof entityTypes !== 'undefined' ? entityTypes : []).forEach(function(e) { %>
+                <option value="<%= e %>" <%= (typeof entityFilter !== 'undefined' && entityFilter === e) ? 'selected' : '' %>><%= e %></option>
+                <% }) %>
+            </select>
+            <button type="submit" class="admin-btn"><i class="fas fa-filter"></i> Filter</button>
+            <% if ((typeof actionFilter !== 'undefined' && actionFilter) || (typeof entityFilter !== 'undefined' && entityFilter)) { %>
+            <a class="admin-btn" href="/admin/audit-log" style="text-decoration:none;"><i class="fas fa-times"></i> Clear</a>
+            <% } %>
+        </form>
+    </div>
+
+    <div class="admin-card">
+        <div class="admin-card-body" style="padding:0;">
+            <% if (!rows || rows.length === 0) { %>
+            <div class="audit-empty"><i class="fas fa-clipboard-list" style="font-size:32px;opacity:0.4;display:block;margin-bottom:10px;"></i>No audit entries yet.</div>
+            <% } else { %>
+            <div style="overflow-x:auto;">
+            <table class="audit-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>When</th>
+                        <th>Who</th>
+                        <th>Action</th>
+                        <th>Entity</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% rows.forEach(function(r) { %>
+                    <tr>
+                        <td style="color:var(--text-muted);"><%= r.id %></td>
+                        <td style="white-space:nowrap;"><%= r.created_at %></td>
+                        <td><%= r.actor_name || (r.actor_user_id ? 'user #' + r.actor_user_id : 'system') %></td>
+                        <td><span class="audit-action"><%= r.action %></span></td>
+                        <td><%= r.entity_type ? (r.entity_type + (r.entity_id ? ' #' + r.entity_id : '')) : '—' %></td>
+                        <td class="audit-details"><%= r.details || '' %></td>
+                    </tr>
+                    <% }) %>
+                </tbody>
+            </table>
+            </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/footer') %>

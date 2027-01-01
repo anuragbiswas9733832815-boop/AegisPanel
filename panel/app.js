@@ -5176,6 +5176,23 @@ app.post('/notifications/test', requireAuth, async (req, res) => {
     }
 });
 
+// Admin audit log: single choke point for who-did-what across the panel.
+// Never throws — auditing must not break the action being audited.
+function logAudit(req, action, entityType = null, entityId = null, details = {}) {
+    try {
+        const u = (req && req.session && req.session.user) || {};
+        const actorId = u.id || null;
+        const actorName = u.username || null;
+        let detailStr = null;
+        try { detailStr = JSON.stringify(details || {}); } catch { detailStr = String(details); }
+        dbRun('INSERT INTO admin_audit_log(actor_user_id, actor_name, action, entity_type, entity_id, details) VALUES(?,?,?,?,?,?)',
+            [actorId, actorName, String(action).slice(0, 80), entityType == null ? null : String(entityType).slice(0, 40), entityId == null ? null : String(entityId).slice(0, 40), (detailStr || '{}').slice(0, 2000)])
+            .catch(err => console.error('[audit] failed to log', action, err.message));
+    } catch (err) {
+        console.error('[audit] failed to log', action, err.message);
+    }
+}
+
 // ================================================
 // ADMIN ROUTES
 // ================================================
@@ -6016,6 +6033,7 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
             return res.status(500).json({ error: 'Failed to queue server creation on remote node: ' + err.message });
         }
         
+        logAudit(req, 'server.created', 'server', result.lastID, { name, type: server_type, version, node_id });
         // Create notification for admin and owner
         await createNotification(req.session.user.id, 'Server Created', `New server "${name}" has been created`, 'success', {
             icon: 'plus-circle',
@@ -6188,6 +6206,7 @@ app.post('/admin/servers/:id/delete', requireAdmin, async (req, res) => {
             });
         }
         
+        logAudit(req, 'server.deleted', 'server', serverId, { name: server.name, type: server.server_type });
         console.log('Server deleted successfully:', serverId);
         res.json({ success: true, message: 'Server deleted successfully' });
     } catch (err) {
@@ -6220,6 +6239,7 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
                 cleanOptions: cleanOptions
             });
             
+            logAudit(req, 'server.reinstalled', 'server', serverId, { serverType: server_type, version });
             res.json({
                 success: true,
                 message: `✅ Server reinstall queued on remote node. Changes will be applied shortly.`,
@@ -6232,6 +6252,32 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Reinstall server error:', err);
         res.status(500).json({ error: 'Failed to reinstall server: ' + err.message });
+    }
+});
+
+// Admin audit log viewer
+app.get('/admin/audit-log', requireAdmin, async (req, res) => {
+    try {
+        const actionFilter = String(req.query.action || '').trim().slice(0, 80);
+        const entityFilter = String(req.query.entity || '').trim().slice(0, 40);
+        const where = [];
+        const params = [];
+        if (actionFilter) { where.push('action LIKE ?'); params.push('%' + actionFilter + '%'); }
+        if (entityFilter) { where.push('entity_type = ?'); params.push(entityFilter); }
+        const whereSql = where.length ? ('WHERE ' + where.join(' AND ')) : '';
+        const rows = await dbAll(`SELECT id, actor_user_id, actor_name, action, entity_type, entity_id, details, created_at FROM admin_audit_log ${whereSql} ORDER BY id DESC LIMIT 200`, params);
+        const entityTypes = await dbAll("SELECT DISTINCT entity_type FROM admin_audit_log WHERE entity_type IS NOT NULL ORDER BY entity_type");
+        res.render('admin/audit-log', await getTemplateVars(req, null, {
+            currentPage: 'admin-audit-log',
+            title: 'Audit Log',
+            rows,
+            actionFilter,
+            entityFilter,
+            entityTypes: entityTypes.map(r => r.entity_type)
+        }));
+    } catch (err) {
+        console.error('Audit log page error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load the audit log', status: 500, title: 'Error' }));
     }
 });
 
@@ -13346,6 +13392,7 @@ async function nodeMigrate() {
     status TEXT NOT NULL DEFAULT 'queued', result_json TEXT, error TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(node_id) REFERENCES nodes(id) ON DELETE CASCADE)`);
   await dbRun(`CREATE TABLE IF NOT EXISTS node_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT,node_id INTEGER,actor_user_id INTEGER,action TEXT NOT NULL,details TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
+  await dbRun(`CREATE TABLE IF NOT EXISTS admin_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_user_id INTEGER,actor_name TEXT,action TEXT NOT NULL,entity_type TEXT,entity_id TEXT,details TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
   
   // Verify & add columns for node_port_allocations (Pterodactyl-style network allocations)
   const allocCols = await dbAll('PRAGMA table_info(node_port_allocations)');
