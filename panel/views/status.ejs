@@ -1,0 +1,63 @@
+<%- include('partials/header') %>
+<meta http-equiv="refresh" content="30">
+<style>
+.status-page { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+.status-banner { border-radius: 16px; padding: 28px 24px; text-align: center; color: #fff; margin: 18px 0 26px; }
+.status-banner.operational { background: linear-gradient(135deg, #15803d, #16a34a); }
+.status-banner.degraded { background: linear-gradient(135deg, #b45309, #d97706); }
+.status-banner.outage { background: linear-gradient(135deg, #b91c1c, #ef4444); }
+.status-banner h1 { margin: 0; font-size: 1.6rem; }
+.status-banner p { margin: 8px 0 0; opacity: 0.9; font-size: 0.9rem; }
+.status-card { background: var(--card-bg, rgba(255,255,255,0.04)); border: 1px solid var(--border, rgba(255,255,255,0.1)); border-radius: 12px; overflow: hidden; }
+.status-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border, rgba(255,255,255,0.08)); }
+.status-row:last-child { border-bottom: none; }
+.status-row .label { font-weight: 600; }
+.status-badge { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; padding: 4px 12px; border-radius: 999px; }
+.status-badge.up { background: rgba(34,197,94,0.18); color: #4ade80; }
+.status-badge.down { background: rgba(239,68,68,0.18); color: #f87171; }
+.status-foot { color: var(--text-muted, #888); font-size: 0.78rem; text-align: center; margin-top: 22px; line-height: 1.7; }
+</style>
+
+<div class="status-page">
+    <div class="status-banner <%= overall %>">
+        <% if (overall === 'operational') { %>
+        <h1><i class="fas fa-check-circle"></i> All Systems Operational</h1>
+        <p>Every monitored component is reporting in.</p>
+        <% } else if (overall === 'degraded') { %>
+        <h1><i class="fas fa-exclamation-triangle"></i> Partial Degradation</h1>
+        <p><%= onlineCount %> of <%= totalNodes %> nodes are online. Some servers may be unavailable.</p>
+        <% } else { %>
+        <h1><i class="fas fa-times-circle"></i> Major Outage</h1>
+        <p>No nodes are currently reporting in. Servers may be unreachable.</p>
+        <% } %>
+    </div>
+
+    <div class="status-card">
+        <div class="status-row">
+            <span class="label"><i class="fas fa-globe"></i> Panel (this website)</span>
+            <span class="status-badge up">Operational</span>
+        </div>
+        <div class="status-row">
+            <span class="label"><i class="fas fa-database"></i> Database</span>
+            <span class="status-badge up">Operational</span>
+        </div>
+        <% if (!nodes.length) { %>
+        <div class="status-row">
+            <span class="label"><i class="fas fa-server"></i> Nodes</span>
+            <span class="status-badge up">None configured</span>
+        </div>
+        <% } else { nodes.forEach(function(n) { %>
+        <div class="status-row">
+            <span class="label"><i class="fas fa-server"></i> Node — <%= n.name %></span>
+            <% if (n.online) { %><span class="status-badge up">Operational</span><% } else { %><span class="status-badge down">Offline</span><% } %>
+        </div>
+        <% }) } %>
+    </div>
+
+    <div class="status-foot">
+        <%= fleetTotal %> server<%= fleetTotal === 1 ? '' : 's' %> under management · updated <%= new Date(generatedAt).toLocaleString() %><br>
+        Component status is computed from live node heartbeats and refreshes every 30 seconds. Historical uptime is not tracked.
+    </div>
+</div>
+
+<%- include('partials/footer') %>

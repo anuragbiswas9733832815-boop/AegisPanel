@@ -40,6 +40,7 @@ const os = require('os');
 const net = require('net'); // Added for IP validation
 const flash = require('connect-flash');
 const terminalColorParser = require('./utilities/terminal-color-parser');
+const eggsLib = require('./eggs-lib');
 // RCON removed - remote-only architecture uses remote node agent for RCON
 
 // ================================================
@@ -511,8 +512,222 @@ paper: {
         downloadUrl: 'https://api.papermc.io/v2/projects/waterfall/versions/{version}/builds/{build}/downloads/waterfall-{version}-{build}.jar',
         manifestUrl: 'https://api.papermc.io/v2/projects/waterfall',
         supports: ['plugins: true', 'networks: true', 'optimized: true']
+    },
+    // Apps & Sites — run directly on the node, no Docker required.
+    // Binaries are never downloaded by the panel; users upload their app.
+    static: {
+        name: 'Static Website',
+        description: 'Upload HTML/CSS/JS — served on the allocated port (no runtime)',
+        category: 'Apps & Sites',
+        icon: 'fas fa-file-code',
+        color: '#38bdf8',
+        downloadUrl: '',
+        manifestUrl: '',
+        supports: ['no-docker: true', 'static: true']
+    },
+    nodeapp: {
+        name: 'Node.js App',
+        description: 'Node.js web app — PORT/SERVER_PORT env is set (default start: npm start)',
+        category: 'Apps & Sites',
+        icon: 'fab fa-node-js',
+        color: '#22c55e',
+        downloadUrl: '',
+        manifestUrl: '',
+        supports: ['no-docker: true', 'node: true']
     }
-};
+}
+
+// ================================================
+// CUSTOM SERVER TYPES (admin-defined, data-driven)
+// ================================================
+// Admins describe a game/server distribution declaratively (version manifest
+// URL + download URL template) so new servers install without code changes.
+// The panel resolves the direct download URL at server-create time and hands
+// it to the node; the node never fetches the manifest itself.
+const CUSTOM_TYPE_UA = 'AegisPanel/1.0 (+https://github.com/anuragbiswas9733832815-boop/AegisPanel)';
+const CUSTOM_TYPE_TEMPLATES = ['mc_properties', 'velocity', 'bungee', 'nukkit', 'none'];
+const CUSTOM_TYPE_SORTS = ['none', 'desc', 'asc'];
+
+function safeJsonParse(raw, fallback) {
+    try { const v = JSON.parse(raw); return v == null ? fallback : v; } catch { return fallback; }
+}
+function getPathByDot(data, dotPath) {
+    const pathStr = String(dotPath == null ? '' : dotPath).trim();
+    if (!pathStr) return data;
+    let cur = data;
+    for (const part of pathStr.split('.')) {
+        if (cur == null || typeof cur !== 'object') return undefined;
+        cur = cur[part];
+    }
+    return cur;
+}
+function naturalCompare(a, b) {
+    const ax = String(a).split(/(\d+)/);
+    const bx = String(b).split(/(\d+)/);
+    for (let i = 0; i < Math.max(ax.length, bx.length); i++) {
+        const x = ax[i], y = bx[i];
+        if (x === undefined) return -1;
+        if (y === undefined) return 1;
+        const xn = /^\d+$/.test(x) ? parseInt(x, 10) : NaN;
+        const yn = /^\d+$/.test(y) ? parseInt(y, 10) : NaN;
+        if (!Number.isNaN(xn) && !Number.isNaN(yn)) { if (xn !== yn) return xn - yn; }
+        else { const c = x.localeCompare(y); if (c !== 0) return c; }
+    }
+    return 0;
+}
+async function getCustomType(key, includeDisabled = false) {
+    return dbGet('SELECT * FROM custom_server_types WHERE key = ?' + (includeDisabled ? '' : ' AND enabled = 1'), [String(key || '')]);
+}
+async function listCustomTypes(includeDisabled = false) {
+    return dbAll('SELECT * FROM custom_server_types' + (includeDisabled ? '' : ' WHERE enabled = 1') + ' ORDER BY category, name');
+}
+function normalizeVersionList(items, customType) {
+    const filterField = String(customType.version_filter_field || '').trim();
+    const filterValue = customType.version_filter_value == null ? '' : String(customType.version_filter_value);
+    let out = [];
+    for (const item of items) {
+        if (item == null) continue;
+        if (typeof item === 'object') {
+            if (filterField && String(item[filterField]) !== filterValue) continue;
+            const f = String(customType.version_field || '').trim();
+            const v = f ? item[f] : null;
+            if (v == null || v === '') continue;
+            out.push(String(v));
+        } else {
+            out.push(String(item));
+        }
+    }
+    out = [...new Set(out)];
+    if (customType.version_sort === 'desc') out = out.slice().sort(naturalCompare).reverse();
+    else if (customType.version_sort === 'asc') out = out.slice().sort(naturalCompare);
+    const limit = Math.max(1, Math.min(200, parseInt(customType.limit_versions, 10) || 30));
+    return out.slice(0, limit);
+}
+async function fetchCustomTypeVersions(customType, limit = 30) {
+    if (!customType || !customType.versions_url) return [];
+    const res = await axios.get(customType.versions_url, { timeout: 10000, headers: { 'User-Agent': CUSTOM_TYPE_UA } });
+    const arr = getPathByDot(res.data, customType.versions_path == null ? 'versions' : customType.versions_path);
+    if (!Array.isArray(arr)) throw new Error('Version manifest did not contain an array (check the JSON path)');
+    return normalizeVersionList(arr, customType).slice(0, limit);
+}
+function validateExternalUrl(raw, label) {
+    const s = String(raw || '').trim();
+    if (!/^https?:\/\//i.test(s)) throw new Error(label + ' must start with http:// or https://');
+    return s;
+}
+// Resolve the direct download URL for a version of a custom type. Throws with
+// a human-readable message on any manifest problem — callers turn that into a
+// 400/preview error rather than a failed server.
+async function resolveCustomDownload(customType, version) {
+    const wanted = String(version || 'latest').trim() || 'latest';
+    if (customType.versions_url) {
+        const list = await fetchCustomTypeVersions(customType, parseInt(customType.limit_versions, 10) || 30);
+        if (!list.length) throw new Error('Version manifest produced an empty list');
+        let chosen = null;
+        if (wanted === 'latest') {
+            chosen = list[0];
+        } else {
+            chosen = list.find(v => String(v).toLowerCase() === wanted.toLowerCase()) || null;
+            if (!chosen) throw new Error('Version ' + wanted + ' not found in the manifest');
+        }
+        if (customType.builds_url) {
+            const buildsUrl = String(customType.builds_url).replaceAll('{version}', encodeURIComponent(chosen));
+            const bres = await axios.get(buildsUrl, { timeout: 10000, headers: { 'User-Agent': CUSTOM_TYPE_UA } });
+            const barr = getPathByDot(bres.data, customType.builds_path || '');
+            if (!Array.isArray(barr)) throw new Error('Builds manifest did not contain an array (check the builds JSON path)');
+            const idField = String(customType.build_id_field || 'id');
+            const urlField = String(customType.build_url_field || '').trim();
+            const builds = barr
+                .map(b => (b && typeof b === 'object' ? b : { [idField]: b }))
+                .filter(b => b && b[idField] != null && b[idField] !== '');
+            builds.sort((a, b) => (Number(b[idField]) || 0) - (Number(a[idField]) || 0));
+            // "version-build" syntax (e.g. 1.20.1-150) selects a specific build
+            let wantBuild = null;
+            if (wanted !== 'latest') {
+                const dash = wanted.lastIndexOf('-');
+                const tail = dash > 0 ? wanted.slice(dash + 1) : '';
+                if (/^\d+$/.test(tail)) wantBuild = parseInt(tail, 10);
+            }
+            const pick = wantBuild != null ? builds.find(b => Number(b[idField]) === wantBuild) : builds[0];
+            if (!pick) throw new Error('Build ' + wantBuild + ' not found for ' + chosen);
+            const buildId = pick[idField];
+            let url = urlField && pick[urlField] ? String(pick[urlField]) : '';
+            if (!url) {
+                url = String(customType.download_url || '')
+                    .replaceAll('{version}', encodeURIComponent(chosen))
+                    .replaceAll('{build}', encodeURIComponent(String(buildId)));
+            }
+            return { url: validateExternalUrl(url, 'Download URL'), version: chosen, build: buildId };
+        }
+        const url = String(customType.download_url || '')
+            .replaceAll('{version}', encodeURIComponent(chosen))
+            .replaceAll('{build}', 'latest');
+        return { url: validateExternalUrl(url, 'Download URL'), version: chosen };
+    }
+    // No versions endpoint — direct URL, optionally templated
+    const url = String(customType.download_url || '')
+        .replaceAll('{version}', encodeURIComponent(wanted === 'latest' ? 'latest' : wanted))
+        .replaceAll('{build}', 'latest');
+    return { url: validateExternalUrl(url, 'Download URL'), version: wanted };
+}
+
+// Build the runtime spec for an imported egg at create/reinstall time.
+// `overrides.image` must be one of the egg's docker_images (else first image).
+// `overrides.envOverrides` values win over the egg's default_value, but only
+// for variables the egg marks user_editable. Trust for the install script is
+// ALWAYS taken from the stored install_trusted flag — never from the request.
+function buildEggSpecFromType(customType, overrides = {}) {
+    if (!customType || customType.source !== 'pelican') throw new Error('Not an egg type');
+    let dockerImages = {};
+    try { dockerImages = JSON.parse(customType.docker_images || '{}') || {}; } catch { dockerImages = {}; }
+    const imageEntries = Object.entries(dockerImages).filter(([, img]) => typeof img === 'string' && img.trim());
+    if (!imageEntries.length) throw new Error('Egg declares no usable docker images — re-import it');
+    let image = overrides.image && imageEntries.some(([, img]) => img === overrides.image) ? overrides.image : imageEntries[0][1];
+
+    let variables = [];
+    try { variables = JSON.parse(customType.variables || '[]') || []; } catch { variables = []; }
+    if (!Array.isArray(variables)) variables = [];
+
+    const envOverrides = (overrides.envOverrides && typeof overrides.envOverrides === 'object') ? overrides.envOverrides : {};
+    const env = {};
+    for (const v of variables) {
+        const key = String(v.env_variable || '').trim();
+        if (!key) continue;
+        let value = v.default_value == null ? '' : String(v.default_value);
+        const ov = envOverrides[key];
+        if (v.user_editable !== false && ov != null && String(ov) !== '') {
+            value = String(ov).replace(/[\r\n\0]/g, '').slice(0, 500);
+        }
+        env[key] = value;
+    }
+
+    let configFiles = [];
+    try { configFiles = JSON.parse(customType.config_files || '[]') || []; } catch { configFiles = []; }
+    if (!Array.isArray(configFiles)) configFiles = [];
+
+    const installTrusted = Number(customType.install_trusted) === 1;
+    const install = (installTrusted && customType.install_script) ? {
+        script: String(customType.install_script),
+        image: String(customType.install_container || 'alpine:latest').slice(0, 300),
+        entrypoint: String(customType.install_entrypoint || 'ash').slice(0, 60)
+    } : null;
+
+    let features = [];
+    try { features = JSON.parse(customType.egg_features || '[]') || []; } catch { features = []; }
+    if (!Array.isArray(features)) features = [];
+
+    return {
+        image,
+        env,
+        startup_raw: String(customType.startup_raw || '').slice(0, 1500),
+        stop_command: String(customType.stop_command || '^C').slice(0, 100),
+        config_files: configFiles,
+        install,
+        features: features.map(f => String(f)).slice(0, 30),
+        egg_key: String(customType.egg_key || customType.key || ''),
+        name: String(customType.name || 'egg')
+    };
+}
 
 // Enhanced version fetching with comprehensive support and complete version history
 async function fetchMinecraftVersions(serverType = 'vanilla', limit = null) {
@@ -906,7 +1121,20 @@ let globalSettings = {
     theme: 'default',
     userRenewalEnabled: false,
     userRenewalDays: 30,
-    defaultLeaseDays: 0
+    defaultLeaseDays: 0,
+    // Off-panel S3-compatible backup copy (Backblaze B2 supported).
+    // Secrets are stored as plain text in panel_settings by design and are
+    // only rendered on the admin settings page.
+    backupStorageConfig: {
+        enabled: false,
+        endpoint: '',
+        region: 'us-east-1',
+        bucket: '',
+        prefix: 'aegispanel-backups/',
+        accessKeyId: '',
+        secretAccessKey: '',
+        pathStyle: true
+    }
 };
 // Legacy keys removed from the panel; stripped again after the DB load below
 // so old panel_settings rows cannot resurrect them.
@@ -1085,6 +1313,15 @@ db.serialize(() => {
             console.log('✅ Added startup_command column to servers table');
         }
     });
+    // Egg (pelican-eggs) runtime snapshot for servers created from an imported egg:
+    // docker image, env vars, startup/stop, config-file auto-patch spec. Additive.
+    db.run(`ALTER TABLE servers ADD COLUMN egg_config TEXT`, function(err) {
+        if (err && err.message.includes('duplicate column')) {
+            // Column already exists, that's fine
+        } else if (err) {
+            console.error('Error adding egg_config column:', err);
+        }
+    });
     
     // ADD backup_limit column if it doesn't exist
     db.run(`ALTER TABLE servers ADD COLUMN backup_limit INTEGER DEFAULT 10`, function(err) {
@@ -1222,6 +1459,71 @@ db.serialize(() => {
         value TEXT NOT NULL,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
+    // Custom server types ("data-driven eggs"): admin-defined install specs for
+    // software beyond the built-in catalog. The panel resolves the download URL at
+    // server-create time and hands the daemon a fully-resolved spec, so new
+    // games/platforms work without touching the built-in catalog in code.
+    db.run(`CREATE TABLE IF NOT EXISTS custom_server_types (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        category TEXT DEFAULT 'Custom',
+        icon TEXT DEFAULT 'fas fa-cube',
+        color TEXT DEFAULT '#4CAF50',
+        versions_url TEXT,
+        versions_path TEXT DEFAULT 'versions',
+        version_field TEXT,
+        version_filter_field TEXT,
+        version_filter_value TEXT,
+        version_sort TEXT DEFAULT 'none',
+        limit_versions INTEGER DEFAULT 30,
+        builds_url TEXT,
+        builds_path TEXT DEFAULT '',
+        build_id_field TEXT DEFAULT 'id',
+        build_url_field TEXT DEFAULT '',
+        download_url TEXT NOT NULL,
+        filename TEXT DEFAULT 'server.jar',
+        config_template TEXT DEFAULT 'mc_properties',
+        post_install TEXT DEFAULT 'none',
+        startup_command TEXT DEFAULT '',
+        enabled INTEGER DEFAULT 1,
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now')),
+        source TEXT DEFAULT 'custom',
+        egg_path TEXT,
+        egg_key TEXT,
+        docker_images TEXT,
+        variables TEXT,
+        install_script TEXT,
+        install_container TEXT,
+        startup_raw TEXT,
+        stop_command TEXT,
+        egg_features TEXT,
+        author TEXT,
+        config_files TEXT
+    )`);
+    // Egg (pelican-eggs/eggs) columns, added later — ALTER is idempotent by swallowing the duplicate-column error.
+    ['source TEXT DEFAULT \'custom\'',
+     'egg_path TEXT',
+     'egg_key TEXT',
+     'docker_images TEXT',
+     'variables TEXT',
+     'install_script TEXT',
+     'install_container TEXT',
+     'startup_raw TEXT',
+     'stop_command TEXT',
+     'egg_features TEXT',
+     'author TEXT',
+     'config_files TEXT',
+     'install_trusted INTEGER DEFAULT 0',
+     'install_entrypoint TEXT'].forEach(col => {
+        db.run(`ALTER TABLE custom_server_types ADD COLUMN ${col}`, function(alterErr) {
+            if (alterErr && !/duplicate column/i.test(alterErr.message || '')) {
+                console.error(`Error adding custom_server_types column "${col}":`, alterErr.message);
+            }
+        });
+    });
     // Create admin user if not exists
     db.get('SELECT * FROM users WHERE username = ?', ['admin'], (err, row) => {
         if (err) console.error('Error checking admin:', err);
@@ -1727,19 +2029,6 @@ function parseProperties(content) {
     });
     return properties;
 }
-// Utility: Write server.properties
-function writeProperties(properties, filePath) {
-    const content = Object.entries(properties)
-        .map(([key, value]) => `${key}=${value}`)
-        .join('\n');
-    // Ensure directory exists
-    const dir = path.dirname(filePath);
-    if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(filePath, content, 'utf8');
-}
-
 // ================================================
 // ENHANCED PORT MANAGEMENT SYSTEM WITH SMART PROTECTION
 // ================================================
@@ -1904,32 +2193,6 @@ async function updateProxyServerPort(serverId, serverType, port) {
     } catch (err) {
         console.warn(`[Remote-Only] Skipping local proxy configuration for server ${serverId}`);
     }
-}
-
-// Bedrock server configuration management
-// Validate and sanitize server.properties to prevent port changes
-function sanitizeServerProperties(content, serverPort) {
-    try {
-        const properties = parseProperties(content);
-        
-        // ONLY force the correct port (users CAN change everything else)
-        properties['server-port'] = serverPort;
-        
-        // Allow all other properties to be edited freely
-        // No validation or restrictions on other settings
-        
-        return writePropertiesString(properties);
-    } catch (err) {
-        console.error('Error sanitizing server.properties:', err);
-        throw err;
-    }
-}
-
-// Convert properties object to string format
-function writePropertiesString(properties) {
-    return Object.entries(properties)
-        .map(([key, value]) => `${key}=${value}`)
-        .join('\n') + '\n';
 }
 
 // Validate and sanitize velocity.toml to prevent bind port changes
@@ -2368,6 +2631,11 @@ async function sendCommand(serverId, command) {
 async function executeServerAction(serverId, action, payload = {}) {
   const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
   if (!server) throw new Error('Server not found');
+  // Egg servers carry their runtime spec (docker image, env, config-file patch
+  // table) on the row — merge it into every lifecycle payload.
+  if (server.egg_config) {
+    try { payload = { ...payload, egg: JSON.parse(server.egg_config) }; } catch { /* corrupt snapshot — daemon falls back to local start */ }
+  }
   
   if (server && server.node_id) {
     console.log(`📤 Queuing ${action} command for remote node ${server.node_id}, server ${serverId}`);
@@ -5176,6 +5444,226 @@ app.post('/notifications/test', requireAuth, async (req, res) => {
     }
 });
 
+// Admin audit log: single choke point for who-did-what across the panel.
+// Never throws — auditing must not break the action being audited.
+// Fire admin webhooks for an event — opt-in delivery, never blocks the caller,
+// endpoint failures are recorded on the row for the /admin/webhooks UI.
+async function deliverWebhook(ep, eventName, payload) {
+    const headers = {
+        'User-Agent': 'AegisPanel-Webhook/1.0',
+        'Content-Type': 'application/json',
+        'X-AegisPanel-Event': eventName
+    };
+    if (ep.secret) {
+        headers['X-AegisPanel-Signature'] = 'sha256=' + crypto.createHmac('sha256', String(ep.secret)).update(payload).digest('hex');
+    }
+    try {
+        const res = await axios.post(ep.url, payload, { timeout: 8000, maxRedirects: 3, headers, validateStatus: () => true });
+        const ok = res.status >= 200 && res.status < 300;
+        await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
+            [ok ? 'ok' : 'error', ok ? null : `HTTP ${res.status}`, new Date().toISOString(), ep.id]);
+        return ok;
+    } catch (err) {
+        await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
+            ['error', String(err.message || err).slice(0, 300), new Date().toISOString(), ep.id]).catch(() => {});
+        return false;
+    }
+}
+
+async function fireWebhooks(event, data = {}) {
+    let endpoints = [];
+    try {
+        endpoints = await dbAll("SELECT * FROM webhook_endpoints WHERE enabled = 1");
+    } catch (err) {
+        console.error('[webhooks] could not load endpoints:', err.message);
+        return;
+    }
+    const eventName = String(event || '').slice(0, 80);
+    const payload = JSON.stringify({ event: eventName, ts: new Date().toISOString(), data });
+    for (const ep of endpoints) {
+        let events = ['*'];
+        try { const parsed = JSON.parse(ep.events || '["*"]'); if (Array.isArray(parsed) && parsed.length) events = parsed.map(String); } catch { events = ['*']; }
+        if (!events.includes('*') && !events.includes(eventName)) continue;
+        if (!/^https?:\/\//i.test(String(ep.url || ''))) {
+            await dbRun('UPDATE webhook_endpoints SET last_status=?, last_error=?, last_fired_at=? WHERE id=?',
+                ['error', 'URL must start with http:// or https://', new Date().toISOString(), ep.id]).catch(() => {});
+            continue;
+        }
+        await deliverWebhook(ep, eventName, payload);
+    }
+}
+
+function logAudit(req, action, entityType = null, entityId = null, details = {}) {
+    try {
+        const u = (req && req.session && req.session.user) || {};
+        const actorId = u.id || null;
+        const actorName = u.username || null;
+        let detailStr = null;
+        try { detailStr = JSON.stringify(details || {}); } catch { detailStr = String(details); }
+        dbRun('INSERT INTO admin_audit_log(actor_user_id, actor_name, action, entity_type, entity_id, details) VALUES(?,?,?,?,?,?)',
+            [actorId, actorName, String(action).slice(0, 80), entityType == null ? null : String(entityType).slice(0, 40), entityId == null ? null : String(entityId).slice(0, 40), (detailStr || '{}').slice(0, 2000)])
+            .catch(err => console.error('[audit] failed to log', action, err.message));
+        // Broadcast the audited event — webhook consumers get the same stream
+        fireWebhooks(String(action), { entity_type: entityType || null, entity_id: entityId == null ? null : String(entityId), ...(details && typeof details === 'object' ? details : {}) });
+    } catch (err) {
+        console.error('[audit] failed to log', action, err.message);
+    }
+}
+
+// ================================================
+// OFFSITE BACKUP STORAGE (S3-compatible incl. Backblaze B2)
+// Panel-side copy of backup archives created on remote nodes. Runs after
+// the backup completes; failures never block or alter the backup itself.
+// Credentials are stored as plain text in panel_settings (admin-only UI).
+// ================================================
+function getBackupStorageConfig() {
+    const c = globalSettings.backupStorageConfig;
+    if (!c || typeof c !== 'object') return null;
+    const endpoint = String(c.endpoint || '').trim().replace(/\/+$/, '');
+    let prefix = String(c.prefix || 'aegispanel-backups/').trim().replace(/^\/+/, '');
+    if (prefix && !prefix.endsWith('/')) prefix += '/';
+    return {
+        enabled: c.enabled === true,
+        endpoint,
+        region: String(c.region || 'us-east-1').trim() || 'us-east-1',
+        bucket: String(c.bucket || '').trim(),
+        prefix,
+        accessKeyId: String(c.accessKeyId || ''),
+        secretAccessKey: String(c.secretAccessKey || ''),
+        pathStyle: c.pathStyle !== false
+    };
+}
+function validateBackupStorageConfig(cfg) {
+    if (!cfg.endpoint) return 'Endpoint is required (e.g. https://s3.us-west-004.backblazeb2.com)';
+    let u;
+    try { u = new URL(cfg.endpoint); } catch { return 'Endpoint is not a valid URL'; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'Endpoint must be http(s)';
+    if (!cfg.bucket) return 'Bucket is required';
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(cfg.bucket)) return 'Bucket name looks invalid';
+    if (!String(cfg.region).trim()) return 'Region is required';
+    if (cfg.enabled) {
+        if (!cfg.accessKeyId || !cfg.secretAccessKey) return 'Access key and secret are required when enabled';
+    }
+    return null;
+}
+// AWS SigV4 escaping: encode each segment, keep slashes, encode the 6 extra chars
+function s3UriEncode(p) {
+    return String(p).split('/').map(seg =>
+        encodeURIComponent(seg).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+    ).join('/');
+}
+function s3Sha256Hex(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
+async function s3Sha256File(filePath) {
+    return new Promise((resolve, reject) => {
+        const hash = crypto.createHash('sha256');
+        const stream = fs.createReadStream(filePath);
+        stream.on('data', d => hash.update(d));
+        stream.on('error', reject);
+        stream.on('end', () => resolve(hash.digest('hex')));
+    });
+}
+async function s3SignedRequest(cfg, method, key, opts = {}) {
+    const { buffer, filePath, contentType, timeoutMs } = opts;
+    let payloadHash, data, length;
+    if (filePath) {
+        payloadHash = await s3Sha256File(filePath);
+        length = (await fs.promises.stat(filePath)).size;
+        data = fs.createReadStream(filePath);
+    } else {
+        const buf = buffer == null ? Buffer.alloc(0) : buffer;
+        payloadHash = s3Sha256Hex(buf);
+        data = buf;
+        length = buf.length;
+    }
+    const url = new URL(cfg.endpoint);
+    const host = cfg.pathStyle ? url.host : `${cfg.bucket}.${url.host}`;
+    const canonicalUri = s3UriEncode((cfg.pathStyle ? `/${cfg.bucket}/${key}` : `/${key}`));
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+    const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+    const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+    const canonicalRequest = [method, canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
+    const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${s3Sha256Hex(Buffer.from(canonicalRequest))}`;
+    const kDate = crypto.createHmac('sha256', `AWS4${cfg.secretAccessKey}`).update(dateStamp).digest();
+    const kRegion = crypto.createHmac('sha256', kDate).update(cfg.region).digest();
+    const kService = crypto.createHmac('sha256', kRegion).update('s3').digest();
+    const kSigning = crypto.createHmac('sha256', kService).update('aws4_request').digest();
+    const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+    const authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+    const resp = await axios({
+        method,
+        url: `${url.protocol}//${host}${canonicalUri}`,
+        headers: {
+            'Authorization': authorization,
+            'x-amz-date': amzDate,
+            'x-amz-content-sha256': payloadHash,
+            'Content-Type': contentType || 'application/octet-stream',
+            'Content-Length': length
+        },
+        data,
+        maxRedirects: 0,
+        timeout: Number(timeoutMs || 900000),
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        validateStatus: () => true
+    });
+    if (resp.status >= 200 && resp.status < 300) return { ok: true, status: resp.status };
+    const body = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data || '');
+    throw new Error(`S3 ${method} ${key} failed: HTTP ${resp.status} — ${String(body).slice(0, 300)}`);
+}
+// Fire-and-forget from the backup-create result hook. Throws on failure —
+// the caller logs and audits; the backup itself is never affected.
+async function offsiteBackupCopy(nodeId, serverId, fileName) {
+    const cfg = getBackupStorageConfig();
+    if (!cfg || !cfg.enabled) return { skipped: 'disabled' };
+    const cfgError = validateBackupStorageConfig(cfg);
+    if (cfgError) throw new Error(cfgError);
+    const safeName = path.basename(String(fileName || ''));
+    if (!safeName) throw new Error('Backup file name missing from node result');
+    const key = `${cfg.prefix}server-${serverId}/${safeName}`;
+    const tmpPath = path.join(os.tmpdir(), `aegispanel-offsite-${process.pid}-${Date.now()}-${safeName}`);
+    try {
+        // 1) Pull the archive from the node to a temp file (bounded memory).
+        const node = await getNodeRecord(nodeId);
+        let pulled = false;
+        try {
+            const resp = await axios({
+                method: 'GET',
+                url: `http://${node.ip_address}:${node.daemon_port}/servers/${serverId}/backups/download/${encodeURIComponent(safeName)}`,
+                headers: { 'Authorization': `Bearer ${node.token}`, 'x-daemon-token': node.token },
+                responseType: 'stream',
+                timeout: 600000,
+                validateStatus: () => true
+            });
+            if (resp.status === 200) {
+                await new Promise((resolve, reject) => {
+                    const out = fs.createWriteStream(tmpPath);
+                    resp.data.pipe(out);
+                    out.on('finish', resolve);
+                    out.on('error', reject);
+                    resp.data.on('error', reject);
+                });
+                pulled = true;
+            }
+        } catch (err) {
+            console.error('[backup-storage] direct node download failed, trying file-download fallback:', err.message);
+        }
+        if (!pulled) {
+            const cmd = await remoteCommand(nodeId, serverId, 'file-download', { path: `/backups/${safeName}` }, 600000);
+            if (!cmd || cmd.status !== 'completed' || !cmd.result) throw new Error('Could not download the backup from the node');
+            const buf = Buffer.from(cmd.result.base64 || cmd.result, 'base64');
+            await fs.promises.writeFile(tmpPath, buf);
+        }
+        // 2) PUT to S3/B2
+        await s3SignedRequest(cfg, 'PUT', key, { filePath: tmpPath, contentType: 'application/zip' });
+        logAudit(null, 'backup.offsite_copy', 'server', String(serverId), { fileName: safeName, storageKey: key });
+        return { ok: true, key };
+    } finally {
+        fs.promises.unlink(tmpPath).catch(() => {});
+    }
+}
+
 // ================================================
 // ADMIN ROUTES
 // ================================================
@@ -5754,13 +6242,15 @@ app.get('/admin/servers/create', requireAdmin, async (req, res) => {
         const nodes = await dbAll('SELECT id, name, ip_address, daemon_port, status FROM nodes WHERE enabled = 1 ORDER BY name ASC');
         const leaseDays = Math.max(0, parseInt(globalSettings.defaultLeaseDays, 10) || 0);
         const suggestedExpiry = leaseDays > 0 ? new Date(Date.now() + leaseDays * 86400000).toISOString().slice(0, 10) : '';
+        const customTypes = await listCustomTypes();
         res.render('admin/server-create', await getTemplateVars(req, null, {
             users,
             nodes,
             currentPage: 'admin-server-create',
             title: 'Create Server',
             defaultLeaseDays: leaseDays,
-            suggestedExpiry
+            suggestedExpiry,
+            customTypes
         }));
     } catch (err) {
         console.error('Server create form error:', err);
@@ -5814,8 +6304,16 @@ app.get('/api/versions/:serverType', async (req, res) => {
     try {
         const serverType = req.params.serverType;
         const limit = req.query.limit ? parseInt(req.query.limit) : 50;
-        
-        const versions = await fetchMinecraftVersions(serverType, limit);
+
+        let versions;
+        if (serverType === 'static' || serverType === 'nodeapp') {
+            versions = []; // app runtimes have no version manifest — created with version 'latest'
+        } else if (SERVER_SOFTWARE[serverType]) {
+            versions = await fetchMinecraftVersions(serverType, limit);
+        } else {
+            const custom = await getCustomType(serverType);
+            versions = custom ? await fetchCustomTypeVersions(custom, limit) : [];
+        }
         res.json({ success: true, versions });
     } catch (err) {
         console.error('Fetch versions error:', err);
@@ -5928,9 +6426,36 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         }
 
         version = version?.trim() || 'latest';
-        server_type = server_type?.trim() || 'vanilla';
+        server_type = String(server_type || 'vanilla').trim().toLowerCase();
+        const APP_RUNTIME_TYPES = ['static', 'nodeapp'];
+        const runtimeSpec = APP_RUNTIME_TYPES.includes(server_type) ? { kind: server_type } : null;
+        if (runtimeSpec) version = 'latest';
         ip_alias = ip_alias?.trim() || '';
         port_alias = port_alias?.trim() || '';
+        // built-in type or enabled custom type — reject anything else before queueing work for the node
+        const customType = await getCustomType(server_type);
+        if (!SERVER_SOFTWARE[server_type] && !customType) {
+            return res.status(400).json({ error: `Unknown server type "${server_type}". Add it under Admin → Server Types first.` });
+        }
+        let customDownload = null;
+        let eggSpec = null;
+        let eggEnvOverride = null;
+        if (req.body && req.body.egg_env != null) {
+            try { eggEnvOverride = JSON.parse(req.body.egg_env); } catch { eggEnvOverride = null; }
+        }
+        if (customType && customType.source === 'pelican') {
+            try {
+                eggSpec = buildEggSpecFromType(customType, { image: req.body.egg_image, envOverrides: eggEnvOverride });
+            } catch (err) {
+                return res.status(400).json({ error: `Could not build egg runtime for ${customType.name}: ${err.message}` });
+            }
+        } else if (customType) {
+            try {
+                customDownload = await resolveCustomDownload(customType, version);
+            } catch (err) {
+                return res.status(400).json({ error: `Could not resolve a download for ${customType.name} (${version}): ${err.message}` });
+            }
+        }
         
         // Check if owner exists
         const owner = await dbGet('SELECT * FROM users WHERE id = ?', [owner_id]);
@@ -5966,8 +6491,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         
         // Insert into database with node_id
         const result = await dbRun(
-            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at, egg_config)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 name,
                 description,
@@ -5983,10 +6508,11 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 version,
                 server_type,
                 JSON.stringify({ autoRestart: true, remote: true }),
-                startup_command || DEFAULT_STARTUP_COMMAND,
+                startup_command || (eggSpec && eggSpec.startup_raw) || (customType && customType.startup_command) || (runtimeSpec ? (runtimeSpec.kind === 'nodeapp' ? 'npm start' : '') : DEFAULT_STARTUP_COMMAND),
                 parseInt(backup_limit) || 10,
                 parseInt(allocation_limit) || 5,
-                expiryIso
+                expiryIso,
+                eggSpec ? JSON.stringify(eggSpec) : null
             ]
         );
         
@@ -6008,14 +6534,32 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 ram: ram,
                 cpu: cpu,
                 disk: disk,
-                port: assignedPort
+                port: assignedPort,
+                // custom (data-driven) types: the daemon downloads exactly this
+                ...(customDownload ? { custom_download: customDownload.url,
+                                       custom_filename: (customType && customType.filename) || 'server.jar',
+                                       custom_config: (customType && customType.config_template) || 'mc_properties',
+                                       custom_key: customType && customType.key } : {}),
+                ...(eggSpec ? { egg: eggSpec } : {}),
+                ...(runtimeSpec ? { runtime: runtimeSpec } : {}),
+                ...(runtimeSpec && startup_command ? { startup_command } : {})
             });
         } catch (err) {
             console.error(`Failed to queue create command for node ${node_id}:`, err.message);
+            // Roll back the phantom row/allocation so a failed queue leaves no residue
+            try {
+                await dbRun('DELETE FROM servers WHERE id = ?', [result.lastID]);
+                await dbRun('DELETE FROM node_port_allocations WHERE node_id = ? AND port = ? AND server_id = ?', [node_id, assignedPort, result.lastID]);
+                console.log(`♻️ Rolled back phantom server ${result.lastID} and freed port ${assignedPort} on node ${node_id}`);
+                logAudit(req, 'server.create_rollback', 'server', result.lastID, { name, node_id, port: assignedPort, reason: err.message });
+            } catch (rollbackErr) {
+                console.error(`Rollback failed for phantom server ${result.lastID}:`, rollbackErr.message);
+            }
             // Return error to user
             return res.status(500).json({ error: 'Failed to queue server creation on remote node: ' + err.message });
         }
         
+        logAudit(req, 'server.created', 'server', result.lastID, { name, type: server_type, version, node_id });
         // Create notification for admin and owner
         await createNotification(req.session.user.id, 'Server Created', `New server "${name}" has been created`, 'success', {
             icon: 'plus-circle',
@@ -6188,6 +6732,7 @@ app.post('/admin/servers/:id/delete', requireAdmin, async (req, res) => {
             });
         }
         
+        logAudit(req, 'server.deleted', 'server', serverId, { name: server.name, type: server.server_type });
         console.log('Server deleted successfully:', serverId);
         res.json({ success: true, message: 'Server deleted successfully' });
     } catch (err) {
@@ -6211,15 +6756,41 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
             return res.status(404).json({ error: 'Server not found' });
         }
         
+        // Custom types: resolve the download the same way the create flow does
+        let reinstallPayload = { serverType: server_type, version: version, cleanOptions: cleanOptions };
+        if (server_type === 'static' || server_type === 'nodeapp') {
+            reinstallPayload.runtime = { kind: server_type };
+            if (server_type === 'nodeapp' && server.startup_command) reinstallPayload.startup_command = server.startup_command;
+        }
+        const customType = await getCustomType(server_type);
+        if (customType && customType.source === 'pelican') {
+            let stored = {};
+            try { stored = JSON.parse(server.egg_config || '{}') || {}; } catch { stored = {}; }
+            try {
+                const spec = buildEggSpecFromType(customType, { image: stored.image, envOverrides: stored.env });
+                reinstallPayload.egg = spec;
+                await dbRun('UPDATE servers SET egg_config = ? WHERE id = ?', [JSON.stringify(spec), serverId]);
+            } catch (err) {
+                return res.status(400).json({ error: 'Could not build egg runtime for reinstall: ' + err.message });
+            }
+        } else if (customType && customType.source !== 'pelican' && !SERVER_SOFTWARE[server_type]) {
+            try {
+                const resolved = await resolveCustomDownload(customType, version);
+                reinstallPayload.custom_download = resolved.url;
+                reinstallPayload.custom_filename = customType.filename || 'server.jar';
+                reinstallPayload.custom_config = customType.config_template || 'mc_properties';
+                reinstallPayload.custom_key = customType.key;
+            } catch (err) {
+                return res.status(400).json({ error: `Could not resolve a download for ${customType.name} (${version}): ${err.message}` });
+            }
+        }
+
         // Queue a 'reinstall' command to the remote node daemon
         console.log(`📤 Queuing reinstall command for remote node ${server.node_id}...`);
         try {
-            await queueNodeAction(server.node_id, serverId, 'reinstall', {
-                serverType: server_type,
-                version: version,
-                cleanOptions: cleanOptions
-            });
+            await queueNodeAction(server.node_id, serverId, 'reinstall', reinstallPayload);
             
+            logAudit(req, 'server.reinstalled', 'server', serverId, { serverType: server_type, version });
             res.json({
                 success: true,
                 message: `✅ Server reinstall queued on remote node. Changes will be applied shortly.`,
@@ -6235,9 +6806,591 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
     }
 });
 
+// Admin audit log viewer
+app.get('/admin/audit-log', requireAdmin, async (req, res) => {
+    try {
+        const actionFilter = String(req.query.action || '').trim().slice(0, 80);
+        const entityFilter = String(req.query.entity || '').trim().slice(0, 40);
+        const where = [];
+        const params = [];
+        if (actionFilter) { where.push('action LIKE ?'); params.push('%' + actionFilter + '%'); }
+        if (entityFilter) { where.push('entity_type = ?'); params.push(entityFilter); }
+        const whereSql = where.length ? ('WHERE ' + where.join(' AND ')) : '';
+        const rows = await dbAll(`SELECT id, actor_user_id, actor_name, action, entity_type, entity_id, details, created_at FROM admin_audit_log ${whereSql} ORDER BY id DESC LIMIT 200`, params);
+        const entityTypes = await dbAll("SELECT DISTINCT entity_type FROM admin_audit_log WHERE entity_type IS NOT NULL ORDER BY entity_type");
+        res.render('admin/audit-log', await getTemplateVars(req, null, {
+            currentPage: 'admin-audit-log',
+            title: 'Audit Log',
+            rows,
+            actionFilter,
+            entityFilter,
+            entityTypes: entityTypes.map(r => r.entity_type)
+        }));
+    } catch (err) {
+        console.error('Audit log page error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load the audit log', status: 500, title: 'Error' }));
+    }
+});
+
+// ================================================
+// EGGS (pelican-eggs/eggs catalog) — trusted refresh, reviewed import
+// ================================================
+
+function eggImportedKeys() {
+    return dbAll("SELECT key FROM custom_server_types WHERE source = 'pelican'").then(rows => new Set(rows.map(r => r.key)));
+}
+
+// JSON for the create form's dynamic egg panel (image picker + variables)
+app.get('/api/server-types/:key/egg', requireAdmin, async (req, res) => {
+    try {
+        const type = await getCustomType(String(req.params.key || '').toLowerCase(), true);
+        if (!type || type.source !== 'pelican') return res.status(404).json({ error: 'Egg not found' });
+        let dockerImages = {}, variables = [];
+        try { dockerImages = JSON.parse(type.docker_images || '{}') || {}; } catch {}
+        try { variables = JSON.parse(type.variables || '[]') || []; } catch {}
+        res.json({
+            success: true,
+            name: type.name,
+            description: type.description,
+            enabled: Number(type.enabled) === 1,
+            docker_images: Object.entries(dockerImages).map(([label, image]) => ({ label, image })),
+            variables: (Array.isArray(variables) ? variables : []).map(v => ({
+                name: v.name,
+                description: v.description,
+                env_variable: v.env_variable,
+                default_value: v.default_value,
+                user_viewable: v.user_viewable !== false,
+                user_editable: v.user_editable !== false
+            }))
+        });
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to load egg details' });
+    }
+});
+
+// Library browser
+app.get('/admin/eggs', requireAdmin, async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim().toLowerCase();
+        const category = String(req.query.category || '').trim();
+        const info = eggsLib.cacheInfo();
+        let eggs = eggsLib.listEggs();
+        if (category) eggs = eggs.filter(e => e.category === category);
+        if (q) eggs = eggs.filter(e => (e.name + ' ' + (e.description || '') + ' ' + (e.author || '')).toLowerCase().includes(q));
+        const imported = await eggImportedKeys();
+        const categories = [...new Set(eggsLib.listEggs().map(e => e.category))].sort();
+        res.render('admin/eggs', await getTemplateVars(req, null, {
+            eggs,
+            categories,
+            imported,
+            info,
+            q,
+            category,
+            currentPage: 'admin-eggs',
+            title: 'Eggs Library',
+            msg: req.query.msg || ''
+        }));
+    } catch (err) {
+        console.error('Eggs page error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load eggs', status: 500, title: 'Error' }));
+    }
+});
+
+// Refresh the catalog from github.com/pelican-eggs/eggs
+app.post('/admin/eggs/refresh', requireAdmin, async (req, res) => {
+    try {
+        const result = await eggsLib.refreshEggsCache();
+        logAudit(req, 'eggs.refreshed', 'eggs', null, { count: result.count, skipped: result.skipped });
+        res.redirect('/admin/eggs?msg=' + encodeURIComponent(`Catalog refreshed — ${result.count} eggs (${result.skipped} skipped).`));
+    } catch (err) {
+        console.error('Egg refresh failed:', err);
+        logAudit(req, 'eggs.refresh-failed', 'eggs', null, { error: err.message });
+        res.redirect('/admin/eggs?msg=' + encodeURIComponent('Refresh failed: ' + err.message + ' (note: the refresh downloads from codeload.github.com — if the panel runs behind a TLS-intercepting proxy, set NODE_EXTRA_CA_CERTS)'));
+    }
+});
+
+// Import one cached egg as a DISABLED draft custom type for review
+app.post('/admin/eggs/import', requireAdmin, async (req, res) => {
+    try {
+        const key = String(req.body.key || '').trim();
+        const egg = eggsLib.getEgg(key);
+        if (!egg) return res.redirect('/admin/eggs?msg=' + encodeURIComponent('That egg is not in the cache — refresh the catalog first.'));
+        const existing = await dbGet('SELECT id, name FROM custom_server_types WHERE key = ?', [egg.key]);
+        if (existing) {
+            return res.redirect('/admin/server-types?edit=' + existing.id + '&msg=' + encodeURIComponent('"' + existing.name + '" is already imported — review it below.'));
+        }
+        const now = new Date().toISOString();
+        const insert = await dbRun(`INSERT INTO custom_server_types
+            (key, name, description, category, icon, color, versions_url, versions_path, version_field, version_filter_field, version_filter_value, version_sort, limit_versions, builds_url, builds_path, build_id_field, build_url_field, download_url, filename, config_template, startup_command, enabled, source, egg_key, docker_images, variables, install_script, install_container, install_entrypoint, startup_raw, stop_command, egg_features, author, config_files, install_trusted, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,NULL,'versions',NULL,NULL,NULL,'none',30,NULL,'','id',NULL,?,'server.jar','none','',0,'pelican',?,?,?,?,?,?,?,?,?,?,?,0,?,?)`,
+            [
+                egg.key,
+                egg.name,
+                egg.description || '',
+                'Eggs · ' + (egg.category || 'eggs'),
+                'fas fa-egg',
+                '#f5c518',
+                'egg://' + egg.key, // placeholder — egg types run their docker image, never a direct URL
+                egg.key,
+                JSON.stringify(egg.dockerImages || {}),
+                JSON.stringify(egg.variables || []),
+                egg.installScript || null,
+                egg.installImage || null,
+                egg.installEntrypoint || 'ash',
+                egg.startup || '',
+                egg.stopCommand || '^C',
+                JSON.stringify(egg.features || []),
+                egg.author || '',
+                JSON.stringify(egg.files || []),
+                now, now
+            ]);
+        const newId = insert && insert.lastID;
+        logAudit(req, 'egg.imported', 'server-type', newId, { key: egg.key, name: egg.name, category: egg.category });
+        res.redirect('/admin/server-types?edit=' + newId + '&msg=' + encodeURIComponent(`Imported "${egg.name}" as a DISABLED draft — review images, variables, install script and the auto-patch table, then enable.`));
+    } catch (err) {
+        console.error('Egg import failed:', err);
+        res.redirect('/admin/eggs?msg=' + encodeURIComponent('Import failed: ' + err.message));
+    }
+});
+
+// ================================================
+// ADMIN SERVER TYPES ROUTES (data-driven custom types)
+// ================================================
+const CUSTOM_TYPE_KEY_RE = /^[a-z0-9_-]{2,32}$/;
+const CUSTOM_TYPE_ICON_RE = /^fa[srb]? fa-[a-z0-9-]+$/i;
+const CUSTOM_TYPE_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const RESERVED_TYPE_KEYS = new Set(['app', 'custom', 'none', 'egg']);
+
+function normalizeCustomTypeBody(body) {
+    const out = {};
+    out.name = String(body.name || '').trim().slice(0, 80);
+    if (!out.name) return { error: 'Name is required.' };
+    if (body.id) {
+        out.id = parseInt(body.id, 10);
+        if (!Number.isFinite(out.id)) return { error: 'Invalid type id.' };
+    }
+    const keyRaw = String(body.key || '').trim().toLowerCase();
+    if (!CUSTOM_TYPE_KEY_RE.test(keyRaw)) return { error: 'Key must be 2–32 chars of lowercase letters, numbers, - or _.' };
+    if (SERVER_SOFTWARE[keyRaw] || RESERVED_TYPE_KEYS.has(keyRaw)) {
+        return { error: `"${keyRaw}" is a reserved type key — pick another.` };
+    }
+    out.key = keyRaw;
+    out.description = String(body.description || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    out.category = String(body.category || 'Custom').trim().slice(0, 60) || 'Custom';
+    out.icon = CUSTOM_TYPE_ICON_RE.test(String(body.icon || '').trim()) ? String(body.icon).trim() : 'fas fa-cube';
+    out.color = CUSTOM_TYPE_COLOR_RE.test(String(body.color || '').trim()) ? String(body.color).trim() : '#4CAF50';
+    out.versions_url = String(body.versions_url || '').trim().slice(0, 500);
+    if (out.versions_url && !/^https?:\/\//i.test(out.versions_url)) return { error: 'Version manifest URL must start with http:// or https://.' };
+    out.versions_path = String(body.versions_path == null ? 'versions' : body.versions_path).trim().slice(0, 120);
+    out.version_field = String(body.version_field || '').trim().slice(0, 60);
+    out.version_filter_field = String(body.version_filter_field || '').trim().slice(0, 60);
+    out.version_filter_value = String(body.version_filter_value || '').trim().slice(0, 60);
+    out.version_sort = CUSTOM_TYPE_SORTS.includes(body.version_sort) ? body.version_sort : 'none';
+    out.limit_versions = Math.max(1, Math.min(200, parseInt(body.limit_versions, 10) || 30));
+    out.builds_url = String(body.builds_url || '').trim().slice(0, 500);
+    if (out.builds_url && !/^https?:\/\//i.test(out.builds_url)) return { error: 'Builds URL must start with http:// or https://.' };
+    out.builds_path = String(body.builds_path || '').trim().slice(0, 120);
+    out.build_id_field = String(body.build_id_field || 'id').trim().slice(0, 60) || 'id';
+    out.build_url_field = String(body.build_url_field || '').trim().slice(0, 60);
+    out.download_url = String(body.download_url || '').trim().slice(0, 500);
+    if (!out.download_url) return { error: 'Download URL is required.' };
+    if (!/^https?:\/\//i.test(out.download_url)) return { error: 'Download URL must start with http:// or https://.' };
+    // filename: bare file name only — the daemon stores it inside the server dir
+    const fn = String(body.filename || 'server.jar').trim();
+    out.filename = /^[^\\/:*?"<>|\s]{1,80}$/.test(fn) ? fn : null;
+    if (!out.filename) return { error: 'Filename must be a plain file name like server.jar (no folders).' };
+    out.config_template = CUSTOM_TYPE_TEMPLATES.includes(body.config_template) ? body.config_template : 'mc_properties';
+    out.startup_command = String(body.startup_command || '').replace(/[\r\n\0]/g, '').slice(0, 300);
+    out.enabled = (body.enabled === 'on' || body.enabled === 'true' || body.enabled === true || body.enabled === '1') ? 1 : 0;
+    return { value: out };
+}
+
+// List + create/edit form
+app.get('/admin/server-types', requireAdmin, async (req, res) => {
+    try {
+        const types = await listCustomTypes(true);
+        const usageRows = await dbAll('SELECT server_type, COUNT(*) AS c FROM servers GROUP BY server_type');
+        const counts = {};
+        for (const u of usageRows) counts[u.server_type] = u.c;
+        const editId = parseInt(req.query.edit, 10);
+        const editType = Number.isFinite(editId) ? (types.find(t => t.id === editId) || null) : null;
+        res.render('admin/server-types', await getTemplateVars(req, null, {
+            types,
+            counts,
+            editType,
+            currentPage: 'admin-server-types',
+            title: 'Server Types',
+            msg: req.query.msg || ''
+        }));
+    } catch (err) {
+        console.error('Server types page error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load server types', status: 500, title: 'Error' }));
+    }
+});
+
+// Save (create or edit)
+app.post('/admin/server-types/save', requireAdmin, async (req, res) => {
+    try {
+        // Egg drafts use a reduced form (no download URL) — peel them off before full validation.
+        const bodyForId = req.body || {};
+        const pelicanId = parseInt(bodyForId.id || '0', 10);
+        const pelicanExisting = Number.isFinite(pelicanId) && pelicanId > 0
+            ? await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [pelicanId])
+            : null;
+        if (pelicanExisting && pelicanExisting.source === 'pelican') {
+            const name = String(bodyForId.name || '').trim().slice(0, 80);
+            if (!name) return res.redirect('/admin/server-types?edit=' + pelicanId + '&msg=' + encodeURIComponent('Name is required.'));
+            const icon = /^fa[srb]? fa-[a-z0-9-]+$/i.test(String(bodyForId.icon || '').trim()) ? String(bodyForId.icon).trim() : (pelicanExisting.icon || 'fas fa-egg');
+            const color = /^#[0-9a-fA-F]{6}$/.test(String(bodyForId.color || '').trim()) ? String(bodyForId.color).trim() : (pelicanExisting.color || '#f5c518');
+            const trust = (bodyForId.install_trusted === 'on' || bodyForId.install_trusted === 'true' || bodyForId.install_trusted === '1') ? 1 : 0;
+            const enabled = (bodyForId.enabled === 'on' || bodyForId.enabled === 'true' || bodyForId.enabled === '1') ? 1 : 0;
+            const category = String(bodyForId.category || 'Eggs').trim().slice(0, 60) || 'Eggs';
+            const description = String(bodyForId.description || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+            const now = new Date().toISOString();
+            await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
+                [name, description, category, icon, color, enabled, trust, now, pelicanId]);
+            logAudit(req, 'egg.reviewed', 'server-type', pelicanId, { name, install_trusted: trust, enabled });
+            return res.redirect('/admin/server-types?edit=' + pelicanId + '&msg=' + encodeURIComponent(`Saved "${name}".`));
+        }
+
+        const { error, value } = normalizeCustomTypeBody(req.body || {});
+        if (error) return res.redirect('/admin/server-types?msg=' + encodeURIComponent(error));
+        const now = new Date().toISOString();
+        if (value.id) {
+            const existing = await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [value.id]);
+            if (!existing) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
+            if (existing.source === 'pelican') {
+                // Egg types: runtime fields are import-managed and stay immutable here.
+                // Only cosmetics, enable, and the install-script trust flag are editable.
+                const trust = (req.body.install_trusted === 'on' || req.body.install_trusted === 'true' || req.body.install_trusted === '1') ? 1 : 0;
+                await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
+                    [value.name, value.description, value.category, value.icon, value.color, value.enabled, trust, now, value.id]);
+                logAudit(req, 'egg.reviewed', 'server-type', value.id, { name: value.name, install_trusted: trust, enabled: value.enabled });
+                return res.redirect('/admin/server-types?edit=' + value.id + '&msg=' + encodeURIComponent(`Saved "${value.name}".`));
+            }
+            await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, versions_url=?, versions_path=?, version_field=?, version_filter_field=?, version_filter_value=?, version_sort=?, limit_versions=?, builds_url=?, builds_path=?, build_id_field=?, build_url_field=?, download_url=?, filename=?, config_template=?, startup_command=?, enabled=?, updated_at=? WHERE id=?`,
+                [value.name, value.description, value.category, value.icon, value.color, value.versions_url || null, value.versions_path, value.version_field || null, value.version_filter_field || null, value.version_filter_value || null, value.version_sort, value.limit_versions, value.builds_url || null, value.builds_path, value.build_id_field, value.build_url_field || null, value.download_url, value.filename, value.config_template, value.startup_command, value.enabled, now, value.id]);
+            logAudit(req, 'server-type.saved', 'server-type', value.id, { key: value.key, name: value.name });
+            return res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Saved "${value.name}".`));
+        }
+        // Key immutable after creation — check collision on insert only
+        try {
+            await dbRun(`INSERT INTO custom_server_types
+                (key, name, description, category, icon, color, versions_url, versions_path, version_field, version_filter_field, version_filter_value, version_sort, limit_versions, builds_url, builds_path, build_id_field, build_url_field, download_url, filename, config_template, startup_command, enabled)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                [value.key, value.name, value.description, value.category, value.icon, value.color, value.versions_url || null, value.versions_path, value.version_field || null, value.version_filter_field || null, value.version_filter_value || null, value.version_sort, value.limit_versions, value.builds_url || null, value.builds_path, value.build_id_field, value.build_url_field || null, value.download_url, value.filename, value.config_template, value.startup_command, value.enabled]);
+        } catch (insErr) {
+            if (/unique/i.test(insErr.message || '')) {
+                return res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Key "${value.key}" is already in use.`));
+            }
+            throw insErr;
+        }
+        logAudit(req, 'server-type.created', 'server-type', value.key, { name: value.name });
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Added "${value.name}".`));
+    } catch (err) {
+        console.error('Save custom server type error:', err);
+        const msg = 'Save failed: ' + err.message;
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent(msg));
+    }
+});
+
+// Delete (blocked while servers use the type)
+app.post('/admin/server-types/:id/delete', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const type = await dbGet('SELECT key, name FROM custom_server_types WHERE id = ?', [id]);
+        if (!type) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
+        const inUse = await dbGet('SELECT COUNT(*) AS c FROM servers WHERE server_type = ?', [type.key]);
+        if ((inUse && inUse.c) > 0) {
+            return res.redirect('/admin/server-types?msg=' + encodeURIComponent(`"${type.key}" is used by ${inUse.c} server(s) — disable it instead of deleting.`));
+        }
+        await dbRun('DELETE FROM custom_server_types WHERE id = ?', [id]);
+        logAudit(req, 'server-type.deleted', 'server-type', id, { key: type.key, name: type.name });
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent(`Deleted "${type.name}".`));
+    } catch (err) {
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent('Delete failed: ' + err.message));
+    }
+});
+
+// Toggle enabled
+app.post('/admin/server-types/:id/toggle', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const existing = await dbGet('SELECT enabled, name FROM custom_server_types WHERE id = ?', [id]);
+        if (!existing) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
+        await dbRun('UPDATE custom_server_types SET enabled = CASE WHEN enabled = 1 THEN 0 ELSE 1 END, updated_at = datetime("now") WHERE id = ?', [id]);
+        logAudit(req, 'server-type.toggled', 'server-type', id, { name: existing.name, enabled: existing.enabled ? 0 : 1 });
+        res.redirect('/admin/server-types');
+    } catch (err) {
+        res.redirect('/admin/server-types?msg=' + encodeURIComponent('Toggle failed: ' + err.message));
+    }
+});
+
+// Validate a config WITHOUT saving it (used by the Preview button): resolve
+// the newest version's download URL and check it's fetchable.
+app.post('/admin/server-types/preview', requireAdmin, async (req, res) => {
+    try {
+        const body = req.body || {};
+        let draft = null;
+        if (body.id) {
+            draft = await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [parseInt(body.id, 10)]);
+            if (!draft) return res.status(404).json({ error: 'Type not found' });
+        } else {
+            const { error, value } = normalizeCustomTypeBody(body);
+            if (error) return res.status(400).json({ error });
+            draft = value;
+        }
+        if (draft.source === 'pelican' || String(draft.download_url || '').startsWith('egg://')) {
+            let versions = [];
+            try { versions = draft.versions_url ? await fetchCustomTypeVersions(draft, 10) : []; } catch {}
+            return res.json({ ok: true, egg: true, latestVersion: null, url: null, reachable: null, contentLength: null, versions,
+                note: 'Imported egg — it installs from its docker image and install script, not from a direct download URL.' });
+        }
+        const resolved = await resolveCustomDownload(draft, 'latest');
+        let reachable = false, contentLength = null;
+        try {
+            const head = await axios.head(resolved.url, { timeout: 15000, maxRedirects: 10, headers: { 'User-Agent': CUSTOM_TYPE_UA } });
+            reachable = head.status >= 200 && head.status < 400;
+            contentLength = head.headers['content-length'] ? parseInt(head.headers['content-length'], 10) : null;
+        } catch {
+            // Some CDNs reject HEAD — fall back to a ranged GET
+            try {
+                const r = await axios.get(resolved.url, { timeout: 15000, maxRedirects: 10, responseType: 'stream', headers: { 'User-Agent': CUSTOM_TYPE_UA, 'Range': 'bytes=0-0' } });
+                reachable = r.status >= 200 && r.status < 400;
+                if (r.data && typeof r.data.destroy === 'function') r.data.destroy();
+            } catch { reachable = false; }
+        }
+        let versions = [];
+        try { versions = draft.versions_url ? await fetchCustomTypeVersions(draft, 10) : []; } catch { /* preview still useful without version list */ }
+        res.json({ ok: true, latestVersion: resolved.version, build: resolved.build || null, url: resolved.url, reachable, contentLength, versions });
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+
+// ================================================
+// PUBLIC STATUS PAGE (no auth) — current state only, computed from live
+// node heartbeats. Never leaks IPs, ports, versions or counts of users.
+// ================================================
+app.get('/status', async (req, res) => {
+    try {
+        const rows = await dbAll(`SELECT name, enabled, status, last_heartbeat FROM nodes WHERE enabled = 1 ORDER BY name`);
+        const now = Date.now();
+        const nodes = rows.map(n => {
+            const hb = n.last_heartbeat ? Date.parse(n.last_heartbeat) : null;
+            const online = hb !== null && (now - hb) <= NODE_HEARTBEAT_TIMEOUT_MS;
+            return { name: n.name, online };
+        });
+        const onlineCount = nodes.filter(n => n.online).length;
+        let overall = 'operational';
+        if (nodes.length > 0 && onlineCount === 0) overall = 'outage';
+        else if (nodes.length > 0 && onlineCount < nodes.length) overall = 'degraded';
+        let fleetTotal = 0;
+        try {
+            const r = await dbGet('SELECT COUNT(*) AS c FROM servers');
+            fleetTotal = (r && r.c) || 0;
+        } catch { /* fleet count is informational only */ }
+        res.render('status', await getTemplateVars(req, null, {
+            nodes,
+            onlineCount,
+            totalNodes: nodes.length,
+            fleetTotal,
+            overall,
+            generatedAt: new Date().toISOString(),
+            title: 'Status'
+        }));
+    } catch (err) {
+        console.error('Status page error:', err);
+        res.status(500).send('Status is temporarily unavailable');
+    }
+});
+
+// ================================================
+// WEBHOOKS (outgoing admin event notifications)
+// ================================================
+const WEBHOOK_KNOWN_EVENTS = [
+    'server.created', 'server.deleted', 'server.reinstalled', 'server.create_rollback',
+    'server-type.created', 'server-type.saved', 'server-type.deleted', 'server-type.toggled',
+    'egg.imported', 'egg.reviewed', 'eggs.refreshed'
+];
+
+function normalizeWebhookBody(body) {
+    const out = {};
+    out.name = String(body.name || '').trim().slice(0, 80);
+    if (!out.name) return { error: 'Name is required.' };
+    out.url = String(body.url || '').trim().slice(0, 500);
+    if (!/^https?:\/\//i.test(out.url)) return { error: 'Webhook URL must start with http:// or https://.' };
+    out.secret = String(body.secret || '').trim().slice(0, 200);
+    let events = body.events;
+    if (!Array.isArray(events)) events = events == null ? [] : [String(events)];
+    events = events.map(e => String(e).trim()).filter(e => /^[a-z0-9._-]{1,80}$/i.test(e));
+    if (events.includes('*') || body.wildcard === 'on') events = ['*'];
+    if (!events.length) return { error: 'Select at least one event (or the wildcard).' };
+    out.events = JSON.stringify([...new Set(events)].slice(0, 50));
+    out.enabled = (body.enabled === 'on' || body.enabled === 'true' || body.enabled === '1') ? 1 : 0;
+    if (body.id) {
+        out.id = parseInt(body.id, 10);
+        if (!Number.isFinite(out.id)) return { error: 'Invalid webhook id.' };
+    }
+    return { value: out };
+}
+
+app.get('/admin/webhooks', requireAdmin, async (req, res) => {
+    try {
+        const webhooks = await dbAll('SELECT * FROM webhook_endpoints ORDER BY created_at DESC, id DESC');
+        res.render('admin/webhooks', await getTemplateVars(req, null, {
+            webhooks,
+            knownEvents: WEBHOOK_KNOWN_EVENTS,
+            currentPage: 'admin-webhooks',
+            title: 'Webhooks',
+            msg: req.query.msg || ''
+        }));
+    } catch (err) {
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load webhooks', status: 500, title: 'Error' }));
+    }
+});
+
+app.post('/admin/webhooks/save', requireAdmin, async (req, res) => {
+    try {
+        const { error, value } = normalizeWebhookBody(req.body || {});
+        if (error) return res.redirect('/admin/webhooks?msg=' + encodeURIComponent(error));
+        if (value.id) {
+            await dbRun('UPDATE webhook_endpoints SET name=?, url=?, secret=?, events=?, enabled=? WHERE id=?',
+                [value.name, value.url, value.secret || null, value.events, value.enabled, value.id]);
+            logAudit(req, 'webhook.saved', 'webhook', value.id, { name: value.name });
+            return res.redirect('/admin/webhooks?msg=' + encodeURIComponent(`Saved "${value.name}".`));
+        }
+        await dbRun('INSERT INTO webhook_endpoints(name, url, secret, events, enabled) VALUES(?,?,?,?,?)',
+            [value.name, value.url, value.secret || null, value.events, value.enabled]);
+        logAudit(req, 'webhook.created', 'webhook', value.name, { url: value.url, events: value.events });
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent(`Added "${value.name}".`));
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Save failed: ' + err.message));
+    }
+});
+
+app.post('/admin/webhooks/:id/toggle', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const ep = await dbGet('SELECT name, enabled FROM webhook_endpoints WHERE id = ?', [id]);
+        if (!ep) return res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook not found.'));
+        await dbRun('UPDATE webhook_endpoints SET enabled = CASE WHEN enabled = 1 THEN 0 ELSE 1 END WHERE id = ?', [id]);
+        logAudit(req, 'webhook.toggled', 'webhook', id, { name: ep.name, enabled: ep.enabled ? 0 : 1 });
+        res.redirect('/admin/webhooks');
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Toggle failed: ' + err.message));
+    }
+});
+
+app.post('/admin/webhooks/:id/delete', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const ep = await dbGet('SELECT name FROM webhook_endpoints WHERE id = ?', [id]);
+        await dbRun('DELETE FROM webhook_endpoints WHERE id = ?', [id]);
+        if (ep) logAudit(req, 'webhook.deleted', 'webhook', id, { name: ep.name });
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook deleted.'));
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Delete failed: ' + err.message));
+    }
+});
+
+// Fire a test event at one endpoint
+app.post('/admin/webhooks/:id/test', requireAdmin, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        const ep = await dbGet('SELECT * FROM webhook_endpoints WHERE id = ?', [id]);
+        if (!ep) return res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook not found.'));
+        const testPayload = JSON.stringify({ event: 'webhook.test', ts: new Date().toISOString(), data: { message: 'Hello from AegisPanel — this is a test delivery.', endpoint: ep.name } });
+        if (!/^https?:\/\//i.test(String(ep.url || ''))) {
+            return res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Webhook URL must start with http:// or https://.'));
+        }
+        await deliverWebhook(ep, 'webhook.test', testPayload);
+        logAudit(req, 'webhook.tested', 'webhook', id, { name: ep.name });
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Test event sent — check the delivery status column.'));
+    } catch (err) {
+        res.redirect('/admin/webhooks?msg=' + encodeURIComponent('Test failed: ' + err.message));
+    }
+});
+
 // ================================================
 // ADMIN NODE MANAGEMENT VIEW ROUTES
 // ================================================
+
+// Node monitor — live-ish overview of heartbeat freshness, resource usage and command activity
+app.get('/admin/nodes/monitor', requireAdmin, async (req, res) => {
+    try {
+        const NODE_HEARTBEAT_TIMEOUT = NODE_HEARTBEAT_TIMEOUT_MS;
+        const rows = await dbAll(`SELECT id, name, ip_address, ip_alias, daemon_port, ram_mb, cpu_cores, disk_mb, enabled, status, last_heartbeat, daemon_version, nodejs_version, os_info, resources_json FROM nodes ORDER BY id`);
+        const servers = await dbAll(`SELECT node_id, COUNT(*) AS total, SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END) AS running FROM servers WHERE node_id IS NOT NULL GROUP BY node_id`);
+        const serverMap = {};
+        for (const s of servers) serverMap[s.node_id] = { total: s.total, running: s.running || 0 };
+        const commands = await dbAll(`SELECT node_id, status, COUNT(*) AS c FROM node_commands GROUP BY node_id, status`);
+        const cmdMap = {};
+        for (const c of commands) {
+            if (!cmdMap[c.node_id]) cmdMap[c.node_id] = {};
+            cmdMap[c.node_id][c.status] = c.c;
+        }
+        const now = Date.now();
+        const nodes = rows.map(n => {
+            let resources = null;
+            try { resources = n.resources_json ? JSON.parse(n.resources_json) : null; } catch { resources = null; }
+            const hb = n.last_heartbeat ? Date.parse(n.last_heartbeat) : null;
+            const ageMs = hb ? now - hb : null;
+            const online = n.enabled === 1 && hb !== null && ageMs <= NODE_HEARTBEAT_TIMEOUT;
+            const fmtBytes = (b) => {
+                if (b == null) return null;
+                const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+                let v = Number(b), i = 0;
+                while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+                return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
+            };
+            return {
+                id: n.id,
+                name: n.name,
+                ip: n.ip_alias || n.ip_address,
+                daemonPort: n.daemon_port,
+                online,
+                enabled: n.enabled === 1,
+                status: online ? 'online' : 'offline',
+                lastHeartbeat: n.last_heartbeat || null,
+                heartbeatAgeSec: ageMs == null ? null : Math.max(0, Math.floor(ageMs / 1000)),
+                heartbeatTimeoutSec: Math.floor(NODE_HEARTBEAT_TIMEOUT / 1000),
+                daemonVersion: n.daemon_version || null,
+                nodejsVersion: n.nodejs_version || null,
+                osInfo: n.os_info || null,
+                limits: { ramMb: n.ram_mb, cpuCores: n.cpu_cores, diskMb: n.disk_mb },
+                memory: resources ? {
+                    total: fmtBytes(resources.memoryTotal),
+                    used: fmtBytes(resources.memoryUsed),
+                    usedPercent: resources.memoryUsagePercent ?? null
+                } : null,
+                cpu: resources ? {
+                    percent: resources.cpuUsagePercent ?? null,
+                    loadAvg: resources.cpuLoadAvg || null,
+                    cores: resources.cpuCount || null
+                } : null,
+                disk: resources ? {
+                    total: fmtBytes(resources.diskTotal),
+                    used: fmtBytes(resources.diskUsed),
+                    usedPercent: resources.diskUsagePercent ?? null
+                } : null,
+                hostname: resources && resources.hostname ? resources.hostname : null,
+                platform: resources && resources.platform ? resources.platform : null,
+                uptimeSec: resources && resources.uptime != null ? resources.uptime : null,
+                servers: serverMap[n.id] || { total: 0, running: 0 },
+                commands: cmdMap[n.id] || {}
+            };
+        });
+        res.render('admin/nodes/monitor', await getTemplateVars(req, null, {
+            nodes,
+            currentPage: 'admin-nodes-monitor',
+            title: 'Node Monitor'
+        }));
+    } catch (err) {
+        console.error('Node monitor error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load node monitor', status: 500, title: 'Error' }));
+    }
+});
 
 // List nodes
 app.get('/admin/nodes', requireAdmin, async (req, res) => {
@@ -6361,6 +7514,68 @@ app.get('/api/admin/settings', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Get settings error:', err);
         res.status(500).json({ error: 'Failed to fetch settings' });
+    }
+});
+
+// Save offsite backup storage (S3/B2) config — secrets stored as plain text
+app.post('/admin/settings/backup-storage', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const cfg = {
+            enabled: b.enabled === true || b.enabled === 'true' || b.enabled === 'on',
+            endpoint: String(b.endpoint || '').trim().replace(/\/+$/, ''),
+            region: String(b.region || 'us-east-1').trim() || 'us-east-1',
+            bucket: String(b.bucket || '').trim(),
+            prefix: String(b.prefix || 'aegispanel-backups/').trim() || 'aegispanel-backups/',
+            accessKeyId: String(b.accessKeyId || '').trim(),
+            secretAccessKey: String(b.secretAccessKey || ''),
+            pathStyle: b.pathStyle === true || b.pathStyle === 'true' || b.pathStyle === 'on'
+        };
+        if (cfg.prefix && !cfg.prefix.endsWith('/')) cfg.prefix += '/';
+        cfg.prefix = cfg.prefix.replace(/^\/+/, '');
+        const cfgErr = validateBackupStorageConfig(cfg);
+        if (cfgErr) return res.status(400).json({ success: false, error: cfgErr });
+        globalSettings.backupStorageConfig = cfg;
+        await dbRun('INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)', ['backupStorageConfig', JSON.stringify(cfg)]);
+        logAudit(req, 'settings.backup_storage_update', 'settings', 'backupStorageConfig', { enabled: cfg.enabled, endpoint: cfg.endpoint, bucket: cfg.bucket, pathStyle: cfg.pathStyle });
+        res.json({ success: true, message: 'Backup storage settings saved' });
+    } catch (err) {
+        console.error('Update backup storage error:', err);
+        res.status(500).json({ success: false, error: 'Failed to save backup storage settings: ' + err.message });
+    }
+});
+
+// Test offsite backup storage: PUT a tiny probe object, then DELETE it.
+// Uses the submitted form values (falls back to the stored secret when the
+// secret field is left blank) so admins can validate before saving.
+app.post('/admin/settings/backup-storage/test', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const stored = getBackupStorageConfig() || {};
+        const cfg = {
+            enabled: true,
+            endpoint: String(b.endpoint || '').trim().replace(/\/+$/, ''),
+            region: String(b.region || stored.region || 'us-east-1').trim() || 'us-east-1',
+            bucket: String(b.bucket || '').trim(),
+            prefix: String(b.prefix || stored.prefix || 'aegispanel-backups/').trim() || 'aegispanel-backups/',
+            accessKeyId: String(b.accessKeyId || '').trim() || stored.accessKeyId || '',
+            secretAccessKey: String(b.secretAccessKey || '') || stored.secretAccessKey || '',
+            pathStyle: b.pathStyle === true || b.pathStyle === 'true' || b.pathStyle === 'on'
+        };
+        if (cfg.prefix && !cfg.prefix.endsWith('/')) cfg.prefix += '/';
+        cfg.prefix = cfg.prefix.replace(/^\/+/, '');
+        const cfgErr = validateBackupStorageConfig(cfg);
+        if (cfgErr) return res.json({ success: false, error: cfgErr });
+        const probeKey = `${cfg.prefix}.aegispanel-probe-${Date.now()}.txt`;
+        const probeTimeout = { timeoutMs: 30000 };
+        await s3SignedRequest(cfg, 'PUT', probeKey, Object.assign({ buffer: Buffer.from('aegispanel backup storage probe\n'), contentType: 'text/plain' }, probeTimeout));
+        try { await s3SignedRequest(cfg, 'DELETE', probeKey, probeTimeout); } catch (delErr) {
+            // The write succeeded, which is what the admin needs to know; report the leftover probe.
+            return res.json({ success: true, warning: `Write OK, but could not delete probe object ${probeKey}: ${delErr.message}. Delete it manually.` });
+        }
+        res.json({ success: true, message: 'Write and delete probe object both succeeded.' });
+    } catch (err) {
+        res.json({ success: false, error: err.message });
     }
 });
 
@@ -8953,9 +10168,12 @@ app.post('/servers/:id/settings/reinstall', requireAuth, requirePermission('sett
 
         if (server.node_id) {
             console.log(`📤 Queuing reinstall command for remote node ${server.node_id}, server ${serverId}`);
+            const _rtType = String(req.body.server_type || server.server_type || '');
             await queueNodeAction(server.node_id, serverId, 'reinstall', {
                 version: req.body.version || server.version,
-                serverType: req.body.server_type || server.server_type
+                serverType: _rtType,
+                ...((_rtType === 'static' || _rtType === 'nodeapp') ? { runtime: { kind: _rtType } } : {}),
+                ...((_rtType === 'nodeapp' && server.startup_command) ? { startup_command: server.startup_command } : {})
             });
             return res.json({ 
                 success: true, 
@@ -8963,55 +10181,8 @@ app.post('/servers/:id/settings/reinstall', requireAuth, requirePermission('sett
             });
         }
         
-        // Local Node: do file operations locally
-        const serverDir = resolveServerPath(serverId);
-        
-        // DISABLED: Don't delete and recreate directory, just update configuration
-        // if (fs.existsSync(serverDir)) {
-        //     fs.rmSync(serverDir, { recursive: true, force: true });
-        // }
-        // fs.mkdirSync(serverDir, { recursive: true });
-        
-        // Ensure server directory exists
-        if (!fs.existsSync(serverDir)) {
-            fs.mkdirSync(serverDir, { recursive: true });
-        }
-        
-        // Download server jar
-        console.log(`🔄 Reinstalling server ${serverId} with ${server.server_type} ${server.version}...`);
-        await downloadServerJar(server.server_type, server.version, serverDir);
-        
-        // Create EULA if it doesn't exist
-        const eulaPath = path.join(serverDir, 'eula.txt');
-        if (!fs.existsSync(eulaPath)) {
-            fs.writeFileSync(eulaPath, 'eula=true\n', 'utf8');
-        }
-        
-        // Update server.properties with existing port (don't change it)
-        const propertiesPath = path.join(serverDir, 'server.properties');
-        const properties = {
-            'server-port': server.port, // Keep existing port
-            'server-ip': server.server_ip || '',
-            'max-players': 20,
-            'online-mode': true,
-            'view-distance': 10,
-            'simulation-distance': 10,
-            'motd': server.name
-        };
-        writeProperties(properties, propertiesPath);
-        
-        // Update configuration files for the server type
-        try {
-            await updateServerConfigurationPort(serverId, server.server_type, server.port);
-            console.log(`Updated configuration files for server ${serverId} (${server.server_type}) with existing port ${server.port}`);
-        } catch (configErr) {
-            console.error(`Failed to update configuration files for server ${serverId}:`, configErr);
-        }
-        
-        res.json({ 
-            success: true, 
-            message: '✅ Server reinstalled successfully! Configuration updated, no files downloaded.' 
-        });
+        // Remote-only: a server without a node cannot be reinstalled
+        return res.status(400).json({ error: 'Server has no node assigned and this panel is remote-only' });
     } catch (err) {
         console.error('Server reinstall error:', err);
         res.status(500).json({ error: 'Failed to reinstall server: ' + err.message });
@@ -9033,6 +10204,20 @@ async function loadLiveProperties(server, timeoutMs = 6000) {
         return { ok: true, entries, mtime: (data && data.mtime) || null };
     } catch (err) {
         return { ok: false, reason: 'daemon_unreachable', error: err.message, entries: [] };
+    }
+}
+
+// Mirror a partial properties change into the settings.properties snapshot the
+// startup page falls back on (the node file stays the source of truth).
+async function mirrorSettingsProperties(server, changes) {
+    try {
+        let settings = {};
+        try { settings = JSON.parse(server.settings || '{}'); } catch { settings = {}; }
+        const merged = { ...(settings.properties || {}), ...changes };
+        settings.properties = merged;
+        await dbRun('UPDATE servers SET settings = ? WHERE id = ?', [JSON.stringify(settings), server.id]);
+    } catch (err) {
+        console.warn(`[properties] snapshot mirror failed for server ${server.id}:`, err.message);
     }
 }
 
@@ -11063,16 +12248,13 @@ app.get('/servers/:id/worlds', requireAuth, requirePermission('worlds'), async (
     if (!worldName) return res.status(400).json({ error: 'World name required' });
     try {
       const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
-      const worldDir = resolveServerPath(serverId, worldName);
-      if (!fs.existsSync(path.join(worldDir, 'level.dat'))) return res.redirect(`/servers/${serverId}/worlds?error=Invalid world`);
-      const propertiesPath = resolveServerPath(serverId, 'server.properties');
-      let properties = {};
-      if (fs.existsSync(propertiesPath)) {
-        properties = parseProperties(fs.readFileSync(propertiesPath, 'utf8'));
-      }
-      properties['level-name'] = worldName;
-      writeProperties(properties, propertiesPath);
-      res.redirect(`/servers/${serverId}/worlds?success=Active world set to ${worldName}`);
+      if (!server) return res.redirect(`/servers/${serverId}/worlds?error=Server not found`);
+      // The node file is the single source of truth — queue the change there
+      // instead of writing a local copy the remote server never sees.
+      if (!server.node_id) return res.redirect(`/servers/${serverId}/worlds?error=Server has no node — cannot switch worlds remotely`);
+      await queueNodeAction(server.node_id, serverId, 'properties-save', { properties: { 'level-name': worldName } });
+      await mirrorSettingsProperties(server, { 'level-name': worldName });
+      res.redirect(`/servers/${serverId}/worlds?success=Active world set to ${worldName} (queued on node)`);
     } catch (err) {
       console.error(`Set world error for server ${serverId}`, err);
       res.redirect(`/servers/${serverId}/worlds?error=Failed to set active world`);
@@ -11585,22 +12767,20 @@ app.get('/servers/:id/worlds', requireAuth, requirePermission('worlds'), async (
       const worldDir = resolveServerPath(serverId, worldName);
       const levelDatPath = path.join(worldDir, 'level.dat');
       
-      // If level.dat exists, modify it
-      if (fs.existsSync(levelDatPath)) {
+      // level.dat only exists once the world is generated; a local check tells us
+      // nothing about a remote world, so worlds remotely fall back to
+      // server.properties (which only applies to ungenerated worlds anyway).
+      if (!server.node_id && fs.existsSync(levelDatPath)) {
         await setWorldSeed(worldDir, newSeed);
         res.redirect(`/servers/${serverId}/worlds?success=Seed changed to ${newSeed}`);
       } else {
-        // If level.dat doesn't exist, update server.properties instead
-        const propertiesPath = resolveServerPath(serverId, 'server.properties');
-        if (fs.existsSync(propertiesPath)) {
-          const propertiesContent = fs.readFileSync(propertiesPath, 'utf8');
-          const properties = parseProperties(propertiesContent);
-          properties['level-seed'] = newSeed;
-          writeProperties(properties, propertiesPath);
-          res.redirect(`/servers/${serverId}/worlds?success=Seed set to ${newSeed} (will apply on first start)`);
-        } else {
-          res.redirect(`/servers/${serverId}/worlds?error=Server properties not found`);
+        // If level.dat doesn't exist, update server.properties on the node instead
+        if (!server.node_id) {
+          return res.redirect(`/servers/${serverId}/worlds?error=Server has no node — cannot set seed remotely`);
         }
+        await queueNodeAction(server.node_id, serverId, 'properties-save', { properties: { 'level-seed': String(newSeed) } });
+        await mirrorSettingsProperties(server, { 'level-seed': String(newSeed) });
+        res.redirect(`/servers/${serverId}/worlds?success=Seed set to ${newSeed} on the node (applies to ungenerated world only)`);
       }
     } catch (err) {
       console.error(`Change seed error for server ${serverId}`, err);
@@ -12225,19 +13405,8 @@ app.post('/servers/:id/properties/save', requireAuth, async (req, res) => {
             });
         }
 
-        // Local Node: write properties to file
-        const propertiesPath = resolveServerPath(serverId, 'server.properties');
-        
-        // Write properties to file
-        writeProperties(properties, propertiesPath);
-
-        console.log(`Properties saved for server ${serverId}`);
-        
-        res.json({ 
-            success: true, 
-            message: 'Properties saved successfully!',
-            warning: properties['server-port'] !== server.port ? 'Server port was protected and not changed' : null
-        });
+        // Remote-only: the node file is the single source of truth
+        return res.status(400).json({ error: 'Server has no node assigned and this panel is remote-only' });
     } catch (err) {
         console.error('Save properties error:', err);
         res.status(500).json({ error: 'Failed to save properties' });
@@ -12274,18 +13443,8 @@ app.post('/servers/:id/properties/reset', requireAuth, async (req, res) => {
             });
         }
 
-        // Local Node: write default properties to file
-        const propertiesPath = resolveServerPath(serverId, 'server.properties');
-        
-        // Write default properties to file
-        writeProperties(defaultProperties, propertiesPath);
-
-        console.log(`Properties reset to defaults for server ${serverId}`);
-        
-        res.json({ 
-            success: true, 
-            message: 'Properties reset to defaults successfully!'
-        });
+        // Remote-only: the node file is the single source of truth
+        return res.status(400).json({ error: 'Server has no node assigned and this panel is remote-only' });
     } catch (err) {
         console.error('Reset properties error:', err);
         res.status(500).json({ error: 'Failed to reset properties' });
@@ -13346,6 +14505,8 @@ async function nodeMigrate() {
     status TEXT NOT NULL DEFAULT 'queued', result_json TEXT, error TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(node_id) REFERENCES nodes(id) ON DELETE CASCADE)`);
   await dbRun(`CREATE TABLE IF NOT EXISTS node_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT,node_id INTEGER,actor_user_id INTEGER,action TEXT NOT NULL,details TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
+  await dbRun(`CREATE TABLE IF NOT EXISTS admin_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_user_id INTEGER,actor_name TEXT,action TEXT NOT NULL,entity_type TEXT,entity_id TEXT,details TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
+  await dbRun(`CREATE TABLE IF NOT EXISTS webhook_endpoints (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,url TEXT NOT NULL,secret TEXT,events TEXT NOT NULL DEFAULT '["*"]',enabled INTEGER DEFAULT 1,last_status TEXT,last_error TEXT,last_fired_at TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
   
   // Verify & add columns for node_port_allocations (Pterodactyl-style network allocations)
   const allocCols = await dbAll('PRAGMA table_info(node_port_allocations)');
@@ -13705,7 +14866,7 @@ app.post('/api/nodes/:nodeId/commands/:commandId/result',requireNodeAgent,async(
   } catch (e) { console.error('[nodes] expiry check failed:', e.message); }
   await dbRun('UPDATE servers SET status=? WHERE id=? AND node_id=?',[status,cmd.server_id,req.node.id]);
   if (!ok) emitConsoleLog(cmd.server_id, `Remote ${cmd.action} failed: ${cmd.error || 'unknown error'}`, 'error');
-}if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
+}if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}if(cmd.server_id&&ok&&cmd.action==='backup-create'){const _fn=(req.body&&req.body.result&&req.body.result.fileName)||null;if(_fn){offsiteBackupCopy(req.node.id,cmd.server_id,_fn).then(r=>{if(r&&r.ok)console.log('[backup-storage] offsite copy complete:',r.key);}).catch(err=>{console.error('[backup-storage] offsite copy failed:',err.message);logAudit(null,'backup.offsite_copy_failed','server',String(cmd.server_id),{fileName:_fn,error:String(err.message).slice(0,300)});});}}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:nodeId/commands/:commandId/progress',requireNodeAgent,async(req,res)=>{try{const id=nodeInt(req.params.commandId,1,2147483647,'commandId'),cmd=await dbGet('SELECT id,server_id,action FROM node_commands WHERE id=? AND node_id=?',[id,req.node.id]);if(!cmd)return res.status(404).json({error:'Command not found'});const b=req.body||{};const info=commandOpMap.get(id)||{opId:null};let percent=Number(b.percent)||0,current=Number(b.current)||0,total=Number(b.total)||0;let message=String(b.message||'').slice(0,300);if(info.bulk){percent=Math.round(((info.index+percent/100)/info.total)*100);current=info.index+1;total=info.total;message=`[${info.index+1}/${info.total}] ${info.path} — ${message}`;}if(info.opId&&percent<(info.lastPercent||0))return res.json({ok:true,dropped:'out-of-order'});if(info.opId)info.lastPercent=percent;if(cmd.server_id){io.to(`server:${cmd.server_id}`).emit('file-op-progress',{opId:info.opId||null,commandId:id,action:cmd.action,percent,current,total,message});}res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.get('/api/nodes/:nodeId/commands/:commandId',requireAdmin,async(req,res)=>{try{const c=await dbGet('SELECT id,node_id,server_id,action,status,result_json,error,created_at,updated_at FROM node_commands WHERE id=? AND node_id=?',[nodeInt(req.params.commandId,1,2147483647,'commandId'),nodeInt(req.params.nodeId,1,2147483647,'nodeId')]);if(!c)return res.status(404).json({error:'Command not found'});res.json({...c,result:JSON.parse(c.result_json||'null')});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:id/servers',requireAdmin,async(req,res)=>{try{const nodeId=nodeInt(req.params.id,1,2147483647,'nodeId'),b=req.body||{},node=await dbGet('SELECT * FROM nodes WHERE id=? AND enabled=1',[nodeId]);if(!node)return res.status(404).json({error:'Node not found or disabled'});const ram=nodeInt(b.ram,128,node.ram_mb,'ram'),cpu=Number(b.cpu||1),disk=nodeInt(b.disk||1024,256,node.disk_mb,'disk');if(!Number.isFinite(cpu)||cpu<=0||cpu>node.cpu_cores)throw new Error('CPU request exceeds node capacity');const used=await dbGet('SELECT COALESCE(SUM(ram),0) ram,COALESCE(SUM(cpu),0) cpu,COALESCE(SUM(disk),0) disk FROM servers WHERE node_id=?',[nodeId]);if(used.ram+ram>node.ram_mb||used.cpu+cpu>node.cpu_cores||used.disk+disk>node.disk_mb) return res.status(409).json({error:'Insufficient node resources'});const ports=await getNodeAvailablePorts(nodeId);const requested=b.port===undefined?ports[0]:nodeInt(b.port,1024,65535,'port');if(!ports.includes(requested))return res.status(409).json({error:'Port is outside node ranges or already allocated'});const name=nodeText(b.name||`Server-${Date.now()}`,100),ownerId=nodeInt(b.ownerId||req.session.user.id,1,2147483647,'ownerId');const owner=await dbGet('SELECT id FROM users WHERE id=?',[ownerId]);if(!owner)throw new Error('Owner user not found');const ins=await dbRun(`INSERT INTO servers(name,owner_id,ram,cpu,disk,port,server_ip,ip_alias,status,version,server_type,node_id,settings) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[name,ownerId,ram,cpu,disk,requested,node.ip_address,node.ip_alias||null,'stopped',String(b.version||'latest').slice(0,40),String(b.serverType||'paper').slice(0,30),nodeId,JSON.stringify({remote:true})]);const chosenProto = ['tcp', 'udp', 'both'].includes(String(b.protocol).toLowerCase()) ? String(b.protocol).toLowerCase() : 'both';

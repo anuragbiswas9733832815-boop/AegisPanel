@@ -637,16 +637,21 @@ async function writeDefaultConfig(serverId, serverType, port, name) {
   const dir = serverDir(serverId);
   if (['vanilla', 'paper', 'purpur', 'spigot', 'bukkit', 'fabric', 'forge', 'quilt', 'mohist', 'catserver'].includes(serverType)) {
     const p = path.join(dir, 'server.properties');
-    let props = {};
-    if (fs.existsSync(p)) props = parseProperties(fs.readFileSync(p, 'utf8'));
-    props['server-port'] = port;
-    props['server-ip'] = '';
-    props['motd'] = name || 'Minecraft Server';
-    props['online-mode'] = props['online-mode'] !== undefined ? props['online-mode'] : 'true';
-    props['max-players'] = props['max-players'] || 20;
-    props['view-distance'] = props['view-distance'] || 10;
-    props['simulation-distance'] = props['simulation-distance'] || 10;
-    fs.writeFileSync(p, writePropertiesString(props));
+    if (!fs.existsSync(p)) {
+      fs.writeFileSync(p, `server-port=${port}\nserver-ip=\nmotd=${name || 'Minecraft Server'}\nonline-mode=true\nmax-players=20\nview-distance=10\nsimulation-distance=10\n`);
+    } else {
+      const cur = parseProperties(fs.readFileSync(p, 'utf8'));
+      const updates = {
+        'server-port': port,
+        'server-ip': '',
+        'motd': cur['motd'] || name || 'Minecraft Server',
+        'online-mode': cur['online-mode'] !== undefined ? cur['online-mode'] : 'true',
+        'max-players': cur['max-players'] || 20,
+        'view-distance': cur['view-distance'] || 10,
+        'simulation-distance': cur['simulation-distance'] || 10
+      };
+      applyPropertyUpdates(p, updates);
+    }
   } else if (serverType === 'velocity') {
     const p = path.join(dir, 'velocity.toml');
     if (!fs.existsSync(p)) {
@@ -667,12 +672,11 @@ async function writeDefaultConfig(serverId, serverType, port, name) {
     }
   } else if (serverType === 'bedrock') {
     const p = path.join(dir, 'server.properties');
-    let props = {};
-    if (fs.existsSync(p)) props = parseProperties(fs.readFileSync(p, 'utf8'));
-    props['server-port'] = port;
-    props['server-portv6'] = port;
-    props['server-name'] = name || 'Bedrock Server';
-    fs.writeFileSync(p, writePropertiesString(props));
+    if (!fs.existsSync(p)) {
+      fs.writeFileSync(p, `server-port=${port}\nserver-portv6=${port}\nserver-name=${name || 'Bedrock Server'}\n`);
+    } else {
+      applyPropertyUpdates(p, { 'server-port': port, 'server-portv6': port, 'server-name': name || 'Bedrock Server' });
+    }
   } else if (serverType === 'nukkit') {
     const p = path.join(dir, 'nukkit.yml');
     if (!fs.existsSync(p)) fs.writeFileSync(p, `server-port: ${port}\nserver-ip: "0.0.0.0"\n`);
@@ -731,10 +735,6 @@ function applyPropertyUpdates(filePath, updates) {
   return Object.keys(clean).length;
 }
 
-function writePropertiesString(props) {
-  return Object.entries(props).map(([k, v]) => `${k}=${v}`).join('\n') + '\n';
-}
-
 async function cmdCreate(serverId, payload) {
   const dir = serverDir(serverId);
   if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) {
@@ -749,9 +749,87 @@ async function cmdCreate(serverId, payload) {
   const ram = payload.ram || 1024;
   const disk = payload.disk || 10240;  // in MB
   
-  await downloadServer(serverId, type, version);
-  await ensureEula(serverId);
-  await writeDefaultConfig(serverId, type, port, name);
+  const dirPath = serverDir(serverId);
+  if (payload.egg) {
+    const egg = payload.egg;
+    if (!eggDockerAvailable()) {
+      throw new Error('Docker is required for egg servers — install Docker on this node (e.g. apt install docker.io) and restart the agent');
+    }
+    if (egg.install && egg.install.script) {
+      await eggRunInstall(serverId, egg, dirPath);
+    } else {
+      log(`[egg] server ${serverId}: no trusted install script — skipping install step`);
+    }
+    // Pelican semantics: the install script may generate server.properties — patch AFTER it runs.
+    applyEggConfigFiles(dirPath, egg.config_files, { port, env: egg.env || {} });
+    if (Array.isArray(egg.features) && egg.features.includes('eula')) await ensureEula(serverId);
+    writeTypeMarker(dirPath, { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
+    fs.writeFileSync(path.join(dir, '.ram_mb'), String(ram), 'utf8');
+    fs.writeFileSync(path.join(dir, '.disk_mb'), String(disk), 'utf8');
+    log(`[create] egg server ${serverId} ready (${egg.egg_key || 'egg'}, port ${port})`);
+    return { ok: true, result: { serverId, type: 'egg', egg: egg.egg_key || 'egg', port } };
+  }
+  if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
+    const dir = serverDir(serverId);
+    const kind = String(payload.runtime.kind);
+    const fallbackNumber = (filePath, fallback) => {
+      try {
+        const v = Number(fs.readFileSync(path.join(dir, filePath), 'utf8').trim());
+        return Number.isFinite(v) && v > 0 ? v : fallback;
+      } catch { return fallback; }
+    };
+    // cmdCreate passes ram/disk/port; reinstall does not — reuse persisted values there
+    const ramOut = (typeof ram !== 'undefined' && ram) ? ram : fallbackNumber('.ram_mb', 1024);
+    const diskOut = (typeof disk !== 'undefined' && disk) ? disk : fallbackNumber('.disk_mb', 10240);
+    const portOut = (payload.port !== undefined && Number(payload.port) > 0)
+      ? Number(payload.port)
+      : (readRuntimePort(dir) || (typeof port !== 'undefined' ? Number(port) : 0) || 25565);
+    let note = '';
+    if (kind === 'static') {
+      const www = path.join(dir, 'www');
+      ensureDir(www);
+      const indexPath = path.join(www, 'index.html');
+      if (!fs.existsSync(indexPath)) {
+        const safeName = String(name).replace(/[<&>]/g, '');
+        fs.writeFileSync(indexPath, `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${safeName}</title>\n<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;padding:2rem}code{background:#1e293b;padding:2px 8px;border-radius:6px}</style>\n</head>\n<body>\n<main>\n<h1>${safeName}</h1>\n<p>Your site is ready. Upload your HTML/CSS/JS into <code>www/</code> via the Files tab, then restart.</p>\n</main>\n</body>\n</html>\n`, 'utf8');
+        note = 'placeholder www/index.html created — upload your site via the Files tab';
+      }
+    } else {
+      if (fs.existsSync(path.join(dir, 'package.json'))) {
+        try {
+          await runNpmInstall(dir);
+          note = 'npm install completed';
+        } catch (npmErr) {
+          note = `npm install failed (${npmErr.message}) — fix dependencies and reinstall`;
+          log(`[runtime] nodeapp npm install for server ${serverId} failed: ${npmErr.message}`);
+        }
+      } else {
+        note = 'no package.json — upload your app, then reinstall to run npm install';
+      }
+    }
+    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.port'), String(portOut), 'utf8');
+    writeTypeMarker(dir, { key: kind, configTemplate: 'none', runtime: true });
+    fs.writeFileSync(path.join(dir, '.ram_mb'), String(ramOut), 'utf8');
+    fs.writeFileSync(path.join(dir, '.disk_mb'), String(diskOut), 'utf8');
+    log(`[create] app runtime ${kind} ready for server ${serverId} (port ${portOut})${note ? ' — ' + note : ''}`);
+    return { ok: true, result: { serverId, type: kind, port: portOut, note } };
+  }
+  if (payload.custom_download) {
+    await installCustomServer(serverId, {
+      url: payload.custom_download,
+      filename: payload.custom_filename || 'server.jar',
+      configTemplate: payload.custom_config || 'mc_properties',
+      typeKey: payload.custom_key || 'custom'
+    });
+    if (String(payload.custom_config || 'mc_properties') === 'mc_properties') await ensureEula(serverId);
+    writeDefaultConfig(serverId, templateToBuiltin(payload.custom_config || 'mc_properties'), port, name);
+  } else {
+    await downloadServer(serverId, type, version);
+    await ensureEula(serverId);
+    writeDefaultConfig(serverId, type, port, name);
+    writeTypeMarker(dirPath, { key: type, configTemplate: templateForBuiltin(type) });
+  }
   
   // Write allocated RAM and DISK to files for stats calculation
   fs.writeFileSync(path.join(dir, '.ram_mb'), String(ram), 'utf8');
@@ -769,17 +847,18 @@ async function cmdStart(serverId, payload) {
   if (!fs.existsSync(dir)) throw new Error('Server directory missing; reinstall first');
 
   // CRITICAL: Validate and enforce server port from payload BEFORE starting
-  if (payload.port) {
+  const typeMarker = readTypeMarker(dir);
+  const skipProps = typeMarker && String(typeMarker.configTemplate || '') === 'none';
+  if (payload.port && !skipProps) {
     try {
       const propsFile = path.join(dir, 'server.properties');
       if (fs.existsSync(propsFile)) {
         const content = fs.readFileSync(propsFile, 'utf8');
         const props = parseProperties(content);
-        
-        if (props['server-port'] !== payload.port) {
+
+        if (String(props['server-port']) !== String(payload.port)) {
           log(`[start] Enforcing port ${payload.port} for server ${serverId} (was ${props['server-port']})`);
-          props['server-port'] = payload.port;
-          fs.writeFileSync(propsFile, writePropertiesString(props));
+          applyPropertyUpdates(propsFile, { 'server-port': payload.port });
           log(`[start] ✅ Port corrected in server.properties to ${payload.port}`);
         } else {
           log(`[start] ✅ Port ${payload.port} confirmed in server.properties`);
@@ -801,7 +880,71 @@ async function cmdStart(serverId, payload) {
 
   serverStopFlags.set(serverId, false);
   let child;
-  if (type === 'bedrock') {
+  if (payload.egg) {
+    const egg = payload.egg;
+    if (!eggDockerAvailable()) {
+      throw new Error('Docker is required for egg servers — install Docker on this node (e.g. apt install docker.io) and restart the agent');
+    }
+    // Pelican semantics: config files are patched before EVERY boot.
+    applyEggConfigFiles(dir, egg.config_files, { port: payload.port || 25565, env: egg.env || {} });
+    const startup = eggSubstitution(egg.startup_raw || '', { port: payload.port || 25565, env: egg.env || {} }).trim();
+    if (!startup) throw new Error('Egg startup command is empty — re-import the egg');
+    const startParts = eggSplitArgs(startup).map(eggUnquote);
+    if (!startParts.length) throw new Error('Egg startup command could not be parsed');
+    const containerName = eggContainerName(serverId);
+    const dockerArgs = [
+      'run', '--rm', '-i',
+      '--name', containerName,
+      '--network', 'host',
+      '-v', `${dir}:/mnt/server`,
+      '-v', `${dir}:/data`,
+      '-w', '/mnt/server',
+      ...eggEnvArgs(egg.env || {}),
+      String(egg.image || ''),
+      ...startParts
+    ];
+    log(`[egg] starting ${containerName} from ${egg.image}: ${startup}`);
+    child = spawn('docker', dockerArgs, {
+      cwd: dir,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env }
+    });
+    type = 'egg';
+  } else if (payload.runtime || readRuntimeMarker(dir)) {
+    const rt = payload.runtime || readRuntimeMarker(dir) || {};
+    const kind = String(rt.kind || 'static');
+    const rtPort = Number(payload.port) || readRuntimePort(dir) || 25565;
+    if (kind === 'static') {
+      const rootDir = path.join(dir, 'www');
+      if (!fs.existsSync(rootDir)) throw new Error('Static site directory (www/) is missing — reinstall the server');
+      child = spawn(process.execPath, [path.join(__dirname, 'app-runtime.js'), rootDir, String(rtPort)], {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, PORT: String(rtPort) }
+      });
+      type = 'static';
+      log(`[runtime] static site serving ${rootDir} on port ${rtPort}`);
+    } else if (kind === 'nodeapp') {
+      const cmd = String(payload.startup_command || '').trim() || 'npm start';
+      const parts = cmd.match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+      const exe = parts[0];
+      if (!exe) throw new Error('App start command is empty');
+      const args = parts.slice(1).map(a => a.replace(/^"|"$/g, ''));
+      child = spawn(exe, args, {
+        cwd: dir,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        shell: process.platform === 'win32',
+        // Own process group on POSIX so stop can signal the wrapper (npm)
+        // and the app it spawned together instead of orphaning the app.
+        detached: process.platform !== 'win32',
+        env: { ...process.env, PORT: String(rtPort), SERVER_PORT: String(rtPort), HOST: '0.0.0.0', NODE_ENV: process.env.NODE_ENV || 'production' }
+      });
+      type = 'nodeapp';
+      log(`[runtime] nodeapp starting "${cmd}" with PORT=${rtPort}`);
+    } else {
+      throw new Error(`Unknown app runtime kind: ${kind}`);
+    }
+  } else if (type === 'bedrock') {
     const exe = process.platform === 'win32' ? 'bedrock_server.exe' : path.join(dir, 'bedrock_server');
     if (process.platform !== 'win32' && fs.existsSync(path.join(dir, 'bedrock_server'))) {
       try { fs.chmodSync(path.join(dir, 'bedrock_server'), 0o755); } catch {}
@@ -893,13 +1036,37 @@ async function cmdStart(serverId, payload) {
   return { ok: true, result: { pid: child.pid, type } };
 }
 
+function eggStopSignal(scRaw) {
+  const sc = String(scRaw || '^C').trim().toUpperCase();
+  switch (sc) {
+    case '^C': case '^SIGINT': case 'SIGINT': return 'INT';
+    case '^TERM': case '^SIGTERM': case 'SIGTERM': return 'TERM';
+    case '^KILL': case '^SIGKILL': case 'SIGKILL': return 'KILL';
+    case '^STOP': case '^SIGSTOP': case 'SIGSTOP': return 'STOP';
+    default: return 'INT';
+  }
+}
+
 async function cmdStop(serverId, payload) {
+  payload = payload || {};
   const child = serverProcesses.get(serverId);
   if (!child) {
+    if (payload.egg) {
+      // Agent was restarted; kill the orphaned container by its stable name.
+      log(`[stop] egg server ${serverId} detached; killing container ${eggContainerName(serverId)}`);
+      try {
+        require('child_process').spawnSync('docker', ['kill', '--signal=' + eggStopSignal(payload.egg.stop_command), eggContainerName(serverId)], { timeout: 15000 });
+        rotateServerLog(serverId);
+        return { ok: true, result: { detachedKilled: true, egg: true } };
+      } catch (err) {
+        log(`[stop] docker kill failed for ${eggContainerName(serverId)}: ${err.message}`);
+      }
+    }
     // The agent was restarted while the server kept running, so the original
     // stdin pipe is gone and a graceful "stop" cannot be delivered. Terminate
     // the detached JVM that is listening on the server port instead.
-    const port = getServerPort(serverId);
+    let port = getServerPort(serverId);
+    if (!port) port = readRuntimePort(serverDir(serverId));
     const listenerPid = await findListeningPid(port);
     if (!listenerPid) return { ok: true, result: { alreadyStopped: true } };
 
@@ -919,6 +1086,48 @@ async function cmdStop(serverId, payload) {
   }
   serverStopFlags.set(serverId, true);
   const force = !!payload.force;
+  if (payload.egg) {
+    const containerName = eggContainerName(serverId);
+    if (force) {
+      try { require('child_process').spawnSync('docker', ['kill', containerName], { timeout: 15000 }); } catch (err) { log(`[stop] docker kill failed: ${err.message}`); }
+    } else {
+      const sc = String(payload.egg.stop_command || '^C').trim();
+      if (sc.startsWith('^')) {
+        // Signal-style stop (e.g. ^C → SIGINT), the wings convention for eggs
+        try { require('child_process').spawnSync('docker', ['kill', '--signal=' + eggStopSignal(sc), containerName], { timeout: 15000 }); } catch (err) { log(`[stop] docker signal failed: ${err.message}`); }
+        const stopped = await waitForExit(child, 30000);
+        if (!stopped) {
+          log(`[stop] graceful egg stop timed out for server ${serverId}; killing container`);
+          try { require('child_process').spawnSync('docker', ['kill', containerName], { timeout: 15000 }); } catch {}
+        }
+      } else {
+        // Command-style stop (e.g. "stop"): write the literal command to the console
+        try { child.stdin.write(sc + '\n'); } catch {}
+        const stopped = await waitForExit(child, 30000);
+        if (!stopped) {
+          log(`[stop] graceful egg stop timed out for server ${serverId}; killing container`);
+          try { require('child_process').spawnSync('docker', ['kill', containerName], { timeout: 15000 }); } catch {}
+        }
+      }
+    }
+    rotateServerLog(serverId);
+    return { ok: true, result: { egg: true } };
+  }
+  const runtimeStop = readRuntimeMarker(serverDir(serverId));
+  if (runtimeStop) {
+    const signalGroup = (signal) => {
+      if (process.platform !== 'win32' && child.pid) {
+        try { process.kill(-child.pid, signal); return true; } catch {}
+      }
+      try { child.kill(signal); return true; } catch {}
+      return false;
+    };
+    signalGroup('SIGTERM');
+    const stopped = await waitForExit(child, 15000);
+    if (!stopped) signalGroup('SIGKILL');
+    rotateServerLog(serverId);
+    return { ok: true, result: { runtime: runtimeStop.kind, signal: stopped ? 'SIGTERM' : 'SIGKILL' } };
+  }
   if (!force) {
     try { child.stdin.write('stop\n'); } catch {}
     const stopped = await waitForExit(child, 30000);
@@ -943,15 +1152,87 @@ async function cmdRestart(serverId, payload) {
 }
 
 async function cmdReinstall(serverId, payload) {
-  await cmdStop(serverId, { force: true });
+  await cmdStop(serverId, { force: true, egg: payload.egg });
   const type = payload.serverType || 'vanilla';
   const version = payload.version || 'latest';
   const port = payload.port || 25565;
   const name = payload.name || `Server-${serverId}`;
   // Only refresh software/config, keep world and player data
+  if (payload.egg) {
+    const egg = payload.egg;
+    if (!eggDockerAvailable()) {
+      throw new Error('Docker is required for egg servers — install Docker on this node (e.g. apt install docker.io) and restart the agent');
+    }
+    if (egg.install && egg.install.script) {
+      await eggRunInstall(serverId, egg, serverDir(serverId));
+    } else {
+      log(`[egg] server ${serverId}: no trusted install script — skipping install step on reinstall`);
+    }
+    applyEggConfigFiles(serverDir(serverId), egg.config_files, { port, env: egg.env || {} });
+    writeTypeMarker(serverDir(serverId), { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
+    return { ok: true, result: { type: 'egg', egg: egg.egg_key || 'egg', reinstalled: true } };
+  }
+  if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
+    const dir = serverDir(serverId);
+    const kind = String(payload.runtime.kind);
+    const fallbackNumber = (filePath, fallback) => {
+      try {
+        const v = Number(fs.readFileSync(path.join(dir, filePath), 'utf8').trim());
+        return Number.isFinite(v) && v > 0 ? v : fallback;
+      } catch { return fallback; }
+    };
+    // cmdCreate passes ram/disk/port; reinstall does not — reuse persisted values there
+    const ramOut = (typeof ram !== 'undefined' && ram) ? ram : fallbackNumber('.ram_mb', 1024);
+    const diskOut = (typeof disk !== 'undefined' && disk) ? disk : fallbackNumber('.disk_mb', 10240);
+    const portOut = (payload.port !== undefined && Number(payload.port) > 0)
+      ? Number(payload.port)
+      : (readRuntimePort(dir) || (typeof port !== 'undefined' ? Number(port) : 0) || 25565);
+    let note = '';
+    if (kind === 'static') {
+      const www = path.join(dir, 'www');
+      ensureDir(www);
+      const indexPath = path.join(www, 'index.html');
+      if (!fs.existsSync(indexPath)) {
+        const safeName = String(name).replace(/[<&>]/g, '');
+        fs.writeFileSync(indexPath, `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${safeName}</title>\n<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f172a;color:#e2e8f0}main{text-align:center;padding:2rem}code{background:#1e293b;padding:2px 8px;border-radius:6px}</style>\n</head>\n<body>\n<main>\n<h1>${safeName}</h1>\n<p>Your site is ready. Upload your HTML/CSS/JS into <code>www/</code> via the Files tab, then restart.</p>\n</main>\n</body>\n</html>\n`, 'utf8');
+        note = 'placeholder www/index.html created — upload your site via the Files tab';
+      }
+    } else {
+      if (fs.existsSync(path.join(dir, 'package.json'))) {
+        try {
+          await runNpmInstall(dir);
+          note = 'npm install completed';
+        } catch (npmErr) {
+          note = `npm install failed (${npmErr.message}) — fix dependencies and reinstall`;
+          log(`[runtime] nodeapp npm install for server ${serverId} failed: ${npmErr.message}`);
+        }
+      } else {
+        note = 'no package.json — upload your app, then reinstall to run npm install';
+      }
+    }
+    fs.writeFileSync(path.join(dir, RUNTIME_MARKER), JSON.stringify({ kind, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.port'), String(portOut), 'utf8');
+    writeTypeMarker(dir, { key: kind, configTemplate: 'none', runtime: true });
+    fs.writeFileSync(path.join(dir, '.ram_mb'), String(ramOut), 'utf8');
+    fs.writeFileSync(path.join(dir, '.disk_mb'), String(diskOut), 'utf8');
+    log(`[create] app runtime ${kind} ready for server ${serverId} (port ${portOut})${note ? ' — ' + note : ''}`);
+    return { ok: true, result: { serverId, type: kind, port: portOut, note } };
+  }
+  if (payload.custom_download) {
+    await installCustomServer(serverId, {
+      url: payload.custom_download,
+      filename: payload.custom_filename || 'server.jar',
+      configTemplate: payload.custom_config || 'mc_properties',
+      typeKey: payload.custom_key || 'custom'
+    });
+    if (String(payload.custom_config || 'mc_properties') === 'mc_properties') await ensureEula(serverId);
+    writeDefaultConfig(serverId, templateToBuiltin(payload.custom_config || 'mc_properties'), port, name);
+    return { ok: true, result: { type: payload.custom_key || 'custom', version, custom: true } };
+  }
   await downloadServer(serverId, type, version);
   await ensureEula(serverId);
-  await writeDefaultConfig(serverId, type, port, name);
+  writeDefaultConfig(serverId, type, port, name);
+  writeTypeMarker(serverDir(serverId), { key: type, configTemplate: templateForBuiltin(type) });
   return { ok: true, result: { type, version } };
 }
 
@@ -962,6 +1243,411 @@ async function cmdDelete(serverId) {
     await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
   }
   return { ok: true, result: {} };
+}
+
+// ------------------------------------------------------------
+// Egg servers (imported from github.com/pelican-eggs/eggs)
+// ------------------------------------------------------------
+// Egg servers run as Docker containers. The panel passes a fully-built spec in
+// payload.egg: which image, which env vars, the raw startup line, the stop
+// command ('^C'-style signal or a literal console command), the config-file
+// auto-patch table, and — only if the admin trusted it — the install script.
+// Nothing from the catalog ever reaches this file unreviewed.
+const EGG_CFG_SUPPORTED = ['properties', 'ini', 'json', 'file'];
+const EGG_NAME_PREFIX = 'aegis-';
+
+function eggContainerName(serverId) {
+  return `${EGG_NAME_PREFIX}${serverId}`;
+}
+
+// {{server.build.default.port}} / {{server.build.env.VAR}} / {{env.VAR}} / bare {{VAR}}
+function eggSubstitution(str, ctx) {
+  return String(str == null ? '' : str).replace(/\{\{\s*([^}\s][^}]*?)\s*\}\}/g, (whole, innerRaw) => {
+    const inner = String(innerRaw).trim();
+    const lower = inner.toLowerCase();
+    if (lower === 'server.build.default.port') return String(ctx.port == null ? 25565 : ctx.port);
+    let m = /^server\.build\.env\.([A-Za-z_][A-Za-z0-9_]*)$/i.exec(inner) || /^env\.([A-Za-z_][A-Za-z0-9_]*)$/i.exec(inner);
+    if (m) {
+      const v = ctx.env ? ctx.env[m[1]] : undefined;
+      return v == null ? whole : String(v);
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(inner)) {
+      const v = ctx.env ? ctx.env[inner] : undefined;
+      return v == null ? whole : String(v);
+    }
+    return whole; // unknown placeholder — leave it visible instead of blanking it
+  });
+}
+
+function eggDockerAvailable() {
+  const res = require('child_process').spawnSync('docker', ['--version'], { timeout: 10000 });
+  return !res.error && res.status === 0;
+}
+
+function eggEnvArgs(env) {
+  const args = [];
+  for (const [k, v] of Object.entries(env || {})) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) continue;
+    args.push('-e', `${k}=${String(v).replace(/[\r\n\0]/g, '')}`);
+  }
+  return args;
+}
+
+// Resolve a config-file path relative to the server dir, refusing escapes.
+function eggSafeConfigPath(dir, fileName) {
+  const clean = String(fileName || '').replace(/\\/g, '/');
+  if (!clean || clean.startsWith('/')) throw new Error('unsafe config path: ' + fileName);
+  const root = path.resolve(dir);
+  const target = path.resolve(root, clean);
+  if (target !== root && !target.startsWith(root + path.sep)) throw new Error('unsafe config path: ' + fileName);
+  return target;
+}
+
+function eggCoerceScalar(v) {
+  if (typeof v === 'boolean') return v;
+  const s = String(v);
+  if (/^(true|false)$/i.test(s)) return s.toLowerCase() === 'true';
+  if (/^-?\d+$/.test(s)) { const n = parseInt(s, 10); if (Number.isSafeInteger(n)) return n; }
+  return s;
+}
+
+// JSON: dot-path with [n] array indices. No wildcard support — wings has it,
+// we intentionally skip (predictable behavior beats half-applied globs).
+function eggJsonSet(doc, matchPath, value, logPrefix) {
+  let parts = String(matchPath).split('.').filter(Boolean);
+  if (!parts.length) return false;
+  let cur = doc;
+  for (let i = 0; i < parts.length; i++) {
+    let part = parts[i];
+    let arrIdx = null;
+    const am = /^([^\[\]]+)\[([0-9]+)\]$/.exec(part);
+    if (am) { part = am[1]; arrIdx = parseInt(am[2], 10); }
+    const last = i === parts.length - 1;
+    if (cur == null || typeof cur !== 'object') return false;
+    if (Array.isArray(cur)) {
+      const idx = parseInt(part, 10);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return false;
+      cur = cur[idx];
+      continue;
+    }
+    if (part === '*') { log(logPrefix + ' wildcard in JSON path skipped'); return false; }
+    if (last && arrIdx === null) {
+      const next = eggCoerceScalar(value);
+      cur[part] = next;
+      return true;
+    }
+    if (cur[part] == null || typeof cur[part] !== 'object') {
+      cur[part] = (arrIdx !== null) ? [] : {};
+    }
+    if (arrIdx !== null) {
+      const arr = cur[part];
+      while (arr.length <= arrIdx) arr.push({});
+      cur = arr[arrIdx];
+      if (i === parts.length - 1) { cur[part] = eggCoerceScalar(value); }
+      continue;
+    }
+    cur = cur[part];
+  }
+  return true;
+}
+
+function eggApplyJsonFile(target, replaces, ctx, logPrefix) {
+  let doc = {};
+  if (fs.existsSync(target)) {
+    const raw = fs.readFileSync(target, 'utf8');
+    if (raw.trim()) {
+      try { doc = JSON.parse(raw); } catch (err) { log(`${logPrefix} ${target}: invalid JSON (${err.message}); leaving file untouched`); return; }
+    }
+  }
+  for (const r of replaces) {
+    const before = JSON.stringify(doc);
+    if (r.if_value) {
+      // guard: only replace when the current value matches
+      let probe = doc; let ok = true;
+      for (const p of String(r.match).split('.')) {
+        if (probe == null || typeof probe !== 'object') { ok = false; break; }
+        probe = probe[p];
+      }
+      if (!ok || String(probe) !== String(r.if_value)) continue;
+    }
+    eggJsonSet(doc, r.match, eggSubstitution(r.replace_with, ctx), logPrefix);
+  }
+  fs.writeFileSync(target, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+}
+
+function eggApplyPropertiesFile(target, replaces, _ctx) {
+  const updates = {};
+  if (fs.existsSync(target)) {
+    const raw = fs.readFileSync(target, 'utf8');
+    if (raw.trim()) {
+      const current = {};
+      for (const line of raw.split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t || t.startsWith('#')) continue;
+        const idx = t.indexOf('=');
+        if (idx < 0) continue;
+        current[t.slice(0, idx).trim()] = t.slice(idx + 1).trim();
+      }
+      for (const r of replaces) {
+        if (r.if_value && current[r.match] !== undefined && String(current[r.match]) !== String(r.if_value)) continue;
+        updates[r.match] = eggResolveScalarForProperties(r.replace_with);
+      }
+    }
+  } else {
+    for (const r of replaces) updates[r.match] = eggResolveScalarForProperties(r.replace_with);
+  }
+  if (Object.keys(updates).length) applyPropertyUpdates(target, updates);
+}
+function eggResolveScalarForProperties(v) {
+  const s = String(v);
+  if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+  if (/^(true|false)$/i.test(s)) return s.toLowerCase();
+  return s;
+}
+
+function eggApplyIniFile(target, replaces, _ctx, logPrefix) {
+  // sections: "section.key" → [section] key; "key" → default section; "[sec.with.dots].key" bracket form
+  const sections = new Map(); // section -> Map(key -> value)
+  if (fs.existsSync(target)) {
+    let cur = '';
+    for (const line of fs.readFileSync(target, 'utf8').split(/\r?\n/)) {
+      const t = line.trim();
+      const sm = /^\[(.+)\]$/.exec(t);
+      if (sm) { cur = sm[1].trim(); continue; }
+      if (!t || t.startsWith(';') || t.startsWith('#')) continue;
+      const eq = t.indexOf('=');
+      if (eq < 0) continue;
+      const k = t.slice(0, eq).trim();
+      const v = t.slice(eq + 1).trim();
+      if (!sections.has(cur)) sections.set(cur, new Map());
+      sections.get(cur).set(k, v);
+    }
+  }
+  for (const r of replaces) {
+    let match = String(r.match);
+    let section = '', key = match;
+    const bracket = /^\[([^\]]+)\]\.(.+)$/.exec(match);
+    if (bracket) { section = bracket[1].trim(); key = bracket[2].trim(); }
+    else {
+      const dot = match.indexOf('.');
+      if (dot >= 0) { section = match.slice(0, dot); key = match.slice(dot + 1); }
+    }
+    if (!sections.has(section)) sections.set(section, new Map());
+    sections.get(section).set(key, eggSubstitution(r.replace_with, _ctx));
+  }
+  let out = '';
+  for (const [section, keys] of sections) {
+    if (section) out += `[${section}]\n`;
+    for (const [k, v] of keys) out += `${k}=${v}\n`;
+    if (section) out += '\n';
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, out, 'utf8');
+}
+
+function eggApplyTextFile(target, replaces, ctx) {
+  const lines = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').split('\n') : [];
+  const out = lines.map(line => {
+    for (const r of replaces) {
+      if (line.startsWith(r.match)) return eggSubstitution(r.replace_with, ctx);
+    }
+    return line;
+  });
+  if (!fs.existsSync(target)) {
+    // Wings keeps the file missing; shadow with the replacements only if it would become empty otherwise
+    log(`[egg] config patch: ${target} missing — skipping (file parser never creates files)`);
+    return;
+  }
+  fs.writeFileSync(target, out.join('\n'), 'utf8');
+}
+
+// Wings-style auto-patch of the egg's declared config files, run before boot.
+// Per-file failures are logged and skipped — a broken patch must never block boot.
+function applyEggConfigFiles(dir, configFiles, ctx) {
+  if (!Array.isArray(configFiles)) return;
+  for (const entry of configFiles) {
+    const fileName = entry && entry.file;
+    try {
+      const parser = String(entry.parser || '').toLowerCase();
+      if (!EGG_CFG_SUPPORTED.includes(parser)) {
+        log(`[egg] config patch: parser "${parser}" for ${fileName} is not supported by this daemon — skipped`);
+        continue;
+      }
+      const target = eggSafeConfigPath(dir, fileName);
+      const replaces = (Array.isArray(entry.replace) ? entry.replace : [])
+        .filter(r => r && typeof r.match === 'string')
+        .map(r => ({ match: String(r.match), if_value: r.if_value ? String(r.if_value) : '', replace_with: String(r.replace_with == null ? '' : r.replace_with) }));
+      const logPrefix = `[egg] config patch ${fileName}:`;
+      if (parser === 'json') eggApplyJsonFile(target, replaces, ctx, logPrefix);
+      else if (parser === 'properties') eggApplyPropertiesFile(target, replaces, ctx);
+      else if (parser === 'ini') eggApplyIniFile(target, replaces, ctx, logPrefix);
+      else if (parser === 'file') eggApplyTextFile(target, replaces, ctx);
+      log(`[egg] config patch applied to ${fileName} (parser=${parser}, ${replaces.length} replace(s))`);
+    } catch (err) {
+      log(`[egg] config patch failed for ${fileName || '?'}: ${err.message} (non-fatal)`);
+    }
+  }
+}
+
+function eggSplitArgs(startup) {
+  return String(startup || '').match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+}
+function eggUnquote(arg) {
+  return arg.replace(/^"(.*)"$/, '$1');
+}
+
+// Runs the egg's install script inside Docker — only ever called for eggs the
+// admin explicitly trusted on the review card (payload.egg.install is set by
+// the panel only in that case). Script is piped to the entrypoint on stdin.
+async function eggRunInstall(serverId, egg, dir) {
+  const image = egg.install.image;
+  const entrypoint = egg.install.entrypoint || 'ash';
+  const envArgs = eggEnvArgs(egg.env || {});
+  const args = [
+    'run', '--rm', '-i',
+    '--name', eggContainerName(serverId) + '-install',
+    '-v', `${dir}:/mnt/server`,
+    '-v', `${dir}:/data`,
+    '-w', '/mnt/server',
+    ...envArgs,
+    image,
+    entrypoint
+  ];
+  log(`[egg] running trusted install script in ${image} (entrypoint=${entrypoint}) for server ${serverId}`);
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', args, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    const cap = (buf) => {
+      const s = buf.toString('utf8');
+      out += s;
+      if (out.length > 256 * 1024) out = out.slice(-256 * 1024);
+      process.stdout.write(`[egg-install ${serverId}] ${s}`);
+    };
+    child.stdout.on('data', cap);
+    child.stderr.on('data', cap);
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      reject(new Error('Egg install script timed out after 10 minutes'));
+    }, 10 * 60 * 1000);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      if (err && err.code === 'ENOENT') reject(new Error('Docker is not installed or not on PATH — egg servers require Docker on the node'));
+      else reject(err);
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      if (code === 0) { log(`[egg] install script finished for server ${serverId}`); resolve(out); }
+      else reject(new Error(`Egg install script exited with code ${code}`));
+    });
+    child.stdin.write(egg.install.script);
+    child.stdin.end();
+  });
+}
+
+// ------------------------------------------------------------
+// Custom (data-driven) server types
+// ------------------------------------------------------------
+// The panel resolves the exact download URL at create time; the node only
+// streams that one file into the server dir. No manifest fetching here.
+const TYPE_MARKER = '.aegispanel-type.json';
+const RUNTIME_MARKER = '.aegispanel-runtime.json';
+
+// Runtime servers (static sites, Node apps) persist a small marker so start/
+// stop/reinstall can find the port and kind without server.properties.
+function readRuntimeMarker(dir) {
+  try {
+    const raw = fs.readFileSync(path.join(dir, RUNTIME_MARKER), 'utf8');
+    const m = JSON.parse(raw);
+    return m && typeof m === 'object' && m.kind ? m : null;
+  } catch { return null; }
+}
+function readRuntimePort(dir) {
+  try {
+    const p = Number(fs.readFileSync(path.join(dir, '.port'), 'utf8').trim());
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  } catch { return 0; }
+}
+async function runNpmInstall(dir) {
+  const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  await execFileAsync(npmBin, ['install', '--omit=dev', '--no-audit', '--no-fund'], {
+    cwd: dir,
+    timeout: 600000,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env }
+  });
+}
+function readTypeMarker(dir) {
+  try {
+    const raw = fs.readFileSync(path.join(dir, TYPE_MARKER), 'utf8');
+    const m = JSON.parse(raw);
+    return m && typeof m === 'object' ? m : null;
+  } catch { return null; }
+}
+
+function writeTypeMarker(dir, info) {
+  try {
+    fs.writeFileSync(path.join(dir, TYPE_MARKER), JSON.stringify({ ...info, updatedAt: new Date().toISOString() }) + '\n', 'utf8');
+  } catch (err) {
+    log(`[custom] warning: could not write type marker: ${err.message}`);
+  }
+}
+
+function templateForBuiltin(type) {
+  switch (String(type || '').toLowerCase()) {
+    case 'velocity': return 'velocity';
+    case 'bungeecord':
+    case 'waterfall': return 'bungee';
+    case 'nukkit': return 'nukkit';
+    case 'bedrock': return 'mc_properties';
+    default: return 'mc_properties';
+  }
+}
+
+function templateToBuiltin(template) {
+  switch (String(template || 'mc_properties')) {
+    case 'velocity': return 'velocity';
+    case 'bungee': return 'bungeecord';
+    case 'nukkit': return 'nukkit';
+    case 'none': return 'none';
+    default: return 'vanilla';
+  }
+}
+
+async function installCustomServer(serverId, { url, filename, configTemplate, typeKey }) {
+  const u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) throw new Error('custom_download must be an http(s) URL');
+  const dir = serverDir(serverId);
+  ensureDir(dir);
+  const safeName = path.basename(String(filename || 'server.jar').replace(/\\/g, '/'))
+    .replace(/[^\w.\-]+/g, '_').replace(/^\.+/, '') || 'server.jar';
+  const target = path.join(dir, safeName);
+
+  log(`[custom] downloading ${u} -> ${safeName}`);
+  const res = await axios({
+    url: u, method: 'GET', responseType: 'stream', timeout: 600000,
+    maxRedirects: 10, maxContentLength: 3 * 1024 * 1024 * 1024,
+    headers: { 'User-Agent': 'AegisPanelAgent/1.0' }
+  });
+
+  let written = 0;
+  await new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(target + '.part');
+    res.data.on('data', (chunk) => {
+      written += chunk.length;
+      if (written > 3 * 1024 * 1024 * 1024) {
+        out.destroy(new Error('download exceeded 3 GB'));
+      }
+    });
+    res.data.pipe(out);
+    out.on('finish', resolve);
+    out.on('error', reject);
+    res.data.on('error', reject);
+  });
+  fs.renameSync(target + '.part', target);
+  const size = fs.statSync(target).size;
+  log(`[custom] saved ${target} (${size} bytes)`);
+  writeTypeMarker(dir, { key: typeKey || 'custom', configTemplate: configTemplate || 'mc_properties' });
+  return { filename: safeName, size };
 }
 
 // ------------------------------------------------------------
@@ -1017,7 +1703,8 @@ async function computeStats(serverId) {
     try {
       // The tracked child can be a shell wrapper (cmd.exe on Windows), so always
       // prefer the process actually listening on the server port — that is the JVM.
-      const port = getServerPort(serverId);
+      let port = getServerPort(serverId);
+      if (!port) port = readRuntimePort(serverDir(serverId));
       const listenerPid = isActuallyRunning ? await findListeningPid(port) : 0;
       const statsPid = listenerPid || javaPid || (processTracked ? child.pid : 0);
 
@@ -1123,14 +1810,17 @@ async function isServerPortListening(serverId) {
   try {
     const dir = serverDir(serverId);
     const propsFile = path.join(dir, 'server.properties');
-    
-    if (!fs.existsSync(propsFile)) {
-      return false;
+    // Runtime servers (static sites, Node apps) have no server.properties —
+    // their port lives in the .port marker file written at create time.
+    let port = readRuntimePort(dir);
+    if (!port) {
+      if (!fs.existsSync(propsFile)) {
+        return false;
+      }
+      const content = fs.readFileSync(propsFile, 'utf8');
+      const props = parseProperties(content);
+      port = Number(props['server-port']) || 25565;
     }
-    
-    const content = fs.readFileSync(propsFile, 'utf8');
-    const props = parseProperties(content);
-    const port = Number(props['server-port']) || 25565;
     
     // Try to connect to the port to verify server is listening
     return new Promise((resolve) => {
@@ -1400,25 +2090,7 @@ async function cmdWhitelistToggle(serverId, payload) {
   }
   
   try {
-    let content = fs.readFileSync(propertiesPath, 'utf8');
-    const lines = content.split('\n');
-    let found = false;
-    
-    const updated = lines.map(line => {
-      if (line.trim().startsWith('white-list=')) {
-        found = true;
-        return `white-list=${enabled}`;
-      }
-      return line;
-    }).join('\n');
-    
-    // If not found, add it
-    let finalContent = updated;
-    if (!found) {
-      finalContent = updated + (updated.endsWith('\n') ? '' : '\n') + `white-list=${enabled}\n`;
-    }
-    
-    fs.writeFileSync(propertiesPath, finalContent, 'utf8');
+    applyPropertyUpdates(propertiesPath, { 'white-list': enabled ? 'true' : 'false' });
     log(`[whitelist-toggle] Whitelist ${enabled ? 'enabled' : 'disabled'}`);
     
     return { ok: true, result: { enabled, message: `Whitelist ${enabled ? 'enabled' : 'disabled'}` } };
@@ -1449,7 +2121,8 @@ function buildPlayerCommand(action, name, reason) {
 async function cmdConsoleCommand(serverId, payload) {
   const child = serverProcesses.get(serverId);
   if (!child) {
-    const port = getServerPort(serverId);
+    let port = getServerPort(serverId);
+    if (!port) port = readRuntimePort(serverDir(serverId));
     const listenerPid = await findListeningPid(port);
     if (listenerPid) {
       throw new Error('Server is running detached after an agent restart; restart the server from the panel to re-enable console commands');
@@ -2360,18 +3033,10 @@ async function cmdWorldRename(serverId, payload) {
   const propertiesPath = path.join(serverDir(serverId), 'server.properties');
   if (fs.existsSync(propertiesPath)) {
     try {
-      let content = fs.readFileSync(propertiesPath, 'utf8');
-      const lines = content.split('\n');
-      const updated = lines.map(line => {
-        if (line.trim().startsWith('level-name=')) {
-          const currentName = line.split('=')[1];
-          if (currentName === oldName) {
-            return `level-name=${newName}`;
-          }
-        }
-        return line;
-      }).join('\n');
-      fs.writeFileSync(propertiesPath, updated, 'utf8');
+      const current = parseProperties(fs.readFileSync(propertiesPath, 'utf8'));
+      if (current['level-name'] === oldName) {
+        applyPropertyUpdates(propertiesPath, { 'level-name': newName });
+      }
     } catch (err) {
       log(`[world-rename] Warning: could not update server.properties: ${err.message}`);
     }
@@ -2410,9 +3075,7 @@ async function cmdWorldSwitch(serverId, payload) {
   const propertiesPath = path.join(serverDir(serverId), 'server.properties');
   if (fs.existsSync(propertiesPath)) {
     try {
-      let content = fs.readFileSync(propertiesPath, 'utf8');
-      content = content.replace(/^level-name=.*$/m, 'level-name=world');
-      fs.writeFileSync(propertiesPath, content, 'utf8');
+      applyPropertyUpdates(propertiesPath, { 'level-name': 'world' });
     } catch (err) {
       log(`[world-switch] Warning: could not update server.properties: ${err.message}`);
     }
@@ -2439,9 +3102,27 @@ async function cmdPropertiesRead(serverId) {
 
 async function cmdPropertiesSave(serverId, payload) {
   const p = path.join(serverDir(serverId), 'server.properties');
+  // Port-validation nudges from the panel carry {port, action:'update_port'}.
+  // They only apply when a properties file already exists — app/egg runtimes
+  // have no server.properties and must not grow one at startup.
+  if (payload && payload.properties == null && (payload.action === 'update_port' || payload.port != null)) {
+    const port = Number(payload.port);
+    if (!Number.isFinite(port)) throw new Error('Invalid port for update_port');
+    if (!fs.existsSync(p)) {
+      log(`[properties] update_port: no server.properties for server ${serverId} — nothing to do`);
+      return { ok: true, result: { saved: false, count: 0, skipped: 'no properties file' } };
+    }
+    const count = applyPropertyUpdates(p, { 'server-port': port });
+    log(`[properties] update_port: set server-port=${port} in ${p}`);
+    return { ok: true, result: { saved: true, count } };
+  }
+  const updates = payload.properties || {};
+  if (!fs.existsSync(p) && Object.keys(updates).length === 0) {
+    return { ok: true, result: { saved: false, count: 0, skipped: 'nothing to apply' } };
+  }
   ensureDir(path.dirname(p));
 
-  const count = applyPropertyUpdates(p, payload.properties || {});
+  const count = applyPropertyUpdates(p, updates);
   log(`[properties] Applied ${count} key(s) to ${p} (comments and untouched lines preserved)`);
   return { ok: true, result: { saved: true, count } };
 }

@@ -366,6 +366,18 @@
                                     <optgroup label="Bedrock">
                                         <option value="bedrock">Bedrock Dedicated</option>
                                     </optgroup>
+                                    <optgroup label="Apps &amp; Sites (no Docker)">
+                                        <option value="static">Static Website (HTML/CSS/JS)</option>
+                                        <option value="nodeapp">Node.js App (npm start)</option>
+                                    </optgroup>
+                                    <% if (typeof customTypes !== 'undefined' && customTypes.length) { %>
+                                    <optgroup label="Custom">
+                                        <% customTypes.filter(t => t.source !== 'pelican').forEach(function(t) { %><option value="<%= t.key %>"><%= t.name %></option><% }) %>
+                                    </optgroup>
+                                    <optgroup label="Imported Eggs">
+                                        <% customTypes.filter(t => t.source === 'pelican').forEach(function(t) { %><option value="<%= t.key %>">🥚 <%= t.name %></option><% }) %>
+                                    </optgroup>
+                                    <% } %>
                                 </select>
                             </div>
                             <div class="admin-form-group" style="margin-bottom:0;">
@@ -374,6 +386,30 @@
                                     <option value="latest">Latest</option>
                                 </select>
                             </div>
+                        </div>
+
+                        <!-- App runtime options (populated by JS for static/nodeapp types) -->
+                        <div id="appOptions" style="display:none;margin-top:14px;border:1px dashed var(--border);border-radius:10px;padding:14px;">
+                            <div style="font-size:0.78rem;font-weight:700;color:#38bdf8;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;"><i class="fas fa-laptop-code"></i> App Runtime</div>
+                            <div id="appOptionsStatic" style="display:none;font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
+                                Serves <code>www/</code> on the allocated port — no language runtime, no Docker.<br>
+                                After creating: <strong>Files tab</strong> → upload your <code>index.html</code> and assets into <code>www/</code>, then <strong>Start</strong>. The allocated port is exactly what your site listens on — the panel proxies it like any server. Extensionless paths fall back to <code>www/index.html</code> (SPA routing); missing files return 404.
+                            </div>
+                            <div id="appOptionsNodeapp" style="display:none;font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
+                                Runs your Node.js app directly on the node — no Docker. The app gets <code>PORT</code> (also <code>SERVER_PORT</code>) and <code>HOST=0.0.0.0</code> env vars.<br>
+                                After creating: <strong>Files tab</strong> → upload <code>package.json</code> + your source into the server root, then <strong>Reinstall</strong> (runs <code>npm install --omit=dev</code>), then <strong>Start</strong> (default command <code>npm start</code>; override it under Advanced below). Databases &amp; bots: import a Docker egg from the Eggs page instead.
+                            </div>
+                        </div>
+
+                        <!-- Imported egg runtime options (populated by JS when an egg-sourced type is selected) -->
+                        <div id="eggOptions" style="display:none;margin-top:14px;border:1px dashed var(--border);border-radius:10px;padding:14px;">
+                            <div style="font-size:0.78rem;font-weight:700;color:#f5c518;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;"><i class="fas fa-egg"></i> Egg options — <span id="eggOptionsName"></span></div>
+                            <div class="admin-form-group" style="margin-bottom:12px;">
+                                <label>Docker image</label>
+                                <select name="egg_image" id="eggImageSelect" class="admin-form-control"></select>
+                            </div>
+                            <div id="eggVariables"></div>
+                            <input type="hidden" name="egg_env" id="eggEnvField" value="{}">
                         </div>
 
                     </div>
@@ -492,7 +528,7 @@
                             <textarea name="startup_command" class="admin-form-control" rows="2"
                                       style="font-family:'JetBrains Mono','Fira Code',monospace;font-size:12px;"
                                       placeholder="java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui"></textarea>
-                            <div class="admin-form-hint">Placeholders: <code style="color:var(--text-primary);">{xms}</code>, <code style="color:var(--text-primary);">{ram}</code>, <code style="color:var(--text-primary);">{jar}</code> — leave empty for default</div>
+                            <div class="admin-form-hint">Java placeholders: <code style="color:var(--text-primary);">{xms}</code>, <code style="color:var(--text-primary);">{ram}</code>, <code style="color:var(--text-primary);">{jar}</code> — leave empty for default. Node.js apps: this is the start command (default <code>npm start</code>); the app receives <code>PORT</code>/<code>SERVER_PORT</code> env.</div>
                         </div>
 
                     </div>
@@ -596,12 +632,32 @@ function escapeHtml(s) {
    ============================================ */
 let versionsAbort = null;
 
+const APP_RUNTIME_TYPES = ['static', 'nodeapp'];
+
+function updateAppOptions() {
+    const type = document.getElementById('serverType').value;
+    const isRuntime = APP_RUNTIME_TYPES.includes(type);
+    const box = document.getElementById('appOptions');
+    document.getElementById('appOptionsStatic').style.display = type === 'static' ? 'block' : 'none';
+    document.getElementById('appOptionsNodeapp').style.display = type === 'nodeapp' ? 'block' : 'none';
+    box.style.display = isRuntime ? 'block' : 'none';
+}
+
 async function loadVersions() {
     const type = document.getElementById('serverType').value;
     const sel  = document.getElementById('versionSelect');
 
     if (versionsAbort) versionsAbort.abort();
     versionsAbort = new AbortController();
+
+    // App runtimes have no version manifest — fixed to 'latest'
+    if (APP_RUNTIME_TYPES.includes(type)) {
+        sel.innerHTML = '<option value="latest">Latest</option>';
+        sel.disabled = true;
+        sel.classList.remove('select-loading');
+        return;
+    }
+    sel.disabled = false;
 
     sel.classList.add('select-loading');
     sel.innerHTML = '<option value="latest">Latest (loading…)</option>';
@@ -792,7 +848,78 @@ document.getElementById('createForm').addEventListener('submit', async (e) => {
 /* ============================================
    Event bindings
    ============================================ */
-document.getElementById('serverType').addEventListener('change', loadVersions);
+/* ============================================
+   Imported eggs: dynamic image + variables panel
+   ============================================ */
+let eggAbort = null;
+const eggOptionsBox = document.getElementById('eggOptions');
+const eggImageSelect = document.getElementById('eggImageSelect');
+const eggVariablesBox = document.getElementById('eggVariables');
+const eggEnvField = document.getElementById('eggEnvField');
+const eggOptionsName = document.getElementById('eggOptionsName');
+
+function syncEggEnv() {
+    const env = {};
+    eggVariablesBox.querySelectorAll('[data-env-var]').forEach(input => {
+        env[input.dataset.envVar] = input.value;
+    });
+    eggEnvField.value = JSON.stringify(env);
+}
+
+async function loadEggOptions() {
+    const type = document.getElementById('serverType').value;
+    if (!type) { eggOptionsBox.style.display = 'none'; return; }
+    if (eggAbort) eggAbort.abort();
+    eggAbort = new AbortController();
+    try {
+        const res = await fetch(`/api/server-types/${encodeURIComponent(type)}/egg`, { signal: eggAbort.signal });
+        if (!res.ok) { eggOptionsBox.style.display = 'none'; return; }
+        const data = await res.json();
+        eggOptionsName.textContent = data.name || type;
+        eggImageSelect.innerHTML = '';
+        (data.docker_images || []).forEach(({ label, image }) => {
+            const o = document.createElement('option');
+            o.value = image;
+            o.textContent = label && label !== image ? `${label} — ${image}` : image;
+            eggImageSelect.appendChild(o);
+        });
+        eggVariablesBox.innerHTML = '';
+        (data.variables || []).filter(v => v.user_viewable !== false).forEach(v => {
+            const wrap = document.createElement('div');
+            wrap.className = 'admin-form-group';
+            wrap.style.marginBottom = '12px';
+            const editable = v.user_editable !== false;
+            const label = document.createElement('label');
+            label.textContent = v.name + (editable ? '' : ' (locked)');
+            const input = document.createElement('input');
+            input.className = 'admin-form-control';
+            input.dataset.envVar = v.env_variable;
+            input.value = v.default_value != null ? String(v.default_value) : '';
+            if (!editable) { input.readOnly = true; input.style.opacity = '0.7'; }
+            if (v.description) {
+                const hint = document.createElement('div');
+                hint.className = 'admin-form-hint';
+                hint.textContent = v.description;
+                wrap.appendChild(label);
+                wrap.appendChild(input);
+                wrap.appendChild(hint);
+            } else {
+                wrap.appendChild(label);
+                wrap.appendChild(input);
+            }
+            eggVariablesBox.appendChild(wrap);
+        });
+        eggOptionsBox.style.display = 'block';
+        syncEggEnv();
+    } catch (err) {
+        if (err.name !== 'AbortError') eggOptionsBox.style.display = 'none';
+    }
+}
+
+eggVariablesBox.addEventListener('input', syncEggEnv);
+document.getElementById('serverType').addEventListener('change', loadEggOptions);
+
+document.getElementById('serverType').addEventListener('change', () => { loadVersions(); updateAppOptions(); });
 document.getElementById('nodeSelect').addEventListener('change', () => {
     updateNodeMeta();
     updateAvailablePorts();
@@ -805,6 +932,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initRamPicks();
     updateNodeMeta();
     loadVersions();
+    updateAppOptions();
+    loadEggOptions();
 });
 </script>
 

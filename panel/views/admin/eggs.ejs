@@ -1,0 +1,85 @@
+<%- include('../partials/admin-header') %>
+
+<style>
+.eggs-page { padding: 20px; max-width: 1500px; margin: 0 auto; }
+.eggs-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.eggs-title { margin: 0; font-size: 24px; font-weight: 700; color: var(--text-white); display: flex; align-items: center; gap: 12px; }
+.eggs-sub { color: var(--text-muted); font-size: 12px; margin-top: 4px; }
+.eggs-flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.35); color: #4ade80; font-size: 0.88rem; }
+.egg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.egg-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md, 12px); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.egg-card h3 { margin: 0; font-size: 1rem; color: var(--text-white); display: flex; align-items: center; gap: 8px; }
+.egg-card h3 i { color: #f5c518; }
+.egg-meta { font-size: 0.72rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.6px; }
+.egg-desc { font-size: 0.82rem; color: var(--text-muted); line-height: 1.5; min-height: 2.4em; }
+.egg-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.egg-chip { font-size: 0.68rem; padding: 2px 8px; border-radius: 10px; background: rgba(124,77,255,0.18); color: #b79cff; }
+.egg-chip.install { background: rgba(245,197,24,0.15); color: #f5c518; }
+.egg-chip.imported { background: rgba(34,197,94,0.15); color: #4ade80; }
+.egg-chip.parser { background: rgba(56,189,248,0.12); color: #7dd3fc; }
+.egg-actions { margin-top: auto; display: flex; justify-content: flex-end; }
+.egg-empty { padding: 48px 16px; text-align: center; color: var(--text-muted); }
+</style>
+
+<div class="eggs-page">
+    <div class="eggs-header">
+        <div>
+            <h1 class="eggs-title"><i class="fas fa-egg"></i> Eggs Library</h1>
+            <div class="eggs-sub">Catalog: <code>github.com/pelican-eggs/eggs</code><% if (info.refreshedAt) { %> · refreshed <%= new Date(info.refreshedAt).toLocaleString() %> · <%= info.count %> eggs cached<% } else { %> · not refreshed yet<% } %></div>
+        </div>
+        <form method="POST" action="/admin/eggs/refresh" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').innerHTML = '<i class=\"fas fa-spinner fa-spin\"></i> Refreshing…';">
+            <button type="submit" class="admin-btn"><i class="fas fa-sync"></i> Refresh Catalog</button>
+        </form>
+    </div>
+
+    <% if (msg) { %><div class="eggs-flash"><%= msg %></div><% } %>
+
+    <form method="GET" action="/admin/eggs" style="display:flex;gap:10px;margin-bottom:18px;flex-wrap:wrap;">
+        <input type="text" name="q" value="<%= q %>" placeholder="Search eggs by name, description or author…" class="admin-form-control" style="flex:1;min-width:240px;">
+        <select name="category" class="admin-form-control" style="width:auto;">
+            <option value="">All categories (<%= categories.length %>)</option>
+            <% categories.forEach(function(c) { %><option value="<%= c %>" <%= category === c ? 'selected' : '' %>><%= c %></option><% }) %>
+        </select>
+        <button type="submit" class="admin-btn"><i class="fas fa-search"></i> Filter</button>
+        <% if (q || category) { %><a class="admin-btn" href="/admin/eggs" style="text-decoration:none;">Clear</a><% } %>
+    </form>
+
+    <% if (!eggs.length) { %>
+    <div class="admin-card"><div class="egg-empty">
+        <i class="fas fa-egg" style="font-size:2.4rem;opacity:0.4;display:block;margin-bottom:12px;"></i>
+        <% if (!info.refreshedAt) { %>
+        The catalog has not been downloaded yet.<br>Hit <strong>Refresh Catalog</strong> to fetch it from github.com/pelican-eggs/eggs.
+        <% } else { %>
+        No eggs match this filter.
+        <% } %>
+    </div></div>
+    <% } else { %>
+    <div class="egg-grid">
+        <% eggs.forEach(function(e) { %>
+        <div class="egg-card">
+            <div class="egg-meta"><%= e.category %><% if (e.author) { %> · <%= e.author %><% } %></div>
+            <h3><i class="fas fa-egg"></i> <%= e.name %></h3>
+            <div class="egg-desc"><%= e.description || 'No description.' %></div>
+            <div class="egg-badges">
+                <% if (imported.has(e.key)) { %><span class="egg-chip imported">✓ Imported</span><% } %>
+                <% if (e.hasInstall) { %><span class="egg-chip install">install script</span><% } %>
+                <% (e.parsers || []).forEach(function(p) { %><span class="egg-chip parser"><%= p %></span><% }) %>
+                <% if (e.variableCount) { %><span class="egg-chip"><%= e.variableCount %> var<%= e.variableCount === 1 ? '' : 's' %></span><% } %>
+            </div>
+            <div class="egg-actions">
+                <% if (imported.has(e.key)) { %>
+                    <a class="admin-btn" href="/admin/server-types?msg=<%= encodeURIComponent('Already imported — review it from the list.') %>" style="text-decoration:none;">Open review</a>
+                <% } else { %>
+                <form method="POST" action="/admin/eggs/import">
+                    <input type="hidden" name="key" value="<%= e.key %>">
+                    <button type="submit" class="admin-btn"><i class="fas fa-file-import"></i> Import as draft</button>
+                </form>
+                <% } %>
+            </div>
+        </div>
+        <% }) %>
+    </div>
+    <% } %>
+</div>
+
+<%- include('../partials/footer') %>
