@@ -1016,6 +1016,17 @@ async function cmdStart(serverId, payload) {
     const rt = payload.runtime || readRuntimeMarker(dir) || {};
     const kind = String(rt.kind || 'static');
     const rtPort = Number(payload.port) || readRuntimePort(dir) || 25565;
+    // Dependencies before boot: see installRuntimeDeps. Never blocks the start.
+    try {
+      const wantPython = String((rt && rt.python) || (payload.runtime && payload.runtime.python) || 'any');
+      const depNote = await installRuntimeDeps(dir, rt, { python: wantPython });
+      if (depNote) appendConsoleOutput(Buffer.from('[aegispanel] dependencies: ' + depNote + '\n'));
+      log('[runtime] dependencies for ' + kind + ': ' + (depNote || 'nothing to do'));
+    } catch (depErr) {
+      const msg = depErr && depErr.message ? String(depErr.message).split('\n')[0] : String(depErr);
+      appendConsoleOutput(Buffer.from('[aegispanel] dependencies: install FAILED — ' + msg + ' (server will still start; fix it and restart)\n'));
+      log('[runtime] dependency install at start failed for server ' + serverId + ': ' + msg);
+    }
     if (kind === 'static') {
       const rootDir = path.join(dir, 'www');
       if (!fs.existsSync(rootDir)) throw new Error('Static site directory (www/) is missing — reinstall the server');
@@ -1093,6 +1104,20 @@ async function cmdStart(serverId, payload) {
     const ram = payload.ram || 1024;
     const xms = Math.max(64, Math.floor(ram / 2));
     
+    const javaWant = String((payload && payload.java) || 'any').trim().toLowerCase();
+    const javaResolved = resolveJavaBinary(javaWant);
+    if (!javaResolved) {
+      const tried = 'java' + javaWant + ', /usr/lib/jvm/*' + javaWant + '*/bin/java';
+      const msg = `[aegispanel] java runtime: Java ${javaWant} was requested but no matching java binary exists on this node (tried: ${tried}). Install OpenJDK ${javaWant} (e.g. apt install openjdk-${javaWant}-jre-headless) or set the server's Java Runtime back to System default.`;
+      appendConsoleOutput(Buffer.from(msg + '\n'));
+      log(msg);
+      throw new Error(`Java ${javaWant} not found on this node`);
+    }
+    if (javaWant !== 'any') {
+      appendConsoleOutput(Buffer.from(`[aegispanel] java runtime: Java ${javaWant} via ${javaResolved.bin}\n`));
+      log(`[java] server ${serverId}: using ${javaResolved.bin} (requested Java ${javaWant})`);
+    }
+
     let startupCmd = payload.startup_command || `java -Xms${xms}M -Xmx${ram}M -jar ${jar} nogui`;
     startupCmd = startupCmd.replace(/{xms}/g, xms).replace(/{ram}/g, ram).replace(/{jar}/g, jar);
     
@@ -1101,7 +1126,8 @@ async function cmdStart(serverId, payload) {
     
     // Spawn java directly (no shell). With shell:true Windows tracks the cmd.exe
     // wrapper instead of the JVM, so pidusage reported ~4 MB RSS and 0% CPU.
-    child = spawn('java', args, {
+    // The binary is the panel's Java Runtime selection (System default -> 'java').
+    child = spawn(javaResolved.bin, args, {
       cwd: dir,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, FORCE_COLOR: '1', CLICOLOR_FORCE: '1', TERM: process.env.TERM || 'xterm-256color' } // Encourage ANSI output while keeping native Log4j logging enabled
@@ -1953,6 +1979,47 @@ const TYPE_MARKER = '.aegispanel-type.json';
 const RUNTIME_MARKER = '.aegispanel-runtime.json';
 const APP_RUNTIME_KINDS = ['static', 'nodeapp', 'pythonapp'];
 const PYTHON_VERSION_OPTS = ['any', '3.13', '3.12', '3.11', '3.10', '3.9', '3.8'];
+const JAVA_MAJOR_OPTS = ['8', '11', '16', '17', '21', '25'];
+
+// Pterodactyl-style JDK selection for plain (non-egg) Minecraft servers. The
+// panel stores the wanted major on the server row; the agent resolves the
+// matching java binary on the node at start time.
+function parseJavaMajor(versionOutput) {
+  const s = String(versionOutput || '');
+  const quoted = s.match(/"([^"]+)"/);       // version token, e.g. "21.0.3+9-LTS"
+  const v = (quoted ? quoted[1] : s).trim();
+  const arch = v.match(/^1\.(\d+)/);        // "1.8.0_392" -> 8 (only at the start)
+  if (arch) return String(parseInt(arch[1], 10));
+  const m = v.match(/^(\d+)/);               // "17.0.10" -> 17
+  return m ? m[1] : null;
+}
+function javaBinaryMajor(bin) {
+  try {
+    const r = require('child_process').spawnSync(bin, ['-version'], { timeout: 10000, encoding: 'utf8' });
+    if (r.error || r.status !== 0) return null;
+    return parseJavaMajor(String(r.stderr || r.stdout || ''));
+  } catch { return null; }
+}
+function resolveJavaBinary(want) {
+  const w = String(want || '').trim().toLowerCase();
+  if (!w || w === 'any' || w === 'latest') return { bin: 'java', major: null, requested: 'any', fallback: false, checked: false };
+  if (!JAVA_MAJOR_OPTS.includes(w)) return null;
+  const candidates = ['java' + w];
+  // Debian/Ubuntu layout: /usr/lib/jvm/java-17-openjdk-amd64/bin/java,
+  // /usr/lib/jvm/temurin-21-jdk-amd64/bin/java, ...
+  try {
+    for (const entry of fs.readdirSync('/usr/lib/jvm')) {
+      if (new RegExp('(^|[^0-9])' + w + '([^0-9]|$)').test(entry)) {
+        candidates.push(path.join('/usr/lib/jvm', entry, 'bin', 'java'));
+      }
+    }
+  } catch { /* no /usr/lib/jvm — rely on PATH candidates only */ }
+  for (const bin of candidates) {
+    const major = javaBinaryMajor(bin);
+    if (major === w) return { bin, major, requested: w, fallback: false, checked: true };
+  }
+  return null;
+}
 
 // Pterodactyl-style Python runtime selection for the no-Docker pythonapp
 // type. The panel stores the chosen version on the server row; the agent
@@ -2044,6 +2111,37 @@ async function runPipInstall(dir, bin, extraArgs) {
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: '1', PYTHONUNBUFFERED: '1' }
   });
+}
+
+// Dependency install on every start (like an egg's `npm install` in its
+// startup command): detect the dependency file the app runtime keeps in the
+// server root and install it. `requirements.txt` -> pip install (into .venv
+// when possible), `package.json` -> npm install --omit=dev. Failures are NOT
+// fatal — the app still starts and the console says exactly what failed,
+// mirroring how eggs treat their own install step.
+async function installRuntimeDeps(dir, rt, opts) {
+  const kind = String((rt && rt.kind) || '');
+  const t0 = Date.now();
+  if (kind === 'nodeapp') {
+    if (!fs.existsSync(path.join(dir, 'package.json'))) return 'no package.json — nothing to install';
+    await runNpmInstall(dir);
+    return 'npm install --omit=dev completed (' + ((Date.now() - t0) / 1000).toFixed(1) + 's)';
+  }
+  if (kind === 'pythonapp') {
+    if (!fs.existsSync(path.join(dir, 'requirements.txt'))) return 'no requirements.txt — nothing to install';
+    const wantPython = String((opts && opts.python) || 'any');
+    const resolved = resolvePythonBinary(wantPython);
+    if (!resolved) return 'pip install SKIPPED — no python interpreter found on this node (wanted ' + wantPython + ')';
+    try {
+      const pipBin = await ensureVenv(dir, resolved);
+      await runPipInstall(dir, pipBin);
+      return 'pip install -r requirements.txt completed into .venv (' + (resolved.version || resolved.bin) + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + 's)';
+    } catch (venvErr) {
+      await runPipInstall(dir, resolved.bin, ['--user']);
+      return 'pip install --user completed (venv unavailable: ' + venvErrMessageSafe(venvErr) + ')';
+    }
+  }
+  return ''; // static — no dependencies
 }
 function readTypeMarker(dir) {
   try {

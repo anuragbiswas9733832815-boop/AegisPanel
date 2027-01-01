@@ -30,6 +30,20 @@ same list (and the egg's current image if it is no longer declared). Applies
 on the next start. Switching to an image whose major differs can break the
 app's native modules — reinstall if the app misbehaves afterwards.
 
+## Java Runtime (JDK) switch for Minecraft servers
+
+Plain (non-egg, non-runtime) Minecraft servers have a Pterodactyl-style JDK
+switch on the **Startup page** (and the Settings page): `System default
+(java)` or a specific major — 8 / 11 / 16 / 17 / 21 / 25. The panel stores it
+in `servers.java_version` and sends it with every start payload; the agent
+resolves the matching interpreter on the node at boot (`java17` on `PATH`,
+then `/usr/lib/jvm/*17*/bin/java`) and refuses to boot with a clear console
+message when the picked major is missing — it never silently falls back to
+another major. 1.16.5 and older → 8/11, 1.17–1.20.4 → 17, 1.20.5+ → 21.
+The admin create page offers the same selector next to the version list for
+new servers. Egg/runtime servers do not see it — their image selection
+serves the same purpose.
+
 ### Updating an imported egg's image list
 
 The image list shown to servers is the snapshot stored on the imported type
@@ -104,6 +118,14 @@ Docker image is involved.
   sends it with every start; the agent resolves the matching interpreter on
   the node (`python3.12` → `python3` fallback) and prints the outcome as the
   first console line.
+- Dependencies install on **every start**, not only on reinstall, by
+  dependency-file detection: `package.json` → `npm install --omit=dev`
+  (nodeapp), `requirements.txt` → `pip install -r requirements.txt` into
+  `.venv` (pythonapp; `--user` fallback). A failed install prints the error in
+  the console and never blocks the boot. Static sites have no dependency file.
+- The **Startup page** for an app runtime shows the matching App Runtime card
+  (kind, Python interpreter select for pythonapp, dependency-install note)
+  instead of the Minecraft properties editor.
 - On **Reinstall**, if `requirements.txt` exists the agent creates (or reuses)
   a per-server virtualenv at `<dir>/.venv` and installs into it. This is what
   makes `pip install` work on modern Debian/Ubuntu (PEP 668 — plain
@@ -118,7 +140,8 @@ Docker image is involved.
 - `pip`/`venv` need `python3-venv` on the node for the selected interpreter
   (`apt install python3-venv python3.12-venv` …). Without it you get the
   clear fallback path above, not a crash.
-- Agent ≥ **1.2.0** is required for all of this; older agents report "latest"
+- Agent ≥ **1.4.0** is required for dependency-install-on-start, the JDK switch,
+  and the runtime fixes below; ≥ 1.2.0 for the interpreter selection itself; older agents report "latest"
   for `python_version` as unknown and predate the venv handling entirely.
 
 ## Troubleshooting: the errors from a real node

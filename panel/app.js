@@ -1376,6 +1376,7 @@ db.serialize(() => {
         startup_command TEXT DEFAULT 'java -Xms{xms}M -Xmx{ram}M -jar server.jar nogui',
         backup_limit INTEGER DEFAULT 10,
         python_version TEXT,
+        java_version TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (owner_id) REFERENCES users (id)
     )`);
@@ -1469,6 +1470,13 @@ db.serialize(() => {
             console.error('Error adding python_version column:', err);
         } else if (!err) {
             console.log('✅ Added python_version column to servers table');
+        }
+    });
+    db.run(`ALTER TABLE servers ADD COLUMN java_version TEXT`, function(err) {
+        if (err && !/duplicate column name/i.test(err.message)) {
+            console.error('Error adding java_version column:', err);
+        } else if (!err) {
+            console.log('✅ Added java_version column to servers table');
         }
     });
     db.run(`ALTER TABLE servers ADD COLUMN ddos_protected INTEGER DEFAULT 0`, function(err) {
@@ -2893,12 +2901,17 @@ async function getServerNode(serverId) {
 // worse than an extra link someone ignores.
 const APP_RUNTIME_TYPES = ['static', 'nodeapp', 'pythonapp'];
 const PYTHON_VERSION_OPTS = ['any', '3.13', '3.12', '3.11', '3.10', '3.9', '3.8'];
+const JAVA_VERSION_OPTS = ['any', '25', '21', '17', '16', '11', '8'];
 function isAppRuntimeType(t) {
     return APP_RUNTIME_TYPES.includes(String(t || '').toLowerCase());
 }
 function normalizePythonVersion(v) {
     const s = String(v == null ? 'any' : v).trim().toLowerCase();
     return PYTHON_VERSION_OPTS.includes(s) ? s : null;
+}
+function normalizeJavaVersion(v) {
+    const s = String(v == null ? 'any' : v).trim().toLowerCase();
+    return JAVA_VERSION_OPTS.includes(s) ? s : null;
 }
 function isEggOrRuntimeServer(server) {
     if (!server) return false;
@@ -3061,10 +3074,14 @@ async function startServer(serverId) {
     const startRuntime = isAppRuntimeType(startType)
       ? { kind: startType, ...(startType === 'pythonapp' ? { python: normalizePythonVersion(server.python_version || 'any') || 'any' } : {}) }
       : null;
+    // Plain Minecraft servers: send the JDK selection so the agent spawns
+    // java<major> instead of the bare 'java' (Pterodactyl-style JDK switch).
+    const javaForNode = (!startEgg && !startRuntime) ? (normalizeJavaVersion(server.java_version || 'any') || 'any') : undefined;
     await queueNodeAction(server.node_id, serverId, 'start', { 
       startup_command: server.startup_command,
       ram: server.ram,
       port: server.port,  // CRITICAL: Pass actual database port to remote node
+      ...(javaForNode !== undefined ? { java: javaForNode } : {}),
       ...(startEgg ? { egg: startEgg } : {}),
       ...(startRuntime ? { runtime: startRuntime } : {})
     });
@@ -7676,7 +7693,7 @@ app.get('/api/port-ranges', requireAuth, (req, res) => {
 });
 app.post('/admin/servers/create', requireAdmin, async (req, res) => {
     try {
-        let { name, description, owner_id, node_id, ram, cpu, disk, port, version, server_type, server_ip = '', ip_alias = '', port_alias = '', startup_command = '', backup_limit = 10, allocation_limit = 5, expires_at = '', python_version = '' } = req.body;
+        let { name, description, owner_id, node_id, ram, cpu, disk, port, version, server_type, server_ip = '', ip_alias = '', port_alias = '', startup_command = '', backup_limit = 10, allocation_limit = 5, expires_at = '', python_version = '', java_version = '' } = req.body;
         
         // Trim and validate required fields
         if (!name || (name = name.trim()) === '') {
@@ -7727,6 +7744,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         }
         const runtimeSpec = isRuntimeType ? { kind: server_type, ...(pythonVersion ? { python: pythonVersion } : {}) } : null;
         if (runtimeSpec) version = 'latest';
+        // Java runtime only makes sense for plain (non-egg, non-runtime) servers
+        const javaVersionCreate = isRuntimeType ? null : (normalizeJavaVersion(java_version) || 'any');
         ip_alias = ip_alias?.trim() || '';
         port_alias = port_alias?.trim() || '';
         // built-in type or enabled custom type — reject anything else before queueing work for the node
@@ -7788,8 +7807,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         
         // Insert into database with node_id
         const result = await dbRun(
-            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at, egg_config, python_version)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at, egg_config, python_version, java_version)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 name,
                 description,
@@ -7810,7 +7829,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 parseInt(allocation_limit) || 5,
                 expiryIso,
                 eggSpec ? JSON.stringify(eggSpec) : null,
-                pythonVersion
+                pythonVersion,
+                javaVersionCreate
             ]
         );
         
@@ -11333,6 +11353,7 @@ app.get('/servers/:id/settings', requireAuth, requirePermission('settings'), asy
         const versions = (eggView || runtimeKind) ? [] : await fetchMinecraftVersions(server.server_type);
         const serverSoftware = (eggView || runtimeKind) ? {} : getAvailableServerSoftware();
         const pythonVersion = normalizePythonVersion(server.python_version || 'any') || 'any';
+        const javaVersion = normalizeJavaVersion(server.java_version || 'any') || 'any';
         
         // Disk usage: fetch from remote node stats
         let diskUsage = 0;
@@ -11371,6 +11392,8 @@ app.get('/servers/:id/settings', requireAuth, requirePermission('settings'), asy
             runtimeKind,
             pythonVersion,
             pythonVersionOpts: PYTHON_VERSION_OPTS,
+            javaVersion,
+            javaVersionOpts: JAVA_VERSION_OPTS,
             diskUsage: formatFileSize(diskUsage),
             diskUsagePercent,
             serverId,
@@ -11454,7 +11477,7 @@ app.post('/servers/:id/settings/update', requireAuth, requirePermission('setting
         const serverId = req.params.id;
         if (!await isAuthorized(req, serverId)) return res.status(403).json({ error: 'Access denied' });
         
-        const { name, description, version, serverType, python_version } = req.body;
+        const { name, description, version, serverType, python_version, java_version } = req.body;
         const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
         
         if (!server) {
@@ -11512,6 +11535,20 @@ app.post('/servers/:id/settings/update', requireAuth, requirePermission('setting
             }
         }
         
+        // Java runtime selection for plain Minecraft servers (Pterodactyl-style
+        // JDK switch) — the agent resolves the matching java on the node.
+        if (java_version !== undefined) {
+            const jv = normalizeJavaVersion(java_version);
+            if (jv === null) {
+                return res.status(400).json({ error: `Invalid Java version — pick one of: ${JAVA_VERSION_OPTS.join(', ')}` });
+            }
+            updateQuery += ', java_version = ?';
+            updateFields.push(jv);
+            if (!isEggOrRuntimeServer(server)) {
+                message += ' Java runtime set to ' + (jv === 'any' ? 'the system default (java)' : 'Java ' + jv) + ' — takes effect on the next start.';
+            }
+        }
+
         updateQuery += ' WHERE id = ?';
         updateFields.push(serverId);
         
@@ -12052,6 +12089,30 @@ app.get('/servers/:id/startup', requireAuth, requirePermission('startup'), async
 
         const eggView = await buildEggView(server);
 
+        // App runtimes (pythonapp/nodeapp/static) have no server.properties —
+        // render the runtime view instead of an empty, broken-looking editor.
+        const runtimeKindOnStartup = isAppRuntimeType(server.server_type) ? String(server.server_type).toLowerCase() : null;
+        if (runtimeKindOnStartup) {
+            return res.render('servers/startup', await getTemplateVars(req, server, {
+                startup: resolveStartupForDisplay(server.startup_command, server),
+                runtimeView: {
+                    kind: runtimeKindOnStartup,
+                    python: normalizePythonVersion(server.python_version || 'any') || 'any',
+                    pythonVersionOpts: PYTHON_VERSION_OPTS
+                },
+                source: 'runtime',
+                sourceError: null,
+                fileMtime: null,
+                groupedPropsJson: '[]',
+                success: req.query.success,
+                error: req.query.error,
+                serverId: server.id,
+                activePage: 'startup',
+                currentPage: 'startup',
+                title: `${server.name} - Startup`
+            }));
+        }
+
         // Egg servers have no server.properties — skip the live-read entirely
         // and hand the template the egg runtime instead of an empty editor.
         if (eggView) {
@@ -12092,6 +12153,8 @@ app.get('/servers/:id/startup', requireAuth, requirePermission('startup'), async
             sourceError: live.error || live.reason || null,
             fileMtime: live.mtime || null,
             groupedPropsJson: JSON.stringify(groupPropertyEntries(entries)),
+            javaVersion: normalizeJavaVersion(server.java_version || 'any') || 'any',
+            javaVersionOpts: JAVA_VERSION_OPTS,
             success: req.query.success,
             error: req.query.error,
             serverId: server.id,
@@ -12276,6 +12339,59 @@ app.post('/servers/:id/startup/update', requireAuth, requirePermission('startup'
     } catch (err) {
         console.error('Update startup error', err);
         return fail(500, err.message || 'Failed to update startup or server properties');
+    }
+});
+
+// Pterodactyl-style JDK switch for plain Minecraft servers.
+app.post('/servers/:id/startup/java-version', requireAuth, requirePermission('startup'), async (req, res) => {
+    const serverId = req.params.id;
+    try {
+        if (!await isAuthorized(req, serverId)) return res.status(403).send('Access denied');
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+        if (!server) return res.status(404).send('Server not found');
+        if (isEggOrRuntimeServer(server)) {
+            return res.redirect('/servers/' + serverId + '/startup?error=' + encodeURIComponent('Java Runtime only applies to plain Minecraft servers — egg/runtime servers use their own image selection.'));
+        }
+        const jv = normalizeJavaVersion(req.body && req.body.java_version);
+        if (jv === null) {
+            return res.redirect('/servers/' + serverId + '/startup?error=' + encodeURIComponent('Invalid Java version — pick one of: ' + JAVA_VERSION_OPTS.join(', ')));
+        }
+        await dbRun('UPDATE servers SET java_version = ? WHERE id = ?', [jv, serverId]);
+        logAudit(req, 'server.java_version_set', 'server', serverId, { java_version: jv });
+        const msg = jv === 'any'
+            ? 'Java Runtime set to the system default (java). Applies on next start.'
+            : 'Java Runtime set to Java ' + jv + '. Applies on next start — the agent resolves the matching interpreter on the node.';
+        return res.redirect('/servers/' + serverId + '/startup?success=' + encodeURIComponent(msg));
+    } catch (err) {
+        console.error('Java runtime save error', err);
+        return res.redirect('/servers/' + serverId + '/startup?error=' + encodeURIComponent('Failed to save the Java Runtime selection.'));
+    }
+});
+
+// Python runtime switch for pythonapp servers (same shape as the JDK switch;
+// the Settings page also offers this — both save the same column).
+app.post('/servers/:id/startup/python-version', requireAuth, requirePermission('startup'), async (req, res) => {
+    const serverId = req.params.id;
+    try {
+        if (!await isAuthorized(req, serverId)) return res.status(403).send('Access denied');
+        const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
+        if (!server) return res.status(404).send('Server not found');
+        if (String(server.server_type || '').toLowerCase() !== 'pythonapp') {
+            return res.redirect('/servers/' + serverId + '/startup?error=' + encodeURIComponent('Python Runtime only applies to Python App servers.'));
+        }
+        const py = normalizePythonVersion(req.body && req.body.python_version);
+        if (py === null) {
+            return res.redirect('/servers/' + serverId + '/startup?error=' + encodeURIComponent('Invalid Python version — pick one of: ' + PYTHON_VERSION_OPTS.join(', ')));
+        }
+        await dbRun('UPDATE servers SET python_version = ? WHERE id = ?', [py, serverId]);
+        logAudit(req, 'server.python_version_set', 'server', serverId, { python_version: py });
+        const msg = py === 'any'
+            ? 'Python Runtime set to the system default (python3). Applies on next start.'
+            : 'Python Runtime set to Python ' + py + '. Applies on next start — the agent resolves the matching interpreter on the node.';
+        return res.redirect('/servers/' + serverId + '/startup?success=' + encodeURIComponent(msg));
+    } catch (err) {
+        console.error('Python runtime save error', err);
+        return res.redirect('/servers/' + serverId + '/startup?error=' + encodeURIComponent('Failed to save the Python Runtime selection.'));
     }
 });
 // ================================================

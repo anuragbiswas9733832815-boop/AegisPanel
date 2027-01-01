@@ -389,6 +389,24 @@
                             </div>
                         </div>
 
+                        <!-- Java runtime options (plain Minecraft servers) -->
+                        <div id="minecraftJavaOptions" style="display:none;margin-top:14px;border:1px dashed var(--border);border-radius:10px;padding:14px;">
+                            <div style="font-size:0.78rem;font-weight:700;color:#f97316;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;"><i class="fas fa-coffee"></i> Java Runtime (JDK) — like Pterodactyl</div>
+                            <div class="admin-form-group" style="margin-bottom:0;">
+                                <label>Java version</label>
+                                <select name="java_version" id="javaVersionSelect" class="admin-form-control">
+                                    <option value="any" selected>System default (java)</option>
+                                    <option value="25">Java 25</option>
+                                    <option value="21">Java 21</option>
+                                    <option value="17">Java 17</option>
+                                    <option value="16">Java 16</option>
+                                    <option value="11">Java 11</option>
+                                    <option value="8">Java 8</option>
+                                </select>
+                                <div class="admin-form-hint">The node agent resolves the matching interpreter at start time (<code>java17</code> / <code>/usr/lib/jvm/java-17-openjdk-amd64/bin/java</code>). Rule of thumb: 1.16.5 and older → Java 8/11; 1.17–1.20.4 → Java 17; 1.20.5+ → Java 21 (17 works). If the picked version is missing on the node, the server refuses to start and the console says exactly what to install — it never silently falls back to a different major.</div>
+                            </div>
+                        </div>
+
                         <!-- App runtime options (populated by JS for static/nodeapp types) -->
                         <div id="appOptions" style="display:none;margin-top:14px;border:1px dashed var(--border);border-radius:10px;padding:14px;">
                             <div style="font-size:0.78rem;font-weight:700;color:#38bdf8;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;"><i class="fas fa-laptop-code"></i> App Runtime</div>
@@ -398,12 +416,12 @@
                             </div>
                             <div id="appOptionsNodeapp" style="display:none;font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
                                 Runs your Node.js app directly on the node — no Docker. The app gets <code>PORT</code> (also <code>SERVER_PORT</code>) and <code>HOST=0.0.0.0</code> env vars.<br>
-                                After creating: <strong>Files tab</strong> → upload <code>package.json</code> + your source into the server root, then <strong>Reinstall</strong> (runs <code>npm install --omit=dev</code>), then <strong>Start</strong> (default command <code>npm start</code>; override it under Advanced below). Databases &amp; bots: import a Docker egg from the Eggs page instead.
+                                After creating: <strong>Files tab</strong> → upload <code>package.json</code> + your source into the server root, then <strong>Start</strong> — dependencies install automatically on every start (<code>npm install --omit=dev</code>; <strong>Reinstall</strong> re-runs it too). Default command <code>npm start</code> (override it under Advanced below). Databases &amp; bots: import a Docker egg from the Eggs page instead.
                             </div>
                             <div id="appOptionsPythonapp" style="display:none;">
                                 <div style="font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">
                                     Runs your Python app directly on the node — no Docker. The app gets <code>PORT</code> (also <code>SERVER_PORT</code>), <code>HOST=0.0.0.0</code> and <code>PYTHONUNBUFFERED=1</code>.<br>
-                                    After creating: <strong>Files tab</strong> → upload your app (and <code>requirements.txt</code> if you have dependencies) into the server root, then <strong>Reinstall</strong> (runs <code>pip install -r requirements.txt</code>), then <strong>Start</strong> (default command <code>python3 app.py</code>; override it under Advanced below).
+                                    After creating: <strong>Files tab</strong> → upload your app (and <code>requirements.txt</code> if you have dependencies) into the server root, then <strong>Start</strong> — dependencies install automatically on every start (<code>pip install -r requirements.txt</code>; <strong>Reinstall</strong> re-runs it too). Default command <code>python3 app.py</code>; the chosen interpreter is used for both (override under Advanced below).
                                 </div>
                                 <div class="admin-form-group" style="margin:12px 0 0;">
                                     <label>Python Runtime</label>
@@ -654,6 +672,14 @@ function escapeHtml(s) {
 let versionsAbort = null;
 
 const APP_RUNTIME_TYPES = ['static', 'nodeapp', 'pythonapp'];
+let lastEggType = false;
+
+function updateJavaOptions() {
+    const type = document.getElementById('serverType').value;
+    const isRuntime = APP_RUNTIME_TYPES.includes(type);
+    const box = document.getElementById('minecraftJavaOptions');
+    box.style.display = (!isRuntime && !lastEggType) ? 'block' : 'none';
+}
 
 function updateAppOptions() {
     const type = document.getElementById('serverType').value;
@@ -663,6 +689,7 @@ function updateAppOptions() {
     document.getElementById('appOptionsNodeapp').style.display = type === 'nodeapp' ? 'block' : 'none';
     document.getElementById('appOptionsPythonapp').style.display = type === 'pythonapp' ? 'block' : 'none';
     box.style.display = isRuntime ? 'block' : 'none';
+    updateJavaOptions();
 }
 
 async function loadVersions() {
@@ -890,12 +917,12 @@ function syncEggEnv() {
 
 async function loadEggOptions() {
     const type = document.getElementById('serverType').value;
-    if (!type) { eggOptionsBox.style.display = 'none'; return; }
+    if (!type) { eggOptionsBox.style.display = 'none'; lastEggType = false; updateJavaOptions(); return; }
     if (eggAbort) eggAbort.abort();
     eggAbort = new AbortController();
     try {
         const res = await fetch(`/api/server-types/${encodeURIComponent(type)}/egg`, { signal: eggAbort.signal });
-        if (!res.ok) { eggOptionsBox.style.display = 'none'; return; }
+        if (!res.ok) { eggOptionsBox.style.display = 'none'; lastEggType = false; updateJavaOptions(); return; }
         const data = await res.json();
         eggOptionsName.textContent = data.name || type;
         eggImageSelect.innerHTML = '';
@@ -932,9 +959,11 @@ async function loadEggOptions() {
             eggVariablesBox.appendChild(wrap);
         });
         eggOptionsBox.style.display = 'block';
+        lastEggType = true;
+        updateJavaOptions();
         syncEggEnv();
     } catch (err) {
-        if (err.name !== 'AbortError') eggOptionsBox.style.display = 'none';
+        if (err.name !== 'AbortError') { eggOptionsBox.style.display = 'none'; lastEggType = false; updateJavaOptions(); }
     }
 }
 
@@ -955,6 +984,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateNodeMeta();
     loadVersions();
     updateAppOptions();
+    updateJavaOptions();
     loadEggOptions();
 });
 </script>

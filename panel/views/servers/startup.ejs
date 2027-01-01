@@ -574,13 +574,17 @@ code.egg-v {
 <%
   /* ---------- Safe values ---------- */
   const _egg = (typeof eggView !== 'undefined' && eggView) ? eggView : null;
+  const _runtime = (typeof runtimeView !== 'undefined' && runtimeView) ? runtimeView : null;
+  const _isMc = !_egg && !_runtime;
+  const _javaVer = (typeof javaVersion !== 'undefined' && javaVersion) ? javaVersion : 'any';
+  const _javaOpts = (typeof javaVersionOpts !== 'undefined' && Array.isArray(javaVersionOpts) && javaVersionOpts.length) ? javaVersionOpts : ['any'];
   const _serverRam = Number(server.ram) || 1024;
   const _xms = Math.max(64, Math.floor(_serverRam / 2));
   const _startup = typeof startup === 'string' && startup.trim()
       ? startup
       : (_egg ? '(the egg did not declare a startup command)' : ('java -Xms' + _xms + 'M -Xmx' + _serverRam + 'M -jar server.jar nogui'));
   const _serverRunning = server.status === 'running';
-  const _source = source === 'live' ? 'live' : (source === 'egg' ? 'egg' : 'stored');
+  const _source = source === 'live' ? 'live' : (source === 'egg' ? 'egg' : (source === 'runtime' ? 'runtime' : 'stored'));
   const _sourceError = (typeof sourceError === 'string' && sourceError)
       ? sourceError
       : (_source === 'stored' ? 'daemon_unreachable' : '');
@@ -619,7 +623,7 @@ code.egg-v {
   }[_sourceError] || (_sourceError || 'server.properties could not be read.');
 %>
 
-<% if (!_egg) { %>
+<% if (_isMc) { %>
 <script type="application/json" id="propsData"><%- _propsJsonSafe %></script>
 <% } %>
 
@@ -635,7 +639,7 @@ code.egg-v {
             <p class="startup-subtitle">
                 <span>Edit</span>
                 <span class="server-name"><%= server.name %></span>
-                <span><%= _egg ? '· egg (Docker) runtime' : '· server.properties' %></span>
+                <span><%= _egg ? '· egg (Docker) runtime' : (_runtime ? '· app runtime (no Docker)' : '· server.properties') %></span>
             </p>
         </div>
     </div>
@@ -673,6 +677,11 @@ code.egg-v {
                 <strong>Server is running.</strong>
                 Environment changes are saved to the egg configuration but only take effect on the next start.
             </div>
+            <% } else if (_runtime) { %>
+            <div>
+                <strong>Server is running.</strong>
+                App changes (runtime selection, dependencies) take effect on the next start.
+            </div>
             <% } else { %>
             <div>
                 <strong>Server is running.</strong>
@@ -683,7 +692,7 @@ code.egg-v {
     <% } %>
 
     <!-- ========== TOOLBAR (Minecraft properties editor) ========== -->
-    <% if (!_egg) { %>
+    <% if (_isMc) { %>
     <div class="editor-toolbar">
         <div class="search-wrap">
             <i class="fas fa-search"></i>
@@ -720,7 +729,7 @@ code.egg-v {
                 </div>
                 <div class="admin-card-body">
                     <div class="admin-form-group" style="margin-bottom:0;">
-                        <label><%= _egg ? 'Egg Startup Command' : 'Java Startup Command' %></label>
+                        <label><%= _egg ? 'Egg Startup Command' : (_runtime ? 'App Startup Command' : 'Java Startup Command') %></label>
                         <div class="startup-cmd-wrap">
                             <textarea id="startupTextarea" class="startup-cmd-textarea"
                                     spellcheck="false" autocomplete="off" readonly><%= _startup %></textarea>
@@ -739,7 +748,7 @@ code.egg-v {
                         <% } %>
                     </div>
 
-                    <% if (!_egg) { %>
+                    <% if (_isMc) { %>
                     <div class="startup-templates">
                         <div class="startup-templates-label">
                             <i class="fas fa-lightbulb"></i>
@@ -755,6 +764,69 @@ code.egg-v {
                     <% } %>
                 </div>
             </div>
+
+            <% if (_isMc) { %>
+            <div class="admin-card startup-section">
+                <div class="admin-card-header">
+                    <h6><i class="fas fa-coffee"></i> Java Runtime <span class="egg-desc" style="font-weight:normal;">(JDK)</span></h6>
+                    <span class="source-note">like Pterodactyl</span>
+                </div>
+                <div class="admin-card-body">
+                    <div class="egg-kv">
+                        <span class="egg-k">Java version <span class="egg-desc">(applies on next start)</span></span>
+                        <span class="egg-v">
+                            <form method="POST" action="/servers/<%= _serverId %>/startup/java-version" class="egg-img-form">
+                                <select name="java_version" class="pf-input egg-img-select" aria-label="Java version">
+                                    <% _javaOpts.forEach(function (opt) { %>
+                                    <option value="<%= opt %>" <%= opt === _javaVer ? 'selected' : '' %>><%= opt === 'any' ? 'System default (java)' : 'Java ' + opt %></option>
+                                    <% }); %>
+                                </select>
+                                <button type="submit" class="admin-btn admin-btn-primary egg-img-btn"><i class="fas fa-save"></i> Switch</button>
+                            </form>
+                            <div class="egg-desc" style="margin-top:6px;">The agent resolves the matching interpreter on the node (<code>java17</code>, <code>/usr/lib/jvm/java-17-openjdk-amd64/bin/java</code>, …). 1.16.5 and older → Java 8/11; 1.17–1.20.4 → Java 17; 1.20.5+ → Java 21. If the picked version is missing on the node, the server refuses to boot with a clear console message instead of silently picking another major.</div>
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <% } %>
+
+            <% if (_runtime) { %>
+            <div class="admin-card startup-section">
+                <div class="admin-card-header">
+                    <h6><i class="<%= _runtime.kind === 'pythonapp' ? 'fab fa-python' : (_runtime.kind === 'nodeapp' ? 'fab fa-node-js' : 'fas fa-file-code') %>"></i> App Runtime</h6>
+                    <span class="source-note"><%= _runtime.kind %></span>
+                </div>
+                <div class="admin-card-body">
+                    <div class="egg-kv">
+                        <span class="egg-k">Kind</span>
+                        <code class="egg-v"><%= _runtime.kind === 'pythonapp' ? 'Python App (no Docker)' : (_runtime.kind === 'nodeapp' ? 'Node.js App (no Docker)' : 'Static Website (no Docker)') %></code>
+                    </div>
+                    <% if (_runtime.kind === 'pythonapp') { %>
+                    <div class="egg-kv">
+                        <span class="egg-k">Python interpreter <span class="egg-desc">(applies on next start)</span></span>
+                        <span class="egg-v">
+                            <form method="POST" action="/servers/<%= _serverId %>/startup/python-version" class="egg-img-form">
+                                <select name="python_version" class="pf-input egg-img-select" aria-label="Python version">
+                                    <% _runtime.pythonVersionOpts.forEach(function (opt) { %>
+                                    <option value="<%= opt %>" <%= opt === _runtime.python ? 'selected' : '' %>><%= opt === 'any' ? 'System default (python3)' : 'Python ' + opt %></option>
+                                    <% }); %>
+                                </select>
+                                <button type="submit" class="admin-btn admin-btn-primary egg-img-btn"><i class="fas fa-save"></i> Switch</button>
+                            </form>
+                        </span>
+                    </div>
+                    <% } %>
+                    <div class="egg-kv">
+                        <span class="egg-k">Dependencies</span>
+                        <span class="egg-v">installed automatically on <strong>every start</strong></span>
+                    </div>
+                    <div class="egg-note">
+                        <i class="fas fa-info-circle"></i>
+                        <span>On every boot the agent detects the dependency file and installs it: <% if (_runtime.kind === 'pythonapp') { %><code>requirements.txt</code> → <code>pip install</code> into <code>.venv</code> (falls back to <code>pip install --user</code>)<% } else if (_runtime.kind === 'nodeapp') { %><code>package.json</code> → <code>npm install --omit=dev</code><% } else { %>static sites have no dependency file<% } %>. Upload your files, press <strong>Start</strong>. If the install fails, the console prints the exact error and the app still boots — fix it and restart.</span>
+                    </div>
+                </div>
+            </div>
+            <% } %>
 
             <% if (_egg) { %>
             <div class="admin-card startup-section">
@@ -816,7 +888,7 @@ code.egg-v {
             </div>
             <% } %>
 
-            <% if (_boolGroups.length) { %>
+            <% if (_isMc && _boolGroups.length) { %>
             <div class="admin-card startup-section" id="togglesCard">
                 <div class="admin-card-header">
                     <h6><i class="fas fa-toggle-on"></i> Gameplay Toggles</h6>
@@ -848,6 +920,31 @@ code.egg-v {
             </div>
             <% } %>
         </div>
+
+        <!-- ---------- RIGHT: app runtime files ---------- -->
+        <% if (_runtime) { %>
+        <div class="admin-card startup-section" style="margin-bottom:0;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-rocket"></i> App Files & Dependencies</h6>
+                <span class="source-note">no server.properties</span>
+            </div>
+            <div class="admin-card-body">
+                <p style="margin:0 0 12px 0;color:var(--text-secondary);font-size:0.9rem;line-height:1.7;">
+                    This server is an app runtime — it does <strong>not</strong> use <code>server.properties</code>, which is why the editor is not shown and saving is not blocked.
+                </p>
+                <ul style="margin:0 0 12px 18px;line-height:1.9;color:var(--text-secondary);font-size:0.88rem;">
+                    <li><strong>Files:</strong> upload your app in the <a href="/servers/<%= _serverId %>/files">Files tab</a><%= _runtime.kind === 'static' ? ' into <code>www/</code>' : ' into the server root' %>.</li>
+                    <li><strong>Dependencies:</strong> automatic on every start and on reinstall — see the <strong>App Runtime</strong> card.</li>
+                    <li><strong>Environment:</strong> <code>PORT</code> / <code>SERVER_PORT</code> / <code>HOST=0.0.0.0</code><%= _runtime.kind === 'pythonapp' ? ' and <code>PYTHONUNBUFFERED=1</code>' : '' %> are injected by the agent.</li>
+                    <li><strong>Start command:</strong> locked on this page — change it in the admin server edit page (defaults: <code>python3 app.py</code> / <code>npm start</code>).</li>
+                </ul>
+                <div class="egg-note">
+                    <i class="fas fa-info-circle"></i>
+                    <span>Want this to be a real configurable stack (databases, bots, custom system packages)? Import a Docker egg from <a href="/admin/eggs">Admin → Eggs</a> instead of the built-in app runtime.</span>
+                </div>
+            </div>
+        </div>
+        <% } %>
 
         <!-- ---------- RIGHT: egg environment ---------- -->
         <% if (_egg) { %>
@@ -898,6 +995,7 @@ code.egg-v {
         </div>
         <% } else { %>
         <!-- ---------- RIGHT: server.properties ---------- -->
+        <% if (_isMc) { %>
         <div class="admin-card startup-section" style="margin-bottom:0;">
             <div class="admin-card-header">
                 <h6><i class="fas fa-sliders-h"></i> Server Properties</h6>
@@ -954,26 +1052,27 @@ code.egg-v {
             </div>
         </div>
         <% } %>
+        <% } %>
     </div>
 
     <!-- ========== ACTIONS ========== -->
     <div class="startup-actions">
         <a href="/servers/<%= _serverId %>/dashboard" class="admin-btn" style="text-decoration:none;">Back to dashboard</a>
-        <% if (!_egg) { %>
+        <% if (_isMc) { %>
         <button type="button" class="admin-btn admin-btn-primary" id="saveBtnBottom" disabled>
             <i class="fas fa-save"></i> Save Configuration
         </button>
         <% } %>
     </div>
 
-    <% if (!_egg) { %>
+    <% if (_isMc) { %>
     <input type="hidden" id="metaServerId" value="<%= _serverId %>">
     <input type="hidden" id="metaLiveAllowed" value="<%= _source === 'live' ? '1' : '0' %>">
     <% } %>
 
 </div>
 
-<% if (!_egg) { %>
+<% if (_isMc) { %>
 <script>
 (function () {
     'use strict';

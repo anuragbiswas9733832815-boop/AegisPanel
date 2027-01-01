@@ -272,6 +272,8 @@
   const _runtime = (typeof runtimeKind !== 'undefined' && runtimeKind) ? runtimeKind : null;
   const _pyVer = (typeof pythonVersion !== 'undefined' && pythonVersion) ? pythonVersion : 'any';
   const _pyOpts = (typeof pythonVersionOpts !== 'undefined' && Array.isArray(pythonVersionOpts) && pythonVersionOpts.length) ? pythonVersionOpts : ['any'];
+  const _javaVer = (typeof javaVersion !== 'undefined' && javaVersion) ? javaVersion : 'any';
+  const _javaOpts = (typeof javaVersionOpts !== 'undefined' && Array.isArray(javaVersionOpts) && javaVersionOpts.length) ? javaVersionOpts : ['any'];
   const _runtimeLabel = _runtime === 'nodeapp' ? 'Node.js App' : (_runtime === 'pythonapp' ? 'Python App' : 'Static Website');
   const _runtimeIcon = _runtime === 'nodeapp' ? 'fab fa-node-js' : (_runtime === 'pythonapp' ? 'fab fa-python' : 'fas fa-file-code');
   const _diskUsage = typeof diskUsage !== 'undefined' ? diskUsage : null;
@@ -360,8 +362,8 @@
                         </div>
                         <div class="admin-form-hint">
                             This server runs directly on the node as an app runtime — it is <strong>not</strong> a Minecraft server, so there is no Minecraft version to pick.
-                            <% if (_runtime === 'nodeapp') { %>Reinstall runs <code>npm install --omit=dev</code>; the start command (default <code>npm start</code>) lives under Advanced below / on Admin&nbsp;&rarr;&nbsp;Servers&nbsp;&rarr;&nbsp;Edit.<% } %>
-                            <% if (_runtime === 'pythonapp') { %>Reinstall runs <code>pip install -r requirements.txt</code>; the start command (default <code>python3 app.py</code>) lives under Advanced below / on Admin&nbsp;&rarr;&nbsp;Servers&nbsp;&rarr;&nbsp;Edit.<% } %>
+                            <% if (_runtime === 'nodeapp') { %>Start (and Reinstall) runs <code>npm install --omit=dev</code>; the start command (default <code>npm start</code>) lives under Advanced below / on Admin&nbsp;&rarr;&nbsp;Servers&nbsp;&rarr;&nbsp;Edit.<% } %>
+                            <% if (_runtime === 'pythonapp') { %>Start (and Reinstall) runs <code>pip install -r requirements.txt</code>; the start command (default <code>python3 app.py</code>) lives under Advanced below / on Admin&nbsp;&rarr;&nbsp;Servers&nbsp;&rarr;&nbsp;Edit.<% } %>
                             <% if (_runtime === 'static') { %>Static sites are served from <code>www/</code> — no runtime to configure.<% } %>
                         </div>
                     </div>
@@ -412,6 +414,18 @@
                                 <% }); %>
                             </select>
                         </div>
+                    </div>
+                    <% } %>
+
+                    <% if (!_egg && !_runtime) { %>
+                    <div class="admin-form-group" style="margin-top:16px;margin-bottom:0;">
+                        <label>Java Runtime <span style="color:var(--text-muted);font-weight:400;">(JDK)</span></label>
+                        <select id="srvJava" class="admin-form-control">
+                            <% _javaOpts.forEach(function(opt) { %>
+                                <option value="<%= escAttr(opt) %>" <%= _javaVer === opt ? 'selected' : '' %>><%= opt === 'any' ? 'System default (java)' : 'Java ' + opt %></option>
+                            <% }); %>
+                        </select>
+                        <div class="admin-form-hint">Pterodactyl-style JDK switch — the node agent resolves the matching interpreter at start (<code>java17</code>, <code>/usr/lib/jvm/java-17-openjdk-amd64/bin/java</code>, …). 1.16.5 and older → 8/11; 1.17–1.20.4 → 17; 1.20.5+ → 21. Applies on the next start. A missing interpreter refuses the boot with a clear console message — it never silently uses another major.</div>
                     </div>
                     <% } %>
 
@@ -641,6 +655,7 @@
         const versionInput = document.getElementById('srvVersion');
         const descInput = document.getElementById('srvDesc');
         const pythonInput = document.getElementById('srvPython');
+        const javaInput = document.getElementById('srvJava');
 
         const name = nameInput.value.trim();
         if (!name) {
@@ -660,6 +675,9 @@
         }
         if (pythonInput) {
             body.python_version = pythonInput.value;
+        }
+        if (javaInput) {
+            body.java_version = javaInput.value;
         }
 
         const original = btn.innerHTML;
