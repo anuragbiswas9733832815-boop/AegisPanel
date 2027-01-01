@@ -766,6 +766,7 @@ async function cmdCreate(serverId, payload) {
     writeTypeMarker(dirPath, { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
     fs.writeFileSync(path.join(dir, '.ram_mb'), String(ram), 'utf8');
     fs.writeFileSync(path.join(dir, '.disk_mb'), String(disk), 'utf8');
+    await eggFixPermissions(dirPath, 'create');
     log(`[create] egg server ${serverId} ready (${egg.egg_key || 'egg'}, port ${port})`);
     return { ok: true, result: { serverId, type: 'egg', egg: egg.egg_key || 'egg', port } };
   }
@@ -887,6 +888,11 @@ async function cmdStart(serverId, payload) {
     }
     // Pelican semantics: config files are patched before EVERY boot.
     applyEggConfigFiles(dir, egg.config_files, { port: payload.port || 25565, env: egg.env || {} });
+    // The container runs as the image's non-root user (uid 1000 on stock yolks)
+    // while this agent creates files as root — hand the directory over before
+    // every boot, not just after install, so files added via the file manager
+    // or upload since the last start stay writable too.
+    await eggFixPermissions(dir, 'start');
     const startup = eggSubstitution(egg.startup_raw || '', { port: payload.port || 25565, env: egg.env || {} }).trim();
     if (!startup) throw new Error('Egg startup command is empty — re-import the egg');
     const containerName = eggContainerName(serverId);
@@ -999,6 +1005,9 @@ async function cmdStart(serverId, payload) {
   // process output separately for live console ANSI colors.
   const logsDir = path.join(serverDir_persist, 'logs');
   fs.mkdirSync(logsDir, { recursive: true });
+  // Egg containers run as uid 1000 — don't leave a root-owned logs/ in the way
+  // of apps that write their own log files into the server directory.
+  if (payload.egg) await eggFixPermissions(logsDir, 'logs dir');
   consoleOutputBuffers.set(serverId, { data: Buffer.alloc(0), baseOffset: 0, totalOffset: 0 });
   const appendConsoleOutput = (chunk) => {
     const state = consoleOutputBuffers.get(serverId);
@@ -1176,6 +1185,7 @@ async function cmdReinstall(serverId, payload) {
     }
     applyEggConfigFiles(serverDir(serverId), egg.config_files, { port, env: egg.env || {} });
     writeTypeMarker(serverDir(serverId), { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
+    await eggFixPermissions(serverDir(serverId), 'reinstall');
     return { ok: true, result: { type: 'egg', egg: egg.egg_key || 'egg', reinstalled: true } };
   }
   if (payload.runtime && ['static', 'nodeapp'].includes(String(payload.runtime.kind || ''))) {
@@ -1288,6 +1298,63 @@ function eggSubstitution(str, ctx) {
 function eggDockerAvailable() {
   const res = require('child_process').spawnSync('docker', ['--version'], { timeout: 10000 });
   return !res.error && res.status === 0;
+}
+
+// ------------------------------------------------------------
+// Egg container permissions
+// ------------------------------------------------------------
+// pelican/pterodactyl yolks images create a non-root `container` user
+// (`useradd -m -d /home/container container` — uid/gid 1000 on stock images)
+// and run the entrypoint as that user. This agent runs as root and creates
+// the server directory as root, so the container cannot write into it — the
+// classic failure is `npm error EACCES: permission denied, mkdir
+// '/home/container/node_modules'`. Wings performs the equivalent fix before
+// starting every container; we chown -R the server directory to the
+// container uid/gid as well. Eggs whose image uses a different uid can set
+// eggContainerUid/eggContainerGid in config.json or EGG_CONTAINER_UID /
+// EGG_CONTAINER_GID in the environment. If the agent is not root it cannot
+// chown anything — say so loudly instead of letting the container die with a
+// bare EACCES, and do NOT work around it by running the container as root
+// (npm drops script privileges to nobody and breaks the same way).
+function eggContainerUidGid() {
+  const uid = Number(config.eggContainerUid ?? process.env.EGG_CONTAINER_UID ?? 1000);
+  const gid = Number(config.eggContainerGid ?? process.env.EGG_CONTAINER_GID ?? 1000);
+  return {
+    uid: Number.isFinite(uid) && uid >= 0 ? Math.floor(uid) : 1000,
+    gid: Number.isFinite(gid) && gid >= 0 ? Math.floor(gid) : 1000,
+  };
+}
+
+async function eggFixPermissions(dir, reason) {
+  if (process.platform === 'win32') return;
+  if (!dir || !fs.existsSync(dir)) return;
+  const { uid, gid } = eggContainerUidGid();
+  const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  if (!isRoot) {
+    log(`[egg] WARNING: agent is not root — cannot chown ${dir} to ${uid}:${gid}. The egg container runs as uid ${uid}; unless the directory is writable by that uid the container will fail with EACCES. Fix: sudo chown -R ${uid}:${gid} "${dir}"`);
+    return;
+  }
+  const res = require('child_process').spawnSync('chown', ['-R', `${uid}:${gid}`, dir], { timeout: 180000 });
+  if (!res.error && res.status === 0) {
+    log(`[egg] ${dir} chowned to ${uid}:${gid}${reason ? ` (${reason})` : ''}`);
+    return;
+  }
+  const detail = res.error ? res.error.message : `exit ${res.status}: ${String(res.stderr || '').trim()}`;
+  log(`[egg] WARNING: chown -R ${uid}:${gid} ${dir} failed (${detail}); trying Node fallback`);
+  try {
+    await fsp.chown(dir, uid, gid);
+    const walk = async (d) => {
+      for (const entry of await fsp.readdir(d, { withFileTypes: true })) {
+        const p = path.join(d, entry.name);
+        try { await fsp.chown(p, uid, gid); } catch {}
+        if (entry.isDirectory()) await walk(p);
+      }
+    };
+    await walk(dir);
+    log(`[egg] ${dir} chowned to ${uid}:${gid} via Node fallback${reason ? ` (${reason})` : ''}`);
+  } catch (err) {
+    log(`[egg] WARNING: Node chown fallback failed for ${dir}: ${err.message}. The egg container will likely hit EACCES — fix manually: sudo chown -R ${uid}:${gid} "${dir}"`);
+  }
 }
 
 function eggEnvArgs(env) {
