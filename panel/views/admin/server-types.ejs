@@ -56,7 +56,7 @@
                             <td style="padding:10px 12px;">
                                 <span style="display:inline-flex;align-items:center;gap:8px;">
                                     <i class="<%= t.icon || 'fas fa-cube' %>" style="color:<%= t.color || '#4CAF50' %>;width:18px;text-align:center;"></i>
-                                    <strong><%= t.name %></strong>
+                                    <strong><%= t.name %></strong><% if (t.source === 'pelican') { %><span class="type-badge">EGG</span><% } %><% if (!t.enabled) { %><span class="type-badge" style="background:rgba(239,68,68,0.15);color:#f87171;">DRAFT</span><% } %>
                                 </span>
                             </td>
                             <td style="padding:10px 12px;font-family:monospace;font-size:0.85rem;"><%= t.key %></td>
@@ -87,6 +87,12 @@
         const t = editType || {};
         const val = (k, dflt) => (t[k] != null ? t[k] : (dflt != null ? dflt : ''));
         const isEdit = !!editType;
+        const isEgg = isEdit && t.source === 'pelican';
+        const parseJson = (s, dflt) => { try { const v = JSON.parse(s); return v == null ? dflt : v; } catch { return dflt; } };
+        const eggImages = isEgg ? parseJson(t.docker_images, {}) : {};
+        const eggVars = isEgg ? parseJson(t.variables, []) : [];
+        const eggFiles = isEgg ? parseJson(t.config_files, []) : [];
+        const eggFeatures = isEgg ? parseJson(t.egg_features, []) : [];
     %>
     <form method="POST" action="/admin/server-types/save" id="typeForm">
         <% if (isEdit) { %><input type="hidden" name="id" value="<%= t.id %>"><% } %>
@@ -127,6 +133,107 @@
             </div>
         </div>
 
+        <% if (isEgg) { %>
+        <!-- Egg review card -->
+        <div class="admin-card" style="margin-bottom:18px;">
+            <div class="admin-card-header"><h6><i class="fas fa-egg"></i> Imported Egg — Review Before Enabling</h6></div>
+            <div class="admin-card-body" style="padding:16px;">
+                <div style="font-size:0.84rem;color:var(--text-secondary);margin-bottom:12px;">
+                    Source: <code>pelican-eggs/eggs</code> · key <code><%= t.egg_key || t.key %></code><% if (t.author) { %> · author <strong><%= t.author %></strong><% } %>
+                    <% if (eggFeatures.length) { %><br>Features: <% eggFeatures.forEach(function(f) { %><span class="type-badge" style="background:rgba(34,197,94,0.12);color:#4ade80;"><%= f %></span> <% }) %><% } %>
+                </div>
+
+                <div class="admin-form-group">
+                    <label>Docker images <% if (Object.keys(eggImages).length > 1) { %><span style="color:var(--text-secondary);font-weight:normal;">(admin picks one per server)</span><% } %></label>
+                    <ul style="margin:4px 0 0 0;padding-left:18px;font-size:0.84rem;font-family:monospace;">
+                        <% Object.entries(eggImages).forEach(function(pair) { %><li><%= pair[0] %> → <%= pair[1] %></li><% }) %>
+                    </ul>
+                </div>
+
+                <div class="admin-form-group">
+                    <label>Variables (<%= eggVars.length %>)</label>
+                    <% if (!eggVars.length) { %>
+                    <div style="color:var(--text-muted);font-size:0.85rem;">No variables — the egg runs with defaults.</div>
+                    <% } else { %>
+                    <div style="overflow-x:auto;max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">
+                        <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+                            <thead style="position:sticky;top:0;background:var(--bg-card);">
+                                <tr>
+                                    <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);">Env var</th>
+                                    <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);">Default</th>
+                                    <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);">Editable</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% eggVars.forEach(function(v) { %>
+                                <tr>
+                                    <td style="padding:6px 10px;font-family:monospace;"><%= v.env_variable %></td>
+                                    <td style="padding:6px 10px;font-family:monospace;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<%= v.default_value %>"><%= v.default_value %></td>
+                                    <td style="padding:6px 10px;"><%= v.user_editable === false ? 'locked' : 'yes' %><% if (v.user_viewable === false) { %> · hidden<% } %></td>
+                                </tr>
+                                <% }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                    <% } %>
+                </div>
+
+                <div class="admin-form-group">
+                    <label>Config-file auto-patch (applied before every boot)</label>
+                    <% if (!eggFiles.length) { %>
+                    <div style="color:var(--text-muted);font-size:0.85rem;">No config files patched — the egg leaves files alone.</div>
+                    <% } else { %>
+                    <div style="overflow-x:auto;border:1px solid var(--border);border-radius:8px;max-height:260px;overflow-y:auto;">
+                        <table style="width:100%;border-collapse:collapse;font-size:0.78rem;">
+                            <thead style="position:sticky;top:0;background:var(--bg-card);">
+                                <tr>
+                                    <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);">File</th>
+                                    <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);">Parser</th>
+                                    <th style="text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);">Key → Value</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% eggFiles.forEach(function(f) { (f.replace || []).forEach(function(r, i) { %>
+                                <tr>
+                                    <td style="padding:6px 10px;font-family:monospace;"><%= i === 0 ? f.file : '' %></td>
+                                    <td style="padding:6px 10px;font-family:monospace;"><%= i === 0 ? f.parser : '' %></td>
+                                    <td style="padding:6px 10px;font-family:monospace;"><%= r.match %> → <%= r.replace_with %></td>
+                                </tr>
+                                <% }) }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="admin-form-hint">Only <code>properties</code>, <code>ini</code>, <code>json</code> and <code>file</code> parsers are supported — anything else in the egg is skipped (the import lists what was dropped). Placeholders like <code>{{server.build.default.port}}</code> are substituted by the node at boot.</div>
+                    <% } %>
+                </div>
+
+                <div class="admin-form-group">
+                    <label>Install script <span style="color:var(--text-secondary);font-weight:normal;">(runs inside the egg's install image on the node, only when trusted)</span></label>
+                    <% if (t.install_script) { %>
+                    <pre style="max-height:280px;overflow:auto;background:#0d0d0d;border:1px solid var(--border);border-radius:8px;padding:12px;font-size:0.75rem;line-height:1.5;white-space:pre;"><%= t.install_script %></pre>
+                    <div style="font-family:monospace;font-size:0.8rem;color:var(--text-muted);margin:6px 0 8px 0;">image: <%= t.install_container || 'alpine:latest' %> · entrypoint: <%= t.install_entrypoint || 'ash' %></div>
+                    <label style="display:flex;align-items:center;gap:10px;font-size:0.88rem;color:#f5c518;cursor:pointer;">
+                        <input type="checkbox" name="install_trusted" value="on" <%= Number(t.install_trusted) === 1 ? 'checked' : '' %>>
+                        Trust this install script — allow the node to run it inside Docker at server create/reinstall
+                    </label>
+                    <div class="admin-form-hint">Untrusted = the egg never executes install code; only config-file auto-patch and the startup command apply. Review the script before ticking this box.</div>
+                    <% } else { %>
+                    <div style="color:var(--text-muted);font-size:0.85rem;">This egg has no install script.</div>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+        <div class="admin-card" style="margin-bottom:18px;">
+            <div class="admin-card-header"><h6><i class="fas fa-terminal"></i> Startup Command</h6></div>
+            <div class="admin-card-body" style="padding:16px;">
+                <code style="font-size:0.85rem;"><%= t.startup_raw || '' %></code>
+                <div class="admin-form-hint" style="margin-top:6px;">Stop: <code><%= t.stop_command || '^C' %></code> · env values above are substituted by the node at start (<code>{{SERVER_MEMORY}}</code> etc.).</div>
+                <label style="display:flex;align-items:center;gap:10px;font-size:0.88rem;color:var(--text-white);cursor:pointer;margin-top:12px;">
+                    <input type="checkbox" name="enabled" value="on" <%= Number(t.enabled) === 1 ? 'checked' : '' %>> Enabled (shown in the create-server list)
+                </label>
+            </div>
+        </div>
+        <% } else { %>
         <!-- Download source -->
         <div class="admin-card" style="margin-bottom:18px;">
             <div class="admin-card-header"><h6><i class="fas fa-download"></i> Download Source</h6></div>
@@ -229,8 +336,9 @@
             </div>
         </div>
 
+        <% } %>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:40px;">
-            <button type="button" class="admin-btn" id="previewBtn" style="margin-right:auto;"><i class="fas fa-flask"></i> Preview (fetch versions &amp; first download)</button>
+            <% if (!isEgg) { %><button type="button" class="admin-btn" id="previewBtn" style="margin-right:auto;"><i class="fas fa-flask"></i> Preview (fetch versions &amp; first download)</button><% } else { %><span style="margin-right:auto;color:var(--text-muted);font-size:0.85rem;align-self:center;">Egg runtime is reviewed above — no direct download to probe.</span><% } %>
             <button type="submit" class="admin-btn" style="background:var(--primary, #4CAF50);border-color:transparent;"><i class="fas fa-save"></i> <%= isEdit ? 'Save Changes' : 'Add Type' %></button>
         </div>
     </form>

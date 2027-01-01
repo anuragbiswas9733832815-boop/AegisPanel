@@ -368,7 +368,10 @@
                                     </optgroup>
                                     <% if (typeof customTypes !== 'undefined' && customTypes.length) { %>
                                     <optgroup label="Custom">
-                                        <% customTypes.forEach(function(t) { %><option value="<%= t.key %>"><%= t.name %></option><% }) %>
+                                        <% customTypes.filter(t => t.source !== 'pelican').forEach(function(t) { %><option value="<%= t.key %>"><%= t.name %></option><% }) %>
+                                    </optgroup>
+                                    <optgroup label="Imported Eggs">
+                                        <% customTypes.filter(t => t.source === 'pelican').forEach(function(t) { %><option value="<%= t.key %>">🥚 <%= t.name %></option><% }) %>
                                     </optgroup>
                                     <% } %>
                                 </select>
@@ -379,6 +382,17 @@
                                     <option value="latest">Latest</option>
                                 </select>
                             </div>
+                        </div>
+
+                        <!-- Imported egg runtime options (populated by JS when an egg-sourced type is selected) -->
+                        <div id="eggOptions" style="display:none;margin-top:14px;border:1px dashed var(--border);border-radius:10px;padding:14px;">
+                            <div style="font-size:0.78rem;font-weight:700;color:#f5c518;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;"><i class="fas fa-egg"></i> Egg options — <span id="eggOptionsName"></span></div>
+                            <div class="admin-form-group" style="margin-bottom:12px;">
+                                <label>Docker image</label>
+                                <select name="egg_image" id="eggImageSelect" class="admin-form-control"></select>
+                            </div>
+                            <div id="eggVariables"></div>
+                            <input type="hidden" name="egg_env" id="eggEnvField" value="{}">
                         </div>
 
                     </div>
@@ -797,6 +811,77 @@ document.getElementById('createForm').addEventListener('submit', async (e) => {
 /* ============================================
    Event bindings
    ============================================ */
+/* ============================================
+   Imported eggs: dynamic image + variables panel
+   ============================================ */
+let eggAbort = null;
+const eggOptionsBox = document.getElementById('eggOptions');
+const eggImageSelect = document.getElementById('eggImageSelect');
+const eggVariablesBox = document.getElementById('eggVariables');
+const eggEnvField = document.getElementById('eggEnvField');
+const eggOptionsName = document.getElementById('eggOptionsName');
+
+function syncEggEnv() {
+    const env = {};
+    eggVariablesBox.querySelectorAll('[data-env-var]').forEach(input => {
+        env[input.dataset.envVar] = input.value;
+    });
+    eggEnvField.value = JSON.stringify(env);
+}
+
+async function loadEggOptions() {
+    const type = document.getElementById('serverType').value;
+    if (!type) { eggOptionsBox.style.display = 'none'; return; }
+    if (eggAbort) eggAbort.abort();
+    eggAbort = new AbortController();
+    try {
+        const res = await fetch(`/api/server-types/${encodeURIComponent(type)}/egg`, { signal: eggAbort.signal });
+        if (!res.ok) { eggOptionsBox.style.display = 'none'; return; }
+        const data = await res.json();
+        eggOptionsName.textContent = data.name || type;
+        eggImageSelect.innerHTML = '';
+        (data.docker_images || []).forEach(({ label, image }) => {
+            const o = document.createElement('option');
+            o.value = image;
+            o.textContent = label && label !== image ? `${label} — ${image}` : image;
+            eggImageSelect.appendChild(o);
+        });
+        eggVariablesBox.innerHTML = '';
+        (data.variables || []).filter(v => v.user_viewable !== false).forEach(v => {
+            const wrap = document.createElement('div');
+            wrap.className = 'admin-form-group';
+            wrap.style.marginBottom = '12px';
+            const editable = v.user_editable !== false;
+            const label = document.createElement('label');
+            label.textContent = v.name + (editable ? '' : ' (locked)');
+            const input = document.createElement('input');
+            input.className = 'admin-form-control';
+            input.dataset.envVar = v.env_variable;
+            input.value = v.default_value != null ? String(v.default_value) : '';
+            if (!editable) { input.readOnly = true; input.style.opacity = '0.7'; }
+            if (v.description) {
+                const hint = document.createElement('div');
+                hint.className = 'admin-form-hint';
+                hint.textContent = v.description;
+                wrap.appendChild(label);
+                wrap.appendChild(input);
+                wrap.appendChild(hint);
+            } else {
+                wrap.appendChild(label);
+                wrap.appendChild(input);
+            }
+            eggVariablesBox.appendChild(wrap);
+        });
+        eggOptionsBox.style.display = 'block';
+        syncEggEnv();
+    } catch (err) {
+        if (err.name !== 'AbortError') eggOptionsBox.style.display = 'none';
+    }
+}
+
+eggVariablesBox.addEventListener('input', syncEggEnv);
+document.getElementById('serverType').addEventListener('change', loadEggOptions);
+
 document.getElementById('serverType').addEventListener('change', loadVersions);
 document.getElementById('nodeSelect').addEventListener('change', () => {
     updateNodeMeta();
@@ -810,6 +895,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initRamPicks();
     updateNodeMeta();
     loadVersions();
+    loadEggOptions();
 });
 </script>
 

@@ -40,6 +40,7 @@ const os = require('os');
 const net = require('net'); // Added for IP validation
 const flash = require('connect-flash');
 const terminalColorParser = require('./utilities/terminal-color-parser');
+const eggsLib = require('./eggs-lib');
 // RCON removed - remote-only architecture uses remote node agent for RCON
 
 // ================================================
@@ -648,6 +649,64 @@ async function resolveCustomDownload(customType, version) {
     return { url: validateExternalUrl(url, 'Download URL'), version: wanted };
 }
 
+// Build the runtime spec for an imported egg at create/reinstall time.
+// `overrides.image` must be one of the egg's docker_images (else first image).
+// `overrides.envOverrides` values win over the egg's default_value, but only
+// for variables the egg marks user_editable. Trust for the install script is
+// ALWAYS taken from the stored install_trusted flag — never from the request.
+function buildEggSpecFromType(customType, overrides = {}) {
+    if (!customType || customType.source !== 'pelican') throw new Error('Not an egg type');
+    let dockerImages = {};
+    try { dockerImages = JSON.parse(customType.docker_images || '{}') || {}; } catch { dockerImages = {}; }
+    const imageEntries = Object.entries(dockerImages).filter(([, img]) => typeof img === 'string' && img.trim());
+    if (!imageEntries.length) throw new Error('Egg declares no usable docker images — re-import it');
+    let image = overrides.image && imageEntries.some(([, img]) => img === overrides.image) ? overrides.image : imageEntries[0][1];
+
+    let variables = [];
+    try { variables = JSON.parse(customType.variables || '[]') || []; } catch { variables = []; }
+    if (!Array.isArray(variables)) variables = [];
+
+    const envOverrides = (overrides.envOverrides && typeof overrides.envOverrides === 'object') ? overrides.envOverrides : {};
+    const env = {};
+    for (const v of variables) {
+        const key = String(v.env_variable || '').trim();
+        if (!key) continue;
+        let value = v.default_value == null ? '' : String(v.default_value);
+        const ov = envOverrides[key];
+        if (v.user_editable !== false && ov != null && String(ov) !== '') {
+            value = String(ov).replace(/[\r\n\0]/g, '').slice(0, 500);
+        }
+        env[key] = value;
+    }
+
+    let configFiles = [];
+    try { configFiles = JSON.parse(customType.config_files || '[]') || []; } catch { configFiles = []; }
+    if (!Array.isArray(configFiles)) configFiles = [];
+
+    const installTrusted = Number(customType.install_trusted) === 1;
+    const install = (installTrusted && customType.install_script) ? {
+        script: String(customType.install_script),
+        image: String(customType.install_container || 'alpine:latest').slice(0, 300),
+        entrypoint: String(customType.install_entrypoint || 'ash').slice(0, 60)
+    } : null;
+
+    let features = [];
+    try { features = JSON.parse(customType.egg_features || '[]') || []; } catch { features = []; }
+    if (!Array.isArray(features)) features = [];
+
+    return {
+        image,
+        env,
+        startup_raw: String(customType.startup_raw || '').slice(0, 1500),
+        stop_command: String(customType.stop_command || '^C').slice(0, 100),
+        config_files: configFiles,
+        install,
+        features: features.map(f => String(f)).slice(0, 30),
+        egg_key: String(customType.egg_key || customType.key || ''),
+        name: String(customType.name || 'egg')
+    };
+}
+
 // Enhanced version fetching with comprehensive support and complete version history
 async function fetchMinecraftVersions(serverType = 'vanilla', limit = null) {
     try {
@@ -1219,6 +1278,15 @@ db.serialize(() => {
             console.log('✅ Added startup_command column to servers table');
         }
     });
+    // Egg (pelican-eggs) runtime snapshot for servers created from an imported egg:
+    // docker image, env vars, startup/stop, config-file auto-patch spec. Additive.
+    db.run(`ALTER TABLE servers ADD COLUMN egg_config TEXT`, function(err) {
+        if (err && err.message.includes('duplicate column')) {
+            // Column already exists, that's fine
+        } else if (err) {
+            console.error('Error adding egg_config column:', err);
+        }
+    });
     
     // ADD backup_limit column if it doesn't exist
     db.run(`ALTER TABLE servers ADD COLUMN backup_limit INTEGER DEFAULT 10`, function(err) {
@@ -1412,7 +1480,9 @@ db.serialize(() => {
      'stop_command TEXT',
      'egg_features TEXT',
      'author TEXT',
-     'config_files TEXT'].forEach(col => {
+     'config_files TEXT',
+     'install_trusted INTEGER DEFAULT 0',
+     'install_entrypoint TEXT'].forEach(col => {
         db.run(`ALTER TABLE custom_server_types ADD COLUMN ${col}`, function(alterErr) {
             if (alterErr && !/duplicate column/i.test(alterErr.message || '')) {
                 console.error(`Error adding custom_server_types column "${col}":`, alterErr.message);
@@ -2565,6 +2635,11 @@ async function sendCommand(serverId, command) {
 async function executeServerAction(serverId, action, payload = {}) {
   const server = await dbGet('SELECT * FROM servers WHERE id = ?', [serverId]);
   if (!server) throw new Error('Server not found');
+  // Egg servers carry their runtime spec (docker image, env, config-file patch
+  // table) on the row — merge it into every lifecycle payload.
+  if (server.egg_config) {
+    try { payload = { ...payload, egg: JSON.parse(server.egg_config) }; } catch { /* corrupt snapshot — daemon falls back to local start */ }
+  }
   
   if (server && server.node_id) {
     console.log(`📤 Queuing ${action} command for remote node ${server.node_id}, server ${serverId}`);
@@ -6159,7 +6234,18 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
             return res.status(400).json({ error: `Unknown server type "${server_type}". Add it under Admin → Server Types first.` });
         }
         let customDownload = null;
-        if (customType && customType.source !== 'pelican') {
+        let eggSpec = null;
+        let eggEnvOverride = null;
+        if (req.body && req.body.egg_env != null) {
+            try { eggEnvOverride = JSON.parse(req.body.egg_env); } catch { eggEnvOverride = null; }
+        }
+        if (customType && customType.source === 'pelican') {
+            try {
+                eggSpec = buildEggSpecFromType(customType, { image: req.body.egg_image, envOverrides: eggEnvOverride });
+            } catch (err) {
+                return res.status(400).json({ error: `Could not build egg runtime for ${customType.name}: ${err.message}` });
+            }
+        } else if (customType) {
             try {
                 customDownload = await resolveCustomDownload(customType, version);
             } catch (err) {
@@ -6201,8 +6287,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
         
         // Insert into database with node_id
         const result = await dbRun(
-            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO servers (name, description, owner_id, node_id, ram, cpu, disk, port, server_ip, ip_alias, port_alias, version, server_type, settings, startup_command, backup_limit, allocation_limit, expires_at, egg_config)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 name,
                 description,
@@ -6218,10 +6304,11 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 version,
                 server_type,
                 JSON.stringify({ autoRestart: true, remote: true }),
-                startup_command || (customType && customType.startup_command) || DEFAULT_STARTUP_COMMAND,
+                startup_command || (eggSpec && eggSpec.startup_raw) || (customType && customType.startup_command) || DEFAULT_STARTUP_COMMAND,
                 parseInt(backup_limit) || 10,
                 parseInt(allocation_limit) || 5,
-                expiryIso
+                expiryIso,
+                eggSpec ? JSON.stringify(eggSpec) : null
             ]
         );
         
@@ -6248,7 +6335,8 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
                 ...(customDownload ? { custom_download: customDownload.url,
                                        custom_filename: (customType && customType.filename) || 'server.jar',
                                        custom_config: (customType && customType.config_template) || 'mc_properties',
-                                       custom_key: customType && customType.key } : {})
+                                       custom_key: customType && customType.key } : {}),
+                ...(eggSpec ? { egg: eggSpec } : {})
             });
         } catch (err) {
             console.error(`Failed to queue create command for node ${node_id}:`, err.message);
@@ -6456,7 +6544,17 @@ app.post('/admin/servers/:id/reinstall', requireAdmin, async (req, res) => {
         // Custom types: resolve the download the same way the create flow does
         let reinstallPayload = { serverType: server_type, version: version, cleanOptions: cleanOptions };
         const customType = await getCustomType(server_type);
-        if (customType && customType.source !== 'pelican' && !SERVER_SOFTWARE[server_type]) {
+        if (customType && customType.source === 'pelican') {
+            let stored = {};
+            try { stored = JSON.parse(server.egg_config || '{}') || {}; } catch { stored = {}; }
+            try {
+                const spec = buildEggSpecFromType(customType, { image: stored.image, envOverrides: stored.env });
+                reinstallPayload.egg = spec;
+                await dbRun('UPDATE servers SET egg_config = ? WHERE id = ?', [JSON.stringify(spec), serverId]);
+            } catch (err) {
+                return res.status(400).json({ error: 'Could not build egg runtime for reinstall: ' + err.message });
+            }
+        } else if (customType && customType.source !== 'pelican' && !SERVER_SOFTWARE[server_type]) {
             try {
                 const resolved = await resolveCustomDownload(customType, version);
                 reinstallPayload.custom_download = resolved.url;
@@ -6512,6 +6610,127 @@ app.get('/admin/audit-log', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Audit log page error:', err);
         res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load the audit log', status: 500, title: 'Error' }));
+    }
+});
+
+// ================================================
+// EGGS (pelican-eggs/eggs catalog) — trusted refresh, reviewed import
+// ================================================
+
+function eggImportedKeys() {
+    return dbAll("SELECT key FROM custom_server_types WHERE source = 'pelican'").then(rows => new Set(rows.map(r => r.key)));
+}
+
+// JSON for the create form's dynamic egg panel (image picker + variables)
+app.get('/api/server-types/:key/egg', requireAdmin, async (req, res) => {
+    try {
+        const type = await getCustomType(String(req.params.key || '').toLowerCase(), true);
+        if (!type || type.source !== 'pelican') return res.status(404).json({ error: 'Egg not found' });
+        let dockerImages = {}, variables = [];
+        try { dockerImages = JSON.parse(type.docker_images || '{}') || {}; } catch {}
+        try { variables = JSON.parse(type.variables || '[]') || []; } catch {}
+        res.json({
+            success: true,
+            name: type.name,
+            description: type.description,
+            enabled: Number(type.enabled) === 1,
+            docker_images: Object.entries(dockerImages).map(([label, image]) => ({ label, image })),
+            variables: (Array.isArray(variables) ? variables : []).map(v => ({
+                name: v.name,
+                description: v.description,
+                env_variable: v.env_variable,
+                default_value: v.default_value,
+                user_viewable: v.user_viewable !== false,
+                user_editable: v.user_editable !== false
+            }))
+        });
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to load egg details' });
+    }
+});
+
+// Library browser
+app.get('/admin/eggs', requireAdmin, async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim().toLowerCase();
+        const category = String(req.query.category || '').trim();
+        const info = eggsLib.cacheInfo();
+        let eggs = eggsLib.listEggs();
+        if (category) eggs = eggs.filter(e => e.category === category);
+        if (q) eggs = eggs.filter(e => (e.name + ' ' + (e.description || '') + ' ' + (e.author || '')).toLowerCase().includes(q));
+        const imported = await eggImportedKeys();
+        const categories = [...new Set(eggsLib.listEggs().map(e => e.category))].sort();
+        res.render('admin/eggs', await getTemplateVars(req, null, {
+            eggs,
+            categories,
+            imported,
+            info,
+            q,
+            category,
+            currentPage: 'admin-eggs',
+            title: 'Eggs Library',
+            msg: req.query.msg || ''
+        }));
+    } catch (err) {
+        console.error('Eggs page error:', err);
+        res.status(500).render('error', await getTemplateVars(req, null, { message: 'Failed to load eggs', status: 500, title: 'Error' }));
+    }
+});
+
+// Refresh the catalog from github.com/pelican-eggs/eggs
+app.post('/admin/eggs/refresh', requireAdmin, async (req, res) => {
+    try {
+        const result = await eggsLib.refreshEggsCache();
+        logAudit(req, 'eggs.refreshed', 'eggs', null, { count: result.count, skipped: result.skipped });
+        res.redirect('/admin/eggs?msg=' + encodeURIComponent(`Catalog refreshed — ${result.count} eggs (${result.skipped} skipped).`));
+    } catch (err) {
+        console.error('Egg refresh failed:', err);
+        logAudit(req, 'eggs.refresh-failed', 'eggs', null, { error: err.message });
+        res.redirect('/admin/eggs?msg=' + encodeURIComponent('Refresh failed: ' + err.message + ' (note: the refresh downloads from codeload.github.com — if the panel runs behind a TLS-intercepting proxy, set NODE_EXTRA_CA_CERTS)'));
+    }
+});
+
+// Import one cached egg as a DISABLED draft custom type for review
+app.post('/admin/eggs/import', requireAdmin, async (req, res) => {
+    try {
+        const key = String(req.body.key || '').trim();
+        const egg = eggsLib.getEgg(key);
+        if (!egg) return res.redirect('/admin/eggs?msg=' + encodeURIComponent('That egg is not in the cache — refresh the catalog first.'));
+        const existing = await dbGet('SELECT id, name FROM custom_server_types WHERE key = ?', [egg.key]);
+        if (existing) {
+            return res.redirect('/admin/server-types?edit=' + existing.id + '&msg=' + encodeURIComponent('"' + existing.name + '" is already imported — review it below.'));
+        }
+        const now = new Date().toISOString();
+        const insert = await dbRun(`INSERT INTO custom_server_types
+            (key, name, description, category, icon, color, versions_url, versions_path, version_field, version_filter_field, version_filter_value, version_sort, limit_versions, builds_url, builds_path, build_id_field, build_url_field, download_url, filename, config_template, startup_command, enabled, source, egg_key, docker_images, variables, install_script, install_container, install_entrypoint, startup_raw, stop_command, egg_features, author, config_files, install_trusted, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,NULL,'versions',NULL,NULL,NULL,'none',30,NULL,'','id',NULL,?,'server.jar','none','',0,'pelican',?,?,?,?,?,?,?,?,?,?,?,0,?,?)`,
+            [
+                egg.key,
+                egg.name,
+                egg.description || '',
+                'Eggs · ' + (egg.category || 'eggs'),
+                'fas fa-egg',
+                '#f5c518',
+                'egg://' + egg.key, // placeholder — egg types run their docker image, never a direct URL
+                egg.key,
+                JSON.stringify(egg.dockerImages || {}),
+                JSON.stringify(egg.variables || []),
+                egg.installScript || null,
+                egg.installImage || null,
+                egg.installEntrypoint || 'ash',
+                egg.startup || '',
+                egg.stopCommand || '^C',
+                JSON.stringify(egg.features || []),
+                egg.author || '',
+                JSON.stringify(egg.files || []),
+                now, now
+            ]);
+        const newId = insert && insert.lastID;
+        logAudit(req, 'egg.imported', 'server-type', newId, { key: egg.key, name: egg.name, category: egg.category });
+        res.redirect('/admin/server-types?edit=' + newId + '&msg=' + encodeURIComponent(`Imported "${egg.name}" as a DISABLED draft — review images, variables, install script and the auto-patch table, then enable.`));
+    } catch (err) {
+        console.error('Egg import failed:', err);
+        res.redirect('/admin/eggs?msg=' + encodeURIComponent('Import failed: ' + err.message));
     }
 });
 
@@ -6593,13 +6812,43 @@ app.get('/admin/server-types', requireAdmin, async (req, res) => {
 // Save (create or edit)
 app.post('/admin/server-types/save', requireAdmin, async (req, res) => {
     try {
+        // Egg drafts use a reduced form (no download URL) — peel them off before full validation.
+        const bodyForId = req.body || {};
+        const pelicanId = parseInt(bodyForId.id || '0', 10);
+        const pelicanExisting = Number.isFinite(pelicanId) && pelicanId > 0
+            ? await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [pelicanId])
+            : null;
+        if (pelicanExisting && pelicanExisting.source === 'pelican') {
+            const name = String(bodyForId.name || '').trim().slice(0, 80);
+            if (!name) return res.redirect('/admin/server-types?edit=' + pelicanId + '&msg=' + encodeURIComponent('Name is required.'));
+            const icon = /^fa[srb]? fa-[a-z0-9-]+$/i.test(String(bodyForId.icon || '').trim()) ? String(bodyForId.icon).trim() : (pelicanExisting.icon || 'fas fa-egg');
+            const color = /^#[0-9a-fA-F]{6}$/.test(String(bodyForId.color || '').trim()) ? String(bodyForId.color).trim() : (pelicanExisting.color || '#f5c518');
+            const trust = (bodyForId.install_trusted === 'on' || bodyForId.install_trusted === 'true' || bodyForId.install_trusted === '1') ? 1 : 0;
+            const enabled = (bodyForId.enabled === 'on' || bodyForId.enabled === 'true' || bodyForId.enabled === '1') ? 1 : 0;
+            const category = String(bodyForId.category || 'Eggs').trim().slice(0, 60) || 'Eggs';
+            const description = String(bodyForId.description || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+            const now = new Date().toISOString();
+            await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
+                [name, description, category, icon, color, enabled, trust, now, pelicanId]);
+            logAudit(req, 'egg.reviewed', 'server-type', pelicanId, { name, install_trusted: trust, enabled });
+            return res.redirect('/admin/server-types?edit=' + pelicanId + '&msg=' + encodeURIComponent(`Saved "${name}".`));
+        }
+
         const { error, value } = normalizeCustomTypeBody(req.body || {});
         if (error) return res.redirect('/admin/server-types?msg=' + encodeURIComponent(error));
         const now = new Date().toISOString();
         if (value.id) {
-            // Egg (pelican-eggs/eggs) types keep their runtime fields immutable; only cosmetics are editable.
             const existing = await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [value.id]);
             if (!existing) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
+            if (existing.source === 'pelican') {
+                // Egg types: runtime fields are import-managed and stay immutable here.
+                // Only cosmetics, enable, and the install-script trust flag are editable.
+                const trust = (req.body.install_trusted === 'on' || req.body.install_trusted === 'true' || req.body.install_trusted === '1') ? 1 : 0;
+                await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
+                    [value.name, value.description, value.category, value.icon, value.color, value.enabled, trust, now, value.id]);
+                logAudit(req, 'egg.reviewed', 'server-type', value.id, { name: value.name, install_trusted: trust, enabled: value.enabled });
+                return res.redirect('/admin/server-types?edit=' + value.id + '&msg=' + encodeURIComponent(`Saved "${value.name}".`));
+            }
             await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, versions_url=?, versions_path=?, version_field=?, version_filter_field=?, version_filter_value=?, version_sort=?, limit_versions=?, builds_url=?, builds_path=?, build_id_field=?, build_url_field=?, download_url=?, filename=?, config_template=?, startup_command=?, enabled=?, updated_at=? WHERE id=?`,
                 [value.name, value.description, value.category, value.icon, value.color, value.versions_url || null, value.versions_path, value.version_field || null, value.version_filter_field || null, value.version_filter_value || null, value.version_sort, value.limit_versions, value.builds_url || null, value.builds_path, value.build_id_field, value.build_url_field || null, value.download_url, value.filename, value.config_template, value.startup_command, value.enabled, now, value.id]);
             logAudit(req, 'server-type.saved', 'server-type', value.id, { key: value.key, name: value.name });
@@ -6671,6 +6920,12 @@ app.post('/admin/server-types/preview', requireAdmin, async (req, res) => {
             const { error, value } = normalizeCustomTypeBody(body);
             if (error) return res.status(400).json({ error });
             draft = value;
+        }
+        if (draft.source === 'pelican' || String(draft.download_url || '').startsWith('egg://')) {
+            let versions = [];
+            try { versions = draft.versions_url ? await fetchCustomTypeVersions(draft, 10) : []; } catch {}
+            return res.json({ ok: true, egg: true, latestVersion: null, url: null, reachable: null, contentLength: null, versions,
+                note: 'Imported egg — it installs from its docker image and install script, not from a direct download URL.' });
         }
         const resolved = await resolveCustomDownload(draft, 'latest');
         let reachable = false, contentLength = null;

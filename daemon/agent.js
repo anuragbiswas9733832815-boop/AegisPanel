@@ -750,6 +750,25 @@ async function cmdCreate(serverId, payload) {
   const disk = payload.disk || 10240;  // in MB
   
   const dirPath = serverDir(serverId);
+  if (payload.egg) {
+    const egg = payload.egg;
+    if (!eggDockerAvailable()) {
+      throw new Error('Docker is required for egg servers — install Docker on this node (e.g. apt install docker.io) and restart the agent');
+    }
+    if (egg.install && egg.install.script) {
+      await eggRunInstall(serverId, egg, dirPath);
+    } else {
+      log(`[egg] server ${serverId}: no trusted install script — skipping install step`);
+    }
+    // Pelican semantics: the install script may generate server.properties — patch AFTER it runs.
+    applyEggConfigFiles(dirPath, egg.config_files, { port, env: egg.env || {} });
+    if (Array.isArray(egg.features) && egg.features.includes('eula')) await ensureEula(serverId);
+    writeTypeMarker(dirPath, { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
+    fs.writeFileSync(path.join(dir, '.ram_mb'), String(ram), 'utf8');
+    fs.writeFileSync(path.join(dir, '.disk_mb'), String(disk), 'utf8');
+    log(`[create] egg server ${serverId} ready (${egg.egg_key || 'egg'}, port ${port})`);
+    return { ok: true, result: { serverId, type: 'egg', egg: egg.egg_key || 'egg', port } };
+  }
   if (payload.custom_download) {
     await installCustomServer(serverId, {
       url: payload.custom_download,
@@ -816,7 +835,37 @@ async function cmdStart(serverId, payload) {
 
   serverStopFlags.set(serverId, false);
   let child;
-  if (type === 'bedrock') {
+  if (payload.egg) {
+    const egg = payload.egg;
+    if (!eggDockerAvailable()) {
+      throw new Error('Docker is required for egg servers — install Docker on this node (e.g. apt install docker.io) and restart the agent');
+    }
+    // Pelican semantics: config files are patched before EVERY boot.
+    applyEggConfigFiles(dir, egg.config_files, { port: payload.port || 25565, env: egg.env || {} });
+    const startup = eggSubstitution(egg.startup_raw || '', { port: payload.port || 25565, env: egg.env || {} }).trim();
+    if (!startup) throw new Error('Egg startup command is empty — re-import the egg');
+    const startParts = eggSplitArgs(startup).map(eggUnquote);
+    if (!startParts.length) throw new Error('Egg startup command could not be parsed');
+    const containerName = eggContainerName(serverId);
+    const dockerArgs = [
+      'run', '--rm', '-i',
+      '--name', containerName,
+      '--network', 'host',
+      '-v', `${dir}:/mnt/server`,
+      '-v', `${dir}:/data`,
+      '-w', '/mnt/server',
+      ...eggEnvArgs(egg.env || {}),
+      String(egg.image || ''),
+      ...startParts
+    ];
+    log(`[egg] starting ${containerName} from ${egg.image}: ${startup}`);
+    child = spawn('docker', dockerArgs, {
+      cwd: dir,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env }
+    });
+    type = 'egg';
+  } else if (type === 'bedrock') {
     const exe = process.platform === 'win32' ? 'bedrock_server.exe' : path.join(dir, 'bedrock_server');
     if (process.platform !== 'win32' && fs.existsSync(path.join(dir, 'bedrock_server'))) {
       try { fs.chmodSync(path.join(dir, 'bedrock_server'), 0o755); } catch {}
@@ -908,9 +957,32 @@ async function cmdStart(serverId, payload) {
   return { ok: true, result: { pid: child.pid, type } };
 }
 
+function eggStopSignal(scRaw) {
+  const sc = String(scRaw || '^C').trim().toUpperCase();
+  switch (sc) {
+    case '^C': case '^SIGINT': case 'SIGINT': return 'INT';
+    case '^TERM': case '^SIGTERM': case 'SIGTERM': return 'TERM';
+    case '^KILL': case '^SIGKILL': case 'SIGKILL': return 'KILL';
+    case '^STOP': case '^SIGSTOP': case 'SIGSTOP': return 'STOP';
+    default: return 'INT';
+  }
+}
+
 async function cmdStop(serverId, payload) {
+  payload = payload || {};
   const child = serverProcesses.get(serverId);
   if (!child) {
+    if (payload.egg) {
+      // Agent was restarted; kill the orphaned container by its stable name.
+      log(`[stop] egg server ${serverId} detached; killing container ${eggContainerName(serverId)}`);
+      try {
+        require('child_process').spawnSync('docker', ['kill', '--signal=' + eggStopSignal(payload.egg.stop_command), eggContainerName(serverId)], { timeout: 15000 });
+        rotateServerLog(serverId);
+        return { ok: true, result: { detachedKilled: true, egg: true } };
+      } catch (err) {
+        log(`[stop] docker kill failed for ${eggContainerName(serverId)}: ${err.message}`);
+      }
+    }
     // The agent was restarted while the server kept running, so the original
     // stdin pipe is gone and a graceful "stop" cannot be delivered. Terminate
     // the detached JVM that is listening on the server port instead.
@@ -934,6 +1006,33 @@ async function cmdStop(serverId, payload) {
   }
   serverStopFlags.set(serverId, true);
   const force = !!payload.force;
+  if (payload.egg) {
+    const containerName = eggContainerName(serverId);
+    if (force) {
+      try { require('child_process').spawnSync('docker', ['kill', containerName], { timeout: 15000 }); } catch (err) { log(`[stop] docker kill failed: ${err.message}`); }
+    } else {
+      const sc = String(payload.egg.stop_command || '^C').trim();
+      if (sc.startsWith('^')) {
+        // Signal-style stop (e.g. ^C → SIGINT), the wings convention for eggs
+        try { require('child_process').spawnSync('docker', ['kill', '--signal=' + eggStopSignal(sc), containerName], { timeout: 15000 }); } catch (err) { log(`[stop] docker signal failed: ${err.message}`); }
+        const stopped = await waitForExit(child, 30000);
+        if (!stopped) {
+          log(`[stop] graceful egg stop timed out for server ${serverId}; killing container`);
+          try { require('child_process').spawnSync('docker', ['kill', containerName], { timeout: 15000 }); } catch {}
+        }
+      } else {
+        // Command-style stop (e.g. "stop"): write the literal command to the console
+        try { child.stdin.write(sc + '\n'); } catch {}
+        const stopped = await waitForExit(child, 30000);
+        if (!stopped) {
+          log(`[stop] graceful egg stop timed out for server ${serverId}; killing container`);
+          try { require('child_process').spawnSync('docker', ['kill', containerName], { timeout: 15000 }); } catch {}
+        }
+      }
+    }
+    rotateServerLog(serverId);
+    return { ok: true, result: { egg: true } };
+  }
   if (!force) {
     try { child.stdin.write('stop\n'); } catch {}
     const stopped = await waitForExit(child, 30000);
@@ -958,12 +1057,26 @@ async function cmdRestart(serverId, payload) {
 }
 
 async function cmdReinstall(serverId, payload) {
-  await cmdStop(serverId, { force: true });
+  await cmdStop(serverId, { force: true, egg: payload.egg });
   const type = payload.serverType || 'vanilla';
   const version = payload.version || 'latest';
   const port = payload.port || 25565;
   const name = payload.name || `Server-${serverId}`;
   // Only refresh software/config, keep world and player data
+  if (payload.egg) {
+    const egg = payload.egg;
+    if (!eggDockerAvailable()) {
+      throw new Error('Docker is required for egg servers — install Docker on this node (e.g. apt install docker.io) and restart the agent');
+    }
+    if (egg.install && egg.install.script) {
+      await eggRunInstall(serverId, egg, serverDir(serverId));
+    } else {
+      log(`[egg] server ${serverId}: no trusted install script — skipping install step on reinstall`);
+    }
+    applyEggConfigFiles(serverDir(serverId), egg.config_files, { port, env: egg.env || {} });
+    writeTypeMarker(serverDir(serverId), { key: egg.egg_key || 'egg', configTemplate: 'none', egg: true });
+    return { ok: true, result: { type: 'egg', egg: egg.egg_key || 'egg', reinstalled: true } };
+  }
   if (payload.custom_download) {
     await installCustomServer(serverId, {
       url: payload.custom_download,
@@ -989,6 +1102,305 @@ async function cmdDelete(serverId) {
     await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
   }
   return { ok: true, result: {} };
+}
+
+// ------------------------------------------------------------
+// Egg servers (imported from github.com/pelican-eggs/eggs)
+// ------------------------------------------------------------
+// Egg servers run as Docker containers. The panel passes a fully-built spec in
+// payload.egg: which image, which env vars, the raw startup line, the stop
+// command ('^C'-style signal or a literal console command), the config-file
+// auto-patch table, and — only if the admin trusted it — the install script.
+// Nothing from the catalog ever reaches this file unreviewed.
+const EGG_CFG_SUPPORTED = ['properties', 'ini', 'json', 'file'];
+const EGG_NAME_PREFIX = 'aegis-';
+
+function eggContainerName(serverId) {
+  return `${EGG_NAME_PREFIX}${serverId}`;
+}
+
+// {{server.build.default.port}} / {{server.build.env.VAR}} / {{env.VAR}} / bare {{VAR}}
+function eggSubstitution(str, ctx) {
+  return String(str == null ? '' : str).replace(/\{\{\s*([^}\s][^}]*?)\s*\}\}/g, (whole, innerRaw) => {
+    const inner = String(innerRaw).trim();
+    const lower = inner.toLowerCase();
+    if (lower === 'server.build.default.port') return String(ctx.port == null ? 25565 : ctx.port);
+    let m = /^server\.build\.env\.([A-Za-z_][A-Za-z0-9_]*)$/i.exec(inner) || /^env\.([A-Za-z_][A-Za-z0-9_]*)$/i.exec(inner);
+    if (m) {
+      const v = ctx.env ? ctx.env[m[1]] : undefined;
+      return v == null ? whole : String(v);
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(inner)) {
+      const v = ctx.env ? ctx.env[inner] : undefined;
+      return v == null ? whole : String(v);
+    }
+    return whole; // unknown placeholder — leave it visible instead of blanking it
+  });
+}
+
+function eggDockerAvailable() {
+  const res = require('child_process').spawnSync('docker', ['--version'], { timeout: 10000 });
+  return !res.error && res.status === 0;
+}
+
+function eggEnvArgs(env) {
+  const args = [];
+  for (const [k, v] of Object.entries(env || {})) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) continue;
+    args.push('-e', `${k}=${String(v).replace(/[\r\n\0]/g, '')}`);
+  }
+  return args;
+}
+
+// Resolve a config-file path relative to the server dir, refusing escapes.
+function eggSafeConfigPath(dir, fileName) {
+  const clean = String(fileName || '').replace(/\\/g, '/');
+  if (!clean || clean.startsWith('/')) throw new Error('unsafe config path: ' + fileName);
+  const root = path.resolve(dir);
+  const target = path.resolve(root, clean);
+  if (target !== root && !target.startsWith(root + path.sep)) throw new Error('unsafe config path: ' + fileName);
+  return target;
+}
+
+function eggCoerceScalar(v) {
+  if (typeof v === 'boolean') return v;
+  const s = String(v);
+  if (/^(true|false)$/i.test(s)) return s.toLowerCase() === 'true';
+  if (/^-?\d+$/.test(s)) { const n = parseInt(s, 10); if (Number.isSafeInteger(n)) return n; }
+  return s;
+}
+
+// JSON: dot-path with [n] array indices. No wildcard support — wings has it,
+// we intentionally skip (predictable behavior beats half-applied globs).
+function eggJsonSet(doc, matchPath, value, logPrefix) {
+  let parts = String(matchPath).split('.').filter(Boolean);
+  if (!parts.length) return false;
+  let cur = doc;
+  for (let i = 0; i < parts.length; i++) {
+    let part = parts[i];
+    let arrIdx = null;
+    const am = /^([^\[\]]+)\[([0-9]+)\]$/.exec(part);
+    if (am) { part = am[1]; arrIdx = parseInt(am[2], 10); }
+    const last = i === parts.length - 1;
+    if (cur == null || typeof cur !== 'object') return false;
+    if (Array.isArray(cur)) {
+      const idx = parseInt(part, 10);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return false;
+      cur = cur[idx];
+      continue;
+    }
+    if (part === '*') { log(logPrefix + ' wildcard in JSON path skipped'); return false; }
+    if (last && arrIdx === null) {
+      const next = eggCoerceScalar(value);
+      cur[part] = next;
+      return true;
+    }
+    if (cur[part] == null || typeof cur[part] !== 'object') {
+      cur[part] = (arrIdx !== null) ? [] : {};
+    }
+    if (arrIdx !== null) {
+      const arr = cur[part];
+      while (arr.length <= arrIdx) arr.push({});
+      cur = arr[arrIdx];
+      if (i === parts.length - 1) { cur[part] = eggCoerceScalar(value); }
+      continue;
+    }
+    cur = cur[part];
+  }
+  return true;
+}
+
+function eggApplyJsonFile(target, replaces, ctx, logPrefix) {
+  let doc = {};
+  if (fs.existsSync(target)) {
+    const raw = fs.readFileSync(target, 'utf8');
+    if (raw.trim()) {
+      try { doc = JSON.parse(raw); } catch (err) { log(`${logPrefix} ${target}: invalid JSON (${err.message}); leaving file untouched`); return; }
+    }
+  }
+  for (const r of replaces) {
+    const before = JSON.stringify(doc);
+    if (r.if_value) {
+      // guard: only replace when the current value matches
+      let probe = doc; let ok = true;
+      for (const p of String(r.match).split('.')) {
+        if (probe == null || typeof probe !== 'object') { ok = false; break; }
+        probe = probe[p];
+      }
+      if (!ok || String(probe) !== String(r.if_value)) continue;
+    }
+    eggJsonSet(doc, r.match, eggSubstitution(r.replace_with, ctx), logPrefix);
+  }
+  fs.writeFileSync(target, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+}
+
+function eggApplyPropertiesFile(target, replaces, _ctx) {
+  const updates = {};
+  if (fs.existsSync(target)) {
+    const raw = fs.readFileSync(target, 'utf8');
+    if (raw.trim()) {
+      const current = {};
+      for (const line of raw.split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t || t.startsWith('#')) continue;
+        const idx = t.indexOf('=');
+        if (idx < 0) continue;
+        current[t.slice(0, idx).trim()] = t.slice(idx + 1).trim();
+      }
+      for (const r of replaces) {
+        if (r.if_value && current[r.match] !== undefined && String(current[r.match]) !== String(r.if_value)) continue;
+        updates[r.match] = eggResolveScalarForProperties(r.replace_with);
+      }
+    }
+  } else {
+    for (const r of replaces) updates[r.match] = eggResolveScalarForProperties(r.replace_with);
+  }
+  if (Object.keys(updates).length) applyPropertyUpdates(target, updates);
+}
+function eggResolveScalarForProperties(v) {
+  const s = String(v);
+  if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+  if (/^(true|false)$/i.test(s)) return s.toLowerCase();
+  return s;
+}
+
+function eggApplyIniFile(target, replaces, _ctx, logPrefix) {
+  // sections: "section.key" → [section] key; "key" → default section; "[sec.with.dots].key" bracket form
+  const sections = new Map(); // section -> Map(key -> value)
+  if (fs.existsSync(target)) {
+    let cur = '';
+    for (const line of fs.readFileSync(target, 'utf8').split(/\r?\n/)) {
+      const t = line.trim();
+      const sm = /^\[(.+)\]$/.exec(t);
+      if (sm) { cur = sm[1].trim(); continue; }
+      if (!t || t.startsWith(';') || t.startsWith('#')) continue;
+      const eq = t.indexOf('=');
+      if (eq < 0) continue;
+      const k = t.slice(0, eq).trim();
+      const v = t.slice(eq + 1).trim();
+      if (!sections.has(cur)) sections.set(cur, new Map());
+      sections.get(cur).set(k, v);
+    }
+  }
+  for (const r of replaces) {
+    let match = String(r.match);
+    let section = '', key = match;
+    const bracket = /^\[([^\]]+)\]\.(.+)$/.exec(match);
+    if (bracket) { section = bracket[1].trim(); key = bracket[2].trim(); }
+    else {
+      const dot = match.indexOf('.');
+      if (dot >= 0) { section = match.slice(0, dot); key = match.slice(dot + 1); }
+    }
+    if (!sections.has(section)) sections.set(section, new Map());
+    sections.get(section).set(key, eggSubstitution(r.replace_with, _ctx));
+  }
+  let out = '';
+  for (const [section, keys] of sections) {
+    if (section) out += `[${section}]\n`;
+    for (const [k, v] of keys) out += `${k}=${v}\n`;
+    if (section) out += '\n';
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, out, 'utf8');
+}
+
+function eggApplyTextFile(target, replaces, ctx) {
+  const lines = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').split('\n') : [];
+  const out = lines.map(line => {
+    for (const r of replaces) {
+      if (line.startsWith(r.match)) return eggSubstitution(r.replace_with, ctx);
+    }
+    return line;
+  });
+  if (!fs.existsSync(target)) {
+    // Wings keeps the file missing; shadow with the replacements only if it would become empty otherwise
+    log(`[egg] config patch: ${target} missing — skipping (file parser never creates files)`);
+    return;
+  }
+  fs.writeFileSync(target, out.join('\n'), 'utf8');
+}
+
+// Wings-style auto-patch of the egg's declared config files, run before boot.
+// Per-file failures are logged and skipped — a broken patch must never block boot.
+function applyEggConfigFiles(dir, configFiles, ctx) {
+  if (!Array.isArray(configFiles)) return;
+  for (const entry of configFiles) {
+    const fileName = entry && entry.file;
+    try {
+      const parser = String(entry.parser || '').toLowerCase();
+      if (!EGG_CFG_SUPPORTED.includes(parser)) {
+        log(`[egg] config patch: parser "${parser}" for ${fileName} is not supported by this daemon — skipped`);
+        continue;
+      }
+      const target = eggSafeConfigPath(dir, fileName);
+      const replaces = (Array.isArray(entry.replace) ? entry.replace : [])
+        .filter(r => r && typeof r.match === 'string')
+        .map(r => ({ match: String(r.match), if_value: r.if_value ? String(r.if_value) : '', replace_with: String(r.replace_with == null ? '' : r.replace_with) }));
+      const logPrefix = `[egg] config patch ${fileName}:`;
+      if (parser === 'json') eggApplyJsonFile(target, replaces, ctx, logPrefix);
+      else if (parser === 'properties') eggApplyPropertiesFile(target, replaces, ctx);
+      else if (parser === 'ini') eggApplyIniFile(target, replaces, ctx, logPrefix);
+      else if (parser === 'file') eggApplyTextFile(target, replaces, ctx);
+      log(`[egg] config patch applied to ${fileName} (parser=${parser}, ${replaces.length} replace(s))`);
+    } catch (err) {
+      log(`[egg] config patch failed for ${fileName || '?'}: ${err.message} (non-fatal)`);
+    }
+  }
+}
+
+function eggSplitArgs(startup) {
+  return String(startup || '').match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+}
+function eggUnquote(arg) {
+  return arg.replace(/^"(.*)"$/, '$1');
+}
+
+// Runs the egg's install script inside Docker — only ever called for eggs the
+// admin explicitly trusted on the review card (payload.egg.install is set by
+// the panel only in that case). Script is piped to the entrypoint on stdin.
+async function eggRunInstall(serverId, egg, dir) {
+  const image = egg.install.image;
+  const entrypoint = egg.install.entrypoint || 'ash';
+  const envArgs = eggEnvArgs(egg.env || {});
+  const args = [
+    'run', '--rm', '-i',
+    '--name', eggContainerName(serverId) + '-install',
+    '-v', `${dir}:/mnt/server`,
+    '-v', `${dir}:/data`,
+    '-w', '/mnt/server',
+    ...envArgs,
+    image,
+    entrypoint
+  ];
+  log(`[egg] running trusted install script in ${image} (entrypoint=${entrypoint}) for server ${serverId}`);
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', args, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    const cap = (buf) => {
+      const s = buf.toString('utf8');
+      out += s;
+      if (out.length > 256 * 1024) out = out.slice(-256 * 1024);
+      process.stdout.write(`[egg-install ${serverId}] ${s}`);
+    };
+    child.stdout.on('data', cap);
+    child.stderr.on('data', cap);
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      reject(new Error('Egg install script timed out after 10 minutes'));
+    }, 10 * 60 * 1000);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      if (err && err.code === 'ENOENT') reject(new Error('Docker is not installed or not on PATH — egg servers require Docker on the node'));
+      else reject(err);
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      if (code === 0) { log(`[egg] install script finished for server ${serverId}`); resolve(out); }
+      else reject(new Error(`Egg install script exited with code ${code}`));
+    });
+    child.stdin.write(egg.install.script);
+    child.stdin.end();
+  });
 }
 
 // ------------------------------------------------------------
