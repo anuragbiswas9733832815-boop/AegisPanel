@@ -6340,6 +6340,15 @@ app.post('/admin/servers/create', requireAdmin, async (req, res) => {
             });
         } catch (err) {
             console.error(`Failed to queue create command for node ${node_id}:`, err.message);
+            // Roll back the phantom row/allocation so a failed queue leaves no residue
+            try {
+                await dbRun('DELETE FROM servers WHERE id = ?', [result.lastID]);
+                await dbRun('DELETE FROM node_port_allocations WHERE node_id = ? AND port = ? AND server_id = ?', [node_id, assignedPort, result.lastID]);
+                console.log(`♻️ Rolled back phantom server ${result.lastID} and freed port ${assignedPort} on node ${node_id}`);
+                logAudit(req, 'server.create_rollback', 'server', result.lastID, { name, node_id, port: assignedPort, reason: err.message });
+            } catch (rollbackErr) {
+                console.error(`Rollback failed for phantom server ${result.lastID}:`, rollbackErr.message);
+            }
             // Return error to user
             return res.status(500).json({ error: 'Failed to queue server creation on remote node: ' + err.message });
         }
