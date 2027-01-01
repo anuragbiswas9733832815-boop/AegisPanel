@@ -6969,6 +6969,43 @@ app.post('/admin/server-types/preview', requireAdmin, async (req, res) => {
 });
 
 // ================================================
+// PUBLIC STATUS PAGE (no auth) — current state only, computed from live
+// node heartbeats. Never leaks IPs, ports, versions or counts of users.
+// ================================================
+app.get('/status', async (req, res) => {
+    try {
+        const rows = await dbAll(`SELECT name, enabled, status, last_heartbeat FROM nodes WHERE enabled = 1 ORDER BY name`);
+        const now = Date.now();
+        const nodes = rows.map(n => {
+            const hb = n.last_heartbeat ? Date.parse(n.last_heartbeat) : null;
+            const online = hb !== null && (now - hb) <= NODE_HEARTBEAT_TIMEOUT_MS;
+            return { name: n.name, online };
+        });
+        const onlineCount = nodes.filter(n => n.online).length;
+        let overall = 'operational';
+        if (nodes.length > 0 && onlineCount === 0) overall = 'outage';
+        else if (nodes.length > 0 && onlineCount < nodes.length) overall = 'degraded';
+        let fleetTotal = 0;
+        try {
+            const r = await dbGet('SELECT COUNT(*) AS c FROM servers');
+            fleetTotal = (r && r.c) || 0;
+        } catch { /* fleet count is informational only */ }
+        res.render('status', await getTemplateVars(req, null, {
+            nodes,
+            onlineCount,
+            totalNodes: nodes.length,
+            fleetTotal,
+            overall,
+            generatedAt: new Date().toISOString(),
+            title: 'Status'
+        }));
+    } catch (err) {
+        console.error('Status page error:', err);
+        res.status(500).send('Status is temporarily unavailable');
+    }
+});
+
+// ================================================
 // WEBHOOKS (outgoing admin event notifications)
 // ================================================
 const WEBHOOK_KNOWN_EVENTS = [
