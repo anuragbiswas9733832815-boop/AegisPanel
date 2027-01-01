@@ -318,8 +318,9 @@
                         </div>
                         <div class="admin-form-hint">
                             This server runs the imported <strong><%= escHtml(_egg.name) %></strong> egg in Docker — it is not a Minecraft server.
-                            The image, startup command and stop command are managed by the egg
-                            (Admin &rarr; Servers &rarr; Edit); environment variables live on the
+                            The startup command and stop command are managed by the egg
+                            (Admin &rarr; Servers &rarr; Edit). The runtime image (Node.js / Python / JDK version)
+                            and environment variables live on the
                             <a href="/servers/<%= _server.id %>/startup">Startup page</a>.
                         </div>
                     </div>

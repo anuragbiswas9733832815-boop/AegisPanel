@@ -556,6 +556,9 @@ code.egg-v {
 .egg-env-field:last-of-type { border-bottom: 0; margin-bottom: 8px; padding-bottom: 0; }
 .egg-lock { color: var(--text-muted); margin-left: 6px; font-size: 10px; }
 .egg-desc { opacity: 0.85; }
+.egg-img-form { display:flex; gap:8px; align-items:center; margin:0; }
+.egg-img-select { flex:1; min-width:0; font-family:'JetBrains Mono','Fira Code',monospace; font-size:11px; }
+.egg-img-btn { flex:0 0 auto; }
 .egg-env-actions {
     display: flex;
     align-items: center;
@@ -761,8 +764,25 @@ code.egg-v {
                 </div>
                 <div class="admin-card-body">
                     <div class="egg-kv">
-                        <span class="egg-k">Docker image</span>
-                        <code class="egg-v"><%= _egg.image %></code>
+                        <span class="egg-k">Docker image <span class="egg-desc">(runtime version)</span></span>
+                        <span class="egg-v">
+                            <% if (_egg.images && _egg.images.length) { %>
+                            <form method="POST" action="/servers/<%= _serverId %>/startup/update" class="egg-img-form">
+                                <select name="egg_image" class="pf-input egg-img-select" aria-label="Docker image">
+                                    <% _egg.images.forEach(function (opt) { %>
+                                    <option value="<%= opt.image %>" <%= opt.image === _egg.image ? 'selected' : '' %>><%= opt.label %> — <%= opt.image %></option>
+                                    <% }); %>
+                                    <% if (!_egg.images.some(function (o) { return o.image === _egg.image; })) { %>
+                                    <option value="<%= _egg.image %>" selected><%= _egg.image %> (current)</option>
+                                    <% } %>
+                                </select>
+                                <button type="submit" class="admin-btn admin-btn-primary egg-img-btn"><i class="fas fa-save"></i> Switch</button>
+                            </form>
+                            <div class="egg-desc" style="margin-top:6px;">The runtime the container uses — which Node.js / Python / JDK version the egg offers. Applies on next start.</div>
+                            <% } else { %>
+                            <code class="egg-v"><%= _egg.image %></code>
+                            <% } %>
+                        </span>
                     </div>
                     <div class="egg-kv">
                         <span class="egg-k">Stop command</span>
