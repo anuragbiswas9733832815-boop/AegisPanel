@@ -8217,6 +8217,43 @@ function eggImportedKeys() {
     return dbAll("SELECT key FROM custom_server_types WHERE source = 'pelican'").then(rows => new Set(rows.map(r => r.key)));
 }
 
+
+// Parse the admin "Egg runtime images" textarea (one `Label = image` per line)
+// into an ordered object. The first line is the default image for new servers.
+// Returns { value, error } — `value` is undefined when the field was not posted
+// (callers keep the stored images). Image refs must look like container refs;
+// labels are free text but single-line and capped.
+const EGG_IMAGE_REF_RE = /^[A-Za-z0-9][A-Za-z0-9._\-\/:@=]{0,299}$/;
+function parseEggImagesInput(raw) {
+    if (raw === undefined || raw === null) return { value: undefined };
+    const lines = String(raw).split(/\r?\n/);
+    const out = {};
+    let used = 0;
+    for (const line of lines) {
+        const t = line.trim();
+        if (!t) continue;
+        used += 1;
+        if (used > 40) return { error: 'Too many images (max 40).' };
+        const eq = t.indexOf('=');
+        if (eq === -1) return { error: 'Each line must be "Label = image" — missing "=" in: ' + t.slice(0, 60) };
+        const label = t.slice(0, eq).trim().slice(0, 120);
+        const image = t.slice(eq + 1).trim();
+        if (!label) return { error: 'Image label missing for: ' + image.slice(0, 60) };
+        if (!image) return { error: 'Image missing for label: ' + label };
+        if (!EGG_IMAGE_REF_RE.test(image) || image.includes('..')) {
+            return { error: 'Not a valid image reference: ' + image.slice(0, 80) };
+        }
+        // Require a tag or @digest — bare registry/repo names are ambiguous.
+        const lastSeg = image.split('/').pop();
+        if (!lastSeg.includes(':') && !image.includes('@')) {
+            return { error: 'Image needs a tag (or @digest): ' + image.slice(0, 80) };
+        }
+        if (!Object.prototype.hasOwnProperty.call(out, label)) out[label] = image;
+    }
+    if (!Object.keys(out).length) return { error: 'At least one "Label = image" line is required.' };
+    return { value: out };
+}
+
 // JSON for the create form's dynamic egg panel (image picker + variables)
 app.get('/api/server-types/:key/egg', requireAdmin, async (req, res) => {
     try {
@@ -8423,10 +8460,17 @@ app.post('/admin/server-types/save', requireAdmin, async (req, res) => {
             const enabled = (bodyForId.enabled === 'on' || bodyForId.enabled === 'true' || bodyForId.enabled === '1') ? 1 : 0;
             const category = String(bodyForId.category || 'Eggs').trim().slice(0, 60) || 'Eggs';
             const description = String(bodyForId.description || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+            const imgs = parseEggImagesInput(bodyForId.egg_images);
+            if (imgs.error) return res.redirect('/admin/server-types?edit=' + pelicanId + '&msg=' + encodeURIComponent(imgs.error));
             const now = new Date().toISOString();
-            await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
-                [name, description, category, icon, color, enabled, trust, now, pelicanId]);
-            logAudit(req, 'egg.reviewed', 'server-type', pelicanId, { name, install_trusted: trust, enabled });
+            if (imgs.value !== undefined) {
+                await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, docker_images=?, updated_at=? WHERE id=? AND source='pelican'`,
+                    [name, description, category, icon, color, enabled, trust, JSON.stringify(imgs.value), now, pelicanId]);
+            } else {
+                await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
+                    [name, description, category, icon, color, enabled, trust, now, pelicanId]);
+            }
+            logAudit(req, 'egg.reviewed', 'server-type', pelicanId, { name, install_trusted: trust, enabled, images_updated: imgs.value !== undefined ? Object.keys(imgs.value).length : 0 });
             return res.redirect('/admin/server-types?edit=' + pelicanId + '&msg=' + encodeURIComponent(`Saved "${name}".`));
         }
 
@@ -8437,12 +8481,20 @@ app.post('/admin/server-types/save', requireAdmin, async (req, res) => {
             const existing = await dbGet('SELECT * FROM custom_server_types WHERE id = ?', [value.id]);
             if (!existing) return res.redirect('/admin/server-types?msg=' + encodeURIComponent('That type no longer exists.'));
             if (existing.source === 'pelican') {
-                // Egg types: runtime fields are import-managed and stay immutable here.
-                // Only cosmetics, enable, and the install-script trust flag are editable.
+                // Egg types: most runtime fields stay import-managed, but the
+                // declared docker_images ARE editable here (see parseEggImagesInput).
+                // Only cosmetics, enable, the install-script trust flag, and the image list are editable.
                 const trust = (req.body.install_trusted === 'on' || req.body.install_trusted === 'true' || req.body.install_trusted === '1') ? 1 : 0;
-                await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
-                    [value.name, value.description, value.category, value.icon, value.color, value.enabled, trust, now, value.id]);
-                logAudit(req, 'egg.reviewed', 'server-type', value.id, { name: value.name, install_trusted: trust, enabled: value.enabled });
+                const imgs = parseEggImagesInput(req.body.egg_images);
+                if (imgs.error) return res.redirect('/admin/server-types?edit=' + value.id + '&msg=' + encodeURIComponent(imgs.error));
+                if (imgs.value !== undefined) {
+                    await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, docker_images=?, updated_at=? WHERE id=? AND source='pelican'`,
+                        [value.name, value.description, value.category, value.icon, value.color, value.enabled, trust, JSON.stringify(imgs.value), now, value.id]);
+                } else {
+                    await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, enabled=?, install_trusted=?, updated_at=? WHERE id=? AND source='pelican'`,
+                        [value.name, value.description, value.category, value.icon, value.color, value.enabled, trust, now, value.id]);
+                }
+                logAudit(req, 'egg.reviewed', 'server-type', value.id, { name: value.name, install_trusted: trust, enabled: value.enabled, images_updated: imgs.value !== undefined ? Object.keys(imgs.value).length : 0 });
                 return res.redirect('/admin/server-types?edit=' + value.id + '&msg=' + encodeURIComponent(`Saved "${value.name}".`));
             }
             await dbRun(`UPDATE custom_server_types SET name=?, description=?, category=?, icon=?, color=?, versions_url=?, versions_path=?, version_field=?, version_filter_field=?, version_filter_value=?, version_sort=?, limit_versions=?, builds_url=?, builds_path=?, build_id_field=?, build_url_field=?, download_url=?, filename=?, config_template=?, startup_command=?, enabled=?, updated_at=? WHERE id=?`,

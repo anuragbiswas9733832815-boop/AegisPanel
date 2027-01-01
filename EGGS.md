@@ -30,6 +30,27 @@ same list (and the egg's current image if it is no longer declared). Applies
 on the next start. Switching to an image whose major differs can break the
 app's native modules — reinstall if the app misbehaves afterwards.
 
+### Updating an imported egg's image list
+
+The image list shown to servers is the snapshot stored on the imported type
+(`Admin → Server Types → edit`), **not** the live upstream catalog — refreshing
+the catalog does not rewrite it. If the upstream egg added newer runtimes
+(e.g. the legacy `parkervcp/yolks` Node images stop at `nodejs_21` while the
+current `pelican-eggs/yolks` registry publishes `nodejs_20`…`nodejs_26`), edit
+the imported type: **Admin → Server Types → edit → Docker images**. One
+`Label = image` per line; the first line is the default for new servers. For
+the stock Node.js generic egg, the quick-add buttons add:
+
+```
+Node.js 22 LTS = ghcr.io/pelican-eggs/yolks:nodejs_22
+Node.js 24 LTS = ghcr.io/pelican-eggs/yolks:nodejs_24
+Node.js 25 Current = ghcr.io/pelican-eggs/yolks:nodejs_25
+```
+
+Save, then the Startup page offers them immediately. Servers pinned to an
+image that is removed later keep working — the server's current image stays a
+selectable "(current)" entry and the startup save gate allows it.
+
 ## Permissions: who can write /home/container
 
 The agent **verifies**, not just chowns. Before every egg start it picks
@@ -109,7 +130,12 @@ Symptom → cause → fix, in the order they appear in the console.
    need Node ≥ 22.16, so npm cannot even install. Fix (no SSH needed):
    server **Startup page → Docker image (runtime version) → Node.js 24 LTS**
    (or Node.js 22 LTS) → **Switch** → **Start**. The options shown are exactly
-   the egg's declared `docker_images`; the panel does not add or manage them.
+   the egg's declared `docker_images`; if the import predates the
+   22/24/25 images, add them first via **Admin → Server Types → edit → Docker
+   images** (see *Updating an imported egg's image list* below). If the egg's
+   stored images point at the retired `parkervcp/yolks` namespace, swap
+   `parkervcp` → `pelican-eggs` for the same tags — both namespaces published
+   the same yolks lineage, and the current registry serves `nodejs_20` through `nodejs_26`.
    When creating a new egg server, the image select on the create page shows
    the same declared set — pick the newest LTS there and the failure never
    happens.
