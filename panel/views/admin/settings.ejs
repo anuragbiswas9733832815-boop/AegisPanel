@@ -886,7 +886,7 @@
                     then under <strong>OAuth2</strong> copy the Client ID + Client Secret, add the redirect URL shown below under
                     <strong>OAuth2 → Redirects</strong>, and set the scopes <code>identify</code> + <code>email</code>.
                     Discord sign-in only works for accounts already linked from <strong>Profile → Discord</strong> — or auto-registers a new account when public registration is enabled.
-                    Saved settings here <strong>override</strong> the <code>DISCORD_CLIENT_ID</code> / <code>DISCORD_CLIENT_SECRET</code> / <code>PANEL_URL</code> environment variables (legacy installs with nothing saved keep working untouched).
+                    Saved settings here <strong>override</strong> the <code>DISCORD_CLIENT_ID</code> / <code>DISCORD_CLIENT_SECRET</code> / <code>PANEL_URL</code> environment variables (legacy installs with nothing saved keep working untouched). Use <strong>Test Credentials</strong> after saving — it validates the pair with Discord's OAuth2 token endpoint (no user login or bot token involved).
                 </div>
                 <label class="checkbox-field" for="discordEnabled" style="margin-bottom:14px;">
                     <input type="checkbox" id="discordEnabled" <%= dcc.enabled ? 'checked' : '' %>>
@@ -903,7 +903,7 @@
                     <div class="admin-form-group" style="margin-bottom:12px;">
                         <label>Client Secret</label>
                         <input type="password" id="discordClientSecret" class="admin-form-control" autocomplete="off" value="<%= dcc.clientSecret || '' %>">
-                        <div class="admin-form-hint">Stored as plain text in panel settings (admin-only page)</div>
+                        <div class="admin-form-hint">Stored as plain text in panel settings (admin-only page). <strong>NOT the Bot Token</strong> — you want the Client Secret from Developer Portal → OAuth2. A "Reset Secret" in the portal invalidates the old value immediately.</div>
                     </div>
                 </div>
                 <div class="admin-form-group" style="margin-bottom:12px;">
