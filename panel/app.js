@@ -1099,7 +1099,20 @@ let globalSettings = {
     theme: 'default',
     userRenewalEnabled: false,
     userRenewalDays: 30,
-    defaultLeaseDays: 0
+    defaultLeaseDays: 0,
+    // Off-panel S3-compatible backup copy (Backblaze B2 supported).
+    // Secrets are stored as plain text in panel_settings by design and are
+    // only rendered on the admin settings page.
+    backupStorageConfig: {
+        enabled: false,
+        endpoint: '',
+        region: 'us-east-1',
+        bucket: '',
+        prefix: 'aegispanel-backups/',
+        accessKeyId: '',
+        secretAccessKey: '',
+        pathStyle: true
+    }
 };
 // Legacy keys removed from the panel; stripped again after the DB load below
 // so old panel_settings rows cannot resurrect them.
@@ -5476,6 +5489,160 @@ function logAudit(req, action, entityType = null, entityId = null, details = {})
 }
 
 // ================================================
+// OFFSITE BACKUP STORAGE (S3-compatible incl. Backblaze B2)
+// Panel-side copy of backup archives created on remote nodes. Runs after
+// the backup completes; failures never block or alter the backup itself.
+// Credentials are stored as plain text in panel_settings (admin-only UI).
+// ================================================
+function getBackupStorageConfig() {
+    const c = globalSettings.backupStorageConfig;
+    if (!c || typeof c !== 'object') return null;
+    const endpoint = String(c.endpoint || '').trim().replace(/\/+$/, '');
+    let prefix = String(c.prefix || 'aegispanel-backups/').trim().replace(/^\/+/, '');
+    if (prefix && !prefix.endsWith('/')) prefix += '/';
+    return {
+        enabled: c.enabled === true,
+        endpoint,
+        region: String(c.region || 'us-east-1').trim() || 'us-east-1',
+        bucket: String(c.bucket || '').trim(),
+        prefix,
+        accessKeyId: String(c.accessKeyId || ''),
+        secretAccessKey: String(c.secretAccessKey || ''),
+        pathStyle: c.pathStyle !== false
+    };
+}
+function validateBackupStorageConfig(cfg) {
+    if (!cfg.endpoint) return 'Endpoint is required (e.g. https://s3.us-west-004.backblazeb2.com)';
+    let u;
+    try { u = new URL(cfg.endpoint); } catch { return 'Endpoint is not a valid URL'; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'Endpoint must be http(s)';
+    if (!cfg.bucket) return 'Bucket is required';
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(cfg.bucket)) return 'Bucket name looks invalid';
+    if (!String(cfg.region).trim()) return 'Region is required';
+    if (cfg.enabled) {
+        if (!cfg.accessKeyId || !cfg.secretAccessKey) return 'Access key and secret are required when enabled';
+    }
+    return null;
+}
+// AWS SigV4 escaping: encode each segment, keep slashes, encode the 6 extra chars
+function s3UriEncode(p) {
+    return String(p).split('/').map(seg =>
+        encodeURIComponent(seg).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+    ).join('/');
+}
+function s3Sha256Hex(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
+async function s3Sha256File(filePath) {
+    return new Promise((resolve, reject) => {
+        const hash = crypto.createHash('sha256');
+        const stream = fs.createReadStream(filePath);
+        stream.on('data', d => hash.update(d));
+        stream.on('error', reject);
+        stream.on('end', () => resolve(hash.digest('hex')));
+    });
+}
+async function s3SignedRequest(cfg, method, key, opts = {}) {
+    const { buffer, filePath, contentType, timeoutMs } = opts;
+    let payloadHash, data, length;
+    if (filePath) {
+        payloadHash = await s3Sha256File(filePath);
+        length = (await fs.promises.stat(filePath)).size;
+        data = fs.createReadStream(filePath);
+    } else {
+        const buf = buffer == null ? Buffer.alloc(0) : buffer;
+        payloadHash = s3Sha256Hex(buf);
+        data = buf;
+        length = buf.length;
+    }
+    const url = new URL(cfg.endpoint);
+    const host = cfg.pathStyle ? url.host : `${cfg.bucket}.${url.host}`;
+    const canonicalUri = s3UriEncode((cfg.pathStyle ? `/${cfg.bucket}/${key}` : `/${key}`));
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+    const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+    const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+    const canonicalRequest = [method, canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
+    const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${s3Sha256Hex(Buffer.from(canonicalRequest))}`;
+    const kDate = crypto.createHmac('sha256', `AWS4${cfg.secretAccessKey}`).update(dateStamp).digest();
+    const kRegion = crypto.createHmac('sha256', kDate).update(cfg.region).digest();
+    const kService = crypto.createHmac('sha256', kRegion).update('s3').digest();
+    const kSigning = crypto.createHmac('sha256', kService).update('aws4_request').digest();
+    const signature = crypto.createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+    const authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+    const resp = await axios({
+        method,
+        url: `${url.protocol}//${host}${canonicalUri}`,
+        headers: {
+            'Authorization': authorization,
+            'x-amz-date': amzDate,
+            'x-amz-content-sha256': payloadHash,
+            'Content-Type': contentType || 'application/octet-stream',
+            'Content-Length': length
+        },
+        data,
+        maxRedirects: 0,
+        timeout: Number(timeoutMs || 900000),
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        validateStatus: () => true
+    });
+    if (resp.status >= 200 && resp.status < 300) return { ok: true, status: resp.status };
+    const body = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data || '');
+    throw new Error(`S3 ${method} ${key} failed: HTTP ${resp.status} — ${String(body).slice(0, 300)}`);
+}
+// Fire-and-forget from the backup-create result hook. Throws on failure —
+// the caller logs and audits; the backup itself is never affected.
+async function offsiteBackupCopy(nodeId, serverId, fileName) {
+    const cfg = getBackupStorageConfig();
+    if (!cfg || !cfg.enabled) return { skipped: 'disabled' };
+    const cfgError = validateBackupStorageConfig(cfg);
+    if (cfgError) throw new Error(cfgError);
+    const safeName = path.basename(String(fileName || ''));
+    if (!safeName) throw new Error('Backup file name missing from node result');
+    const key = `${cfg.prefix}server-${serverId}/${safeName}`;
+    const tmpPath = path.join(os.tmpdir(), `aegispanel-offsite-${process.pid}-${Date.now()}-${safeName}`);
+    try {
+        // 1) Pull the archive from the node to a temp file (bounded memory).
+        const node = await getNodeRecord(nodeId);
+        let pulled = false;
+        try {
+            const resp = await axios({
+                method: 'GET',
+                url: `http://${node.ip_address}:${node.daemon_port}/servers/${serverId}/backups/download/${encodeURIComponent(safeName)}`,
+                headers: { 'Authorization': `Bearer ${node.token}`, 'x-daemon-token': node.token },
+                responseType: 'stream',
+                timeout: 600000,
+                validateStatus: () => true
+            });
+            if (resp.status === 200) {
+                await new Promise((resolve, reject) => {
+                    const out = fs.createWriteStream(tmpPath);
+                    resp.data.pipe(out);
+                    out.on('finish', resolve);
+                    out.on('error', reject);
+                    resp.data.on('error', reject);
+                });
+                pulled = true;
+            }
+        } catch (err) {
+            console.error('[backup-storage] direct node download failed, trying file-download fallback:', err.message);
+        }
+        if (!pulled) {
+            const cmd = await remoteCommand(nodeId, serverId, 'file-download', { path: `/backups/${safeName}` }, 600000);
+            if (!cmd || cmd.status !== 'completed' || !cmd.result) throw new Error('Could not download the backup from the node');
+            const buf = Buffer.from(cmd.result.base64 || cmd.result, 'base64');
+            await fs.promises.writeFile(tmpPath, buf);
+        }
+        // 2) PUT to S3/B2
+        await s3SignedRequest(cfg, 'PUT', key, { filePath: tmpPath, contentType: 'application/zip' });
+        logAudit(null, 'backup.offsite_copy', 'server', String(serverId), { fileName: safeName, storageKey: key });
+        return { ok: true, key };
+    } finally {
+        fs.promises.unlink(tmpPath).catch(() => {});
+    }
+}
+
+// ================================================
 // ADMIN ROUTES
 // ================================================
 app.get('/admin', requireAdmin, async (req, res) => {
@@ -7314,6 +7481,68 @@ app.get('/api/admin/settings', requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Get settings error:', err);
         res.status(500).json({ error: 'Failed to fetch settings' });
+    }
+});
+
+// Save offsite backup storage (S3/B2) config — secrets stored as plain text
+app.post('/admin/settings/backup-storage', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const cfg = {
+            enabled: b.enabled === true || b.enabled === 'true' || b.enabled === 'on',
+            endpoint: String(b.endpoint || '').trim().replace(/\/+$/, ''),
+            region: String(b.region || 'us-east-1').trim() || 'us-east-1',
+            bucket: String(b.bucket || '').trim(),
+            prefix: String(b.prefix || 'aegispanel-backups/').trim() || 'aegispanel-backups/',
+            accessKeyId: String(b.accessKeyId || '').trim(),
+            secretAccessKey: String(b.secretAccessKey || ''),
+            pathStyle: b.pathStyle === true || b.pathStyle === 'true' || b.pathStyle === 'on'
+        };
+        if (cfg.prefix && !cfg.prefix.endsWith('/')) cfg.prefix += '/';
+        cfg.prefix = cfg.prefix.replace(/^\/+/, '');
+        const cfgErr = validateBackupStorageConfig(cfg);
+        if (cfgErr) return res.status(400).json({ success: false, error: cfgErr });
+        globalSettings.backupStorageConfig = cfg;
+        await dbRun('INSERT OR REPLACE INTO panel_settings (key, value) VALUES (?, ?)', ['backupStorageConfig', JSON.stringify(cfg)]);
+        logAudit(req, 'settings.backup_storage_update', 'settings', 'backupStorageConfig', { enabled: cfg.enabled, endpoint: cfg.endpoint, bucket: cfg.bucket, pathStyle: cfg.pathStyle });
+        res.json({ success: true, message: 'Backup storage settings saved' });
+    } catch (err) {
+        console.error('Update backup storage error:', err);
+        res.status(500).json({ success: false, error: 'Failed to save backup storage settings: ' + err.message });
+    }
+});
+
+// Test offsite backup storage: PUT a tiny probe object, then DELETE it.
+// Uses the submitted form values (falls back to the stored secret when the
+// secret field is left blank) so admins can validate before saving.
+app.post('/admin/settings/backup-storage/test', requireAdmin, async (req, res) => {
+    try {
+        const b = req.body || {};
+        const stored = getBackupStorageConfig() || {};
+        const cfg = {
+            enabled: true,
+            endpoint: String(b.endpoint || '').trim().replace(/\/+$/, ''),
+            region: String(b.region || stored.region || 'us-east-1').trim() || 'us-east-1',
+            bucket: String(b.bucket || '').trim(),
+            prefix: String(b.prefix || stored.prefix || 'aegispanel-backups/').trim() || 'aegispanel-backups/',
+            accessKeyId: String(b.accessKeyId || '').trim() || stored.accessKeyId || '',
+            secretAccessKey: String(b.secretAccessKey || '') || stored.secretAccessKey || '',
+            pathStyle: b.pathStyle === true || b.pathStyle === 'true' || b.pathStyle === 'on'
+        };
+        if (cfg.prefix && !cfg.prefix.endsWith('/')) cfg.prefix += '/';
+        cfg.prefix = cfg.prefix.replace(/^\/+/, '');
+        const cfgErr = validateBackupStorageConfig(cfg);
+        if (cfgErr) return res.json({ success: false, error: cfgErr });
+        const probeKey = `${cfg.prefix}.aegispanel-probe-${Date.now()}.txt`;
+        const probeTimeout = { timeoutMs: 30000 };
+        await s3SignedRequest(cfg, 'PUT', probeKey, Object.assign({ buffer: Buffer.from('aegispanel backup storage probe\n'), contentType: 'text/plain' }, probeTimeout));
+        try { await s3SignedRequest(cfg, 'DELETE', probeKey, probeTimeout); } catch (delErr) {
+            // The write succeeded, which is what the admin needs to know; report the leftover probe.
+            return res.json({ success: true, warning: `Write OK, but could not delete probe object ${probeKey}: ${delErr.message}. Delete it manually.` });
+        }
+        res.json({ success: true, message: 'Write and delete probe object both succeeded.' });
+    } catch (err) {
+        res.json({ success: false, error: err.message });
     }
 });
 
@@ -14601,7 +14830,7 @@ app.post('/api/nodes/:nodeId/commands/:commandId/result',requireNodeAgent,async(
   } catch (e) { console.error('[nodes] expiry check failed:', e.message); }
   await dbRun('UPDATE servers SET status=? WHERE id=? AND node_id=?',[status,cmd.server_id,req.node.id]);
   if (!ok) emitConsoleLog(cmd.server_id, `Remote ${cmd.action} failed: ${cmd.error || 'unknown error'}`, 'error');
-}if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
+}if(cmd.server_id&&ok&&cmd.action==='delete'){await dbRun('DELETE FROM node_port_allocations WHERE node_id=? AND server_id=?',[req.node.id,cmd.server_id]);await dbRun('DELETE FROM servers WHERE id=? AND node_id=?',[cmd.server_id,req.node.id]);}if(cmd.server_id&&ok&&cmd.action==='backup-create'){const _fn=(req.body&&req.body.result&&req.body.result.fileName)||null;if(_fn){offsiteBackupCopy(req.node.id,cmd.server_id,_fn).then(r=>{if(r&&r.ok)console.log('[backup-storage] offsite copy complete:',r.key);}).catch(err=>{console.error('[backup-storage] offsite copy failed:',err.message);logAudit(null,'backup.offsite_copy_failed','server',String(cmd.server_id),{fileName:_fn,error:String(err.message).slice(0,300)});});}}io.to(`node:${req.node.id}`).emit('node-command-result',{id,status:ok?'completed':'failed',serverId:cmd.server_id,action:cmd.action});res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:nodeId/commands/:commandId/progress',requireNodeAgent,async(req,res)=>{try{const id=nodeInt(req.params.commandId,1,2147483647,'commandId'),cmd=await dbGet('SELECT id,server_id,action FROM node_commands WHERE id=? AND node_id=?',[id,req.node.id]);if(!cmd)return res.status(404).json({error:'Command not found'});const b=req.body||{};const info=commandOpMap.get(id)||{opId:null};let percent=Number(b.percent)||0,current=Number(b.current)||0,total=Number(b.total)||0;let message=String(b.message||'').slice(0,300);if(info.bulk){percent=Math.round(((info.index+percent/100)/info.total)*100);current=info.index+1;total=info.total;message=`[${info.index+1}/${info.total}] ${info.path} — ${message}`;}if(info.opId&&percent<(info.lastPercent||0))return res.json({ok:true,dropped:'out-of-order'});if(info.opId)info.lastPercent=percent;if(cmd.server_id){io.to(`server:${cmd.server_id}`).emit('file-op-progress',{opId:info.opId||null,commandId:id,action:cmd.action,percent,current,total,message});}res.json({ok:true});}catch(e){nodeError(res,e,500);}});
 app.get('/api/nodes/:nodeId/commands/:commandId',requireAdmin,async(req,res)=>{try{const c=await dbGet('SELECT id,node_id,server_id,action,status,result_json,error,created_at,updated_at FROM node_commands WHERE id=? AND node_id=?',[nodeInt(req.params.commandId,1,2147483647,'commandId'),nodeInt(req.params.nodeId,1,2147483647,'nodeId')]);if(!c)return res.status(404).json({error:'Command not found'});res.json({...c,result:JSON.parse(c.result_json||'null')});}catch(e){nodeError(res,e,500);}});
 app.post('/api/nodes/:id/servers',requireAdmin,async(req,res)=>{try{const nodeId=nodeInt(req.params.id,1,2147483647,'nodeId'),b=req.body||{},node=await dbGet('SELECT * FROM nodes WHERE id=? AND enabled=1',[nodeId]);if(!node)return res.status(404).json({error:'Node not found or disabled'});const ram=nodeInt(b.ram,128,node.ram_mb,'ram'),cpu=Number(b.cpu||1),disk=nodeInt(b.disk||1024,256,node.disk_mb,'disk');if(!Number.isFinite(cpu)||cpu<=0||cpu>node.cpu_cores)throw new Error('CPU request exceeds node capacity');const used=await dbGet('SELECT COALESCE(SUM(ram),0) ram,COALESCE(SUM(cpu),0) cpu,COALESCE(SUM(disk),0) disk FROM servers WHERE node_id=?',[nodeId]);if(used.ram+ram>node.ram_mb||used.cpu+cpu>node.cpu_cores||used.disk+disk>node.disk_mb) return res.status(409).json({error:'Insufficient node resources'});const ports=await getNodeAvailablePorts(nodeId);const requested=b.port===undefined?ports[0]:nodeInt(b.port,1024,65535,'port');if(!ports.includes(requested))return res.status(409).json({error:'Port is outside node ranges or already allocated'});const name=nodeText(b.name||`Server-${Date.now()}`,100),ownerId=nodeInt(b.ownerId||req.session.user.id,1,2147483647,'ownerId');const owner=await dbGet('SELECT id FROM users WHERE id=?',[ownerId]);if(!owner)throw new Error('Owner user not found');const ins=await dbRun(`INSERT INTO servers(name,owner_id,ram,cpu,disk,port,server_ip,ip_alias,status,version,server_type,node_id,settings) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[name,ownerId,ram,cpu,disk,requested,node.ip_address,node.ip_alias||null,'stopped',String(b.version||'latest').slice(0,40),String(b.serverType||'paper').slice(0,30),nodeId,JSON.stringify({remote:true})]);const chosenProto = ['tcp', 'udp', 'both'].includes(String(b.protocol).toLowerCase()) ? String(b.protocol).toLowerCase() : 'both';

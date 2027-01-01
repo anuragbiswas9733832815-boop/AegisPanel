@@ -439,6 +439,79 @@
 
             </div>
         </div>
+
+        <!-- Offsite Backup Storage (S3 / Backblaze B2) -->
+        <div class="admin-card settings-section" style="margin-top:20px;">
+            <div class="admin-card-header">
+                <h6><i class="fas fa-cloud-upload-alt"></i> Offsite Backup Storage (S3 / B2)</h6>
+            </div>
+            <div class="admin-card-body">
+                <% const bsc = (settings && settings.backupStorageConfig) || {}; %>
+                <div class="admin-form-hint" style="margin-bottom:14px;">
+                    When enabled, every backup created on a node is copied <strong>after it completes</strong> to any S3-compatible object storage — AWS S3, Backblaze B2, MinIO, Cloudflare R2, etc.
+                    The copy runs panel-side in the background; if it fails, the backup itself is unaffected. Secrets are stored as plain text in panel settings (admin-only page).
+                    <br><br>
+                    <strong>Backblaze B2 example:</strong> endpoint <code>https://s3.us-west-004.backblazeb2.com</code> · region <code>us-west-004</code> (the region from your bucket's S3 endpoint) · keep <em>Path-style</em> enabled.
+                </div>
+
+                <label class="checkbox-field" for="bsEnabled" style="margin-bottom:14px;">
+                    <input type="checkbox" id="bsEnabled" <%= bsc.enabled ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Copy backups off-panel automatically</span>
+                        <span class="cb-desc">Copies run after the node reports the backup as created</span>
+                    </div>
+                </label>
+
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Endpoint URL</label>
+                        <input type="text" id="bsEndpoint" class="admin-form-control" placeholder="https://s3.us-west-004.backblazeb2.com" value="<%= bsc.endpoint || '' %>">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Region</label>
+                        <input type="text" id="bsRegion" class="admin-form-control" placeholder="us-east-1" value="<%= bsc.region || 'us-east-1' %>">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Bucket</label>
+                        <input type="text" id="bsBucket" class="admin-form-control" placeholder="my-backups-bucket" value="<%= bsc.bucket || '' %>">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Key Prefix</label>
+                        <input type="text" id="bsPrefix" class="admin-form-control" placeholder="aegispanel-backups/" value="<%= bsc.prefix || 'aegispanel-backups/' %>">
+                        <div class="admin-form-hint">Objects are stored as <code>&lt;prefix&gt;server-&lt;id&gt;/backup-&lt;ts&gt;.zip</code></div>
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Access Key ID</label>
+                        <input type="text" id="bsAccessKey" class="admin-form-control" autocomplete="off" value="<%= bsc.accessKeyId || '' %>">
+                    </div>
+                    <div class="admin-form-group" style="margin-bottom:12px;">
+                        <label>Secret Access Key</label>
+                        <input type="password" id="bsSecret" class="admin-form-control" autocomplete="new-password" value="<%= bsc.secretAccessKey || '' %>">
+                    </div>
+                </div>
+                <label class="checkbox-field" for="bsPathStyle" style="margin-bottom:14px;">
+                    <input type="checkbox" id="bsPathStyle" <%= bsc.pathStyle !== false ? 'checked' : '' %>>
+                    <div class="cb-text">
+                        <span class="cb-label">Path-style addressing</span>
+                        <span class="cb-desc">Required for Backblaze B2, MinIO, and most S3-compatible services. Uncheck for AWS virtual-hosted style.</span>
+                    </div>
+                </label>
+
+                <div class="settings-actions" style="margin-top:4px;">
+                    <button type="button" class="admin-btn admin-btn-primary" id="saveBackupStorageBtn" onclick="saveBackupStorage()">
+                        <i class="fas fa-save"></i> Save Backup Storage
+                    </button>
+                    <button type="button" class="admin-btn" id="testBackupStorageBtn" onclick="testBackupStorage()">
+                        <i class="fas fa-plug"></i> Test Connection
+                    </button>
+                </div>
+                <div id="bsTestResult" class="admin-form-hint" style="margin-top:10px;display:none;"></div>
+            </div>
+        </div>
     </div>
 
     <!-- ========== BRANDING TAB ========== -->
@@ -721,6 +794,83 @@ async function saveRenewal() {
 }
 
 /* ============================================
+   Save Offsite Backup Storage (S3 / B2)
+   ============================================ */
+function backupStorageFormConfig() {
+    return {
+        enabled: document.getElementById('bsEnabled').checked,
+        endpoint: document.getElementById('bsEndpoint').value.trim(),
+        region: document.getElementById('bsRegion').value.trim() || 'us-east-1',
+        bucket: document.getElementById('bsBucket').value.trim(),
+        prefix: document.getElementById('bsPrefix').value.trim() || 'aegispanel-backups/',
+        accessKeyId: document.getElementById('bsAccessKey').value.trim(),
+        secretAccessKey: document.getElementById('bsSecret').value,
+        pathStyle: document.getElementById('bsPathStyle').checked
+    };
+}
+async function saveBackupStorage() {
+    const btn = document.getElementById('saveBackupStorageBtn');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
+
+    try {
+        const res = await fetch('/admin/settings/backup-storage', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(backupStorageFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            toastSafe(d.message || 'Backup storage settings saved', 'success');
+        } else {
+            toastSafe(d.error || 'Failed to save backup storage settings', 'error');
+        }
+    } catch (err) {
+        toastSafe('Error: ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+async function testBackupStorage() {
+    const btn = document.getElementById('testBackupStorageBtn');
+    const out = document.getElementById('bsTestResult');
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('btn-loading');
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Testing…';
+    out.style.display = 'block';
+    out.style.color = 'var(--text-muted)';
+    out.textContent = 'Writing and deleting a probe object…';
+
+    try {
+        const res = await fetch('/admin/settings/backup-storage/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(backupStorageFormConfig())
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d.success) {
+            out.style.color = '#4ade80';
+            out.textContent = d.warning ? '✓ ' + d.warning : '✓ ' + (d.message || 'Connection OK — probe object written and deleted.');
+        } else {
+            out.style.color = '#f87171';
+            out.textContent = '✗ ' + (d.error || 'Connection test failed');
+        }
+    } catch (err) {
+        out.style.color = '#f87171';
+        out.textContent = '✗ Error: ' + err.message;
+    } finally {
+        btn.disabled = false;
+        btn.classList.remove('btn-loading');
+        btn.innerHTML = original;
+    }
+}
+
+/* ============================================
    Save Icons
    ============================================ */
 async function saveIcons() {
@@ -846,7 +996,7 @@ document.addEventListener('keydown', (e) => {
         const active = document.querySelector('.settings-tab-content.is-active');
         if (!active) return;
         const id = active.id.replace('tab-', '');
-        const saveMap = { general: () => { saveGeneral(); saveRenewal(); }, branding: saveIcons, theme: saveTheme };
+        const saveMap = { general: () => { saveGeneral(); saveRenewal(); saveBackupStorage(); }, branding: saveIcons, theme: saveTheme };
         if (saveMap[id]) saveMap[id]();
     }
 });
