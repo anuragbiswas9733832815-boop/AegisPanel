@@ -473,7 +473,8 @@
             <p class="srv-subtitle">
                 <span><%= serverTypeLabel %> <%= server.version || 'latest' %></span>
                 <span class="divider-dot"></span>
-                <span class="meta-mono"><%= serverAddr %></span>
+                <span class="meta-mono" id="serverAddrText"><%= serverAddr %></span>
+                <button type="button" class="copy-address-btn" data-address="<%= serverAddr %>" onclick="copyServerAddress(this)" title="Copy server address" aria-label="Copy server address"><i class="fas fa-copy" aria-hidden="true"></i></button>
             </p>
         </div>
         <div class="srv-actions" id="serverActionsContainer">
@@ -739,6 +740,38 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js"></script>
 
 <script>
+/* Copy the server connection address from the header. Plain function so the
+   inline onclick handler can reach it (the IIFE below stays private). */
+function copyServerAddress(btn) {
+    const address = btn.getAttribute('data-address') || '';
+    const icon = btn.querySelector('i');
+    const done = () => {
+        btn.classList.add('is-copied');
+        if (icon) { icon.className = 'fas fa-check'; }
+        if (typeof window.showToast === 'function') {
+            try { window.showToast('Server address copied to clipboard', 'success'); } catch (e) {}
+        }
+        setTimeout(() => {
+            btn.classList.remove('is-copied');
+            if (icon) { icon.className = 'fas fa-copy'; }
+        }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(address).then(done).catch(() => {});
+    } else {
+        const ta = document.createElement('textarea');
+        ta.value = address;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'absolute';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+        done();
+    }
+}
+
 (function () {
     'use strict';
 
